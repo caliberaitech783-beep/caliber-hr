@@ -190,3 +190,12 @@ dialog.em-del{width:min(960px,calc(100vw - 32px));max-height:min(88vh,820px)}
 .em-del .em-del-otp p{flex:1 1 100%;display:flex;gap:9px;margin:0;font-size:13.5px;line-height:1.5;color:#51415d}
 .em-del .em-del-otp p svg{flex:none;width:17px;height:17px;margin-top:2px;color:#b42318}
 .em-del .em-del-otp input{width:150px;font-size:18px;letter-spacing:3px;text-align:center;font-variant-numeric:tabular-nums}
+
+/* The rebuild (owner, 23 Dec 2026): the "N values" mark of a merged column, and the filled counts of a tab. */
+.em-page .em-multi{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:6px;background:#fff1dc;color:#9a5a00;font-size:11.5px;font-weight:700;white-space:nowrap}
+.em-page .em-filled{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:12px 24px 0;padding:10px 14px;border:1px solid var(--em-line);border-radius:10px;background:#fbfafd;font-size:12.5px;color:var(--em-ink-2)}
+.em-page .em-filled>button:not(.em-link){border:1px solid var(--em-line);border-radius:999px;background:#fff;padding:3px 10px;font:inherit;color:var(--em-ink-2);cursor:pointer}
+.em-page .em-filled>button.full{border-color:#bfe5cd;background:#eef9f2;color:#17603a;cursor:default}
+.em-page .em-filled>button.none{border-color:#f3c7c7;background:#fdeeee;color:#9c2424}
+.em-page .em-filled>button.part:hover,.em-page .em-filled>button.none:hover{border-color:var(--em-brand)}
+.em-page .em-filled label{display:inline-flex;align-items:center;gap:5px;margin-left:8px;font-weight:600}

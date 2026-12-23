@@ -13,6 +13,7 @@ import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
 import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
+import {STATUTORY_TAB,OTHER_TAB} from '../server/employee-master-columns.mjs';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
@@ -46,14 +47,16 @@ const employeeTableColumns = [
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
 ] as const;
-const bankReportColumns = [columns[0],aFormColumn,columns[1],columns[3],...bankColumns] as const;
 // What the import preview shows of each line of the file.
 const employeeImportColumns:SpColumn[] = [columns[0],aFormColumn,...columns.slice(1).filter(([key])=>key!=='region')].map(([key,label])=>({key,label}));
-const bankImportColumns:SpColumn[] = [columns[0],aFormColumn,columns[1],...bankColumns].map(([key,label])=>({key,label}));
 const leftOut=(filtered:number,problems:number)=>(filtered?` ${filtered.toLocaleString('en-IN')} left out by the filters.`:'')+(problems?` ${problems.toLocaleString('en-IN')} could not be read.`:'');
 type PendingImport = {title:string;fileName:string;columns:SpColumn[];rows:SpRow[];problems:ImportProblem[];notes:string[];send:(indexes:number[])=>Promise<void>};
 type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff', string> & {id:string;source?:'joining'|'trial'};
-type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>};
+type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>;
+  /** How many different values the line holds for a merged column (two workbooks, two Aadhaar numbers): HR keeps one in Edit. */
+  sourceMulti?:Record<string,number>};
+/** A workbook column; tab: the tab of a merged column (server/employee-master-columns.mjs). */
+type SourceColumn = {key:string;label:string;tab?:string};
 type RegisterColumn = typeof columns[number];
 type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
 const editableColumns = columns.filter((column):column is EditableColumn=>column[0]!=='region'&&column[0]!=='site');
@@ -87,25 +90,18 @@ type EmployeeDetails = {
   joined?:{code:string;status:string};
 };
 type Register = {
-  rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[];
+  rows:EmployeeRow[];sourceColumns?:SourceColumn[];
   total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
   /** Delete permanently (owner, 21 Dec 2026): only for the RHR who may delete; the OTP goes to the owners (EmployeeDelete.tsx). */
   canDelete?:boolean;
   /** Each Status of the site and search with its count (the chips); '-' is a line with none. */
   statuses?:{key:string;label:string;count:number}[];
 };
-type RegisterView='employees'|'bank';
 const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
-const bankHeaders:Record<string,'employeeId'|'aFormNo'|'name'|'bankName'|'ifscCode'|'accountNo'|'branch'>={employeeid:'employeeId',employeecode:'employeeId',empid:'employeeId',aformno:'aFormNo',aformnumber:'aFormNo',formano:'aFormNo',formanumber:'aFormNo',name:'name',employeename:'name',bankname:'bankName',nameofthebank:'bankName',nameofbank:'bankName',ifsccode:'ifscCode',ifsc:'ifscCode',accountno:'accountNo',accountnumber:'accountNo',bankaccountno:'accountNo',bankaccountnumber:'accountNo',acno:'accountNo',branch:'branch',branchname:'branch',bankbranch:'branch'};
-async function readBankWorkbook(file:File){
-  const {read,utils}=await import('xlsx'),book=read(await file.arrayBuffer(),{type:'array'}),rows:{employeeId:string;aFormNo:string;name:string;bankName:string;ifscCode:string;accountNo:string;branch:string}[]=[],problems:ImportProblem[]=[];
-  for(const sheetName of book.SheetNames){const grid=utils.sheet_to_json<string[]>(book.Sheets[sheetName],{header:1,raw:false,defval:'',blankrows:false});if(!grid.length)continue;
-    const first=grid.findIndex(row=>row.some(value=>String(value).trim()));if(first<0)continue;const keys=grid[first].map(value=>bankHeaders[headerKey(String(value))]);
-    if(!keys.includes('employeeId'))throw new Error(`${sheetName} needs an EMPLOYEE ID column.`);
-    for(let i=first+1;i<grid.length;i++){if(!grid[i].some(value=>String(value).trim()))continue;const row={employeeId:'',aFormNo:'',name:'',bankName:'',ifscCode:'',accountNo:'',branch:''};keys.forEach((key,column)=>{if(key)row[key]=String(grid[i][column]??'').trim();});if(!row.employeeId){problems.push({where:`${sheetName} row ${i+1}`,name:row.name,message:'Employee ID is required.'});continue;}rows.push(row);}
-  }
-  if(!rows.length&&!problems.length)throw new Error('The Bank Details workbook contains no employee rows.');return {rows,problems};
-}
+/* The tabs (owner, 23 Dec 2026, Employee-Master-Rebuild-Preview.html): the sections of Update Existing Employee, with
+   Statutory & Licence after Bank Details, then Assets, then every imported column that has no place of its own. */
+const BANK_TAB='Bank Details';
+export const employeeMasterTabs=[...employeeUpdateSections.flatMap(section=>section.name===BANK_TAB?[section.name,STATUTORY_TAB]:[section.name]),ASSETS_SECTION,OTHER_TAB];
 
 function useRegisterDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -346,10 +342,14 @@ export function statusTone(status:string){
 }
 
 export default function EmployeeMasterRegister({grant}:{grant:string}) {
-  const [view,setView]=useState<RegisterView>('employees');
   const [employeeSection,setEmployeeSection]=useState(employeeUpdateSections[0].name);
   const [assetMode,setAssetMode]=useState<'page'|'with'>('page');
-  const assetsOpen=view==='employees'&&employeeSection===ASSETS_SECTION;
+  const assetsOpen=employeeSection===ASSETS_SECTION;
+  /* Filled counts (preview point 7): how many of the lines found have each column of the tab filled; asked for, since
+     it reads every line. A click on a column lists the employees where it is blank. */
+  const [filled,setFilled]=useState<{counts:Record<string,number>;total:number}>();
+  const [counting,setCounting]=useState(false);
+  const [hideEmpty,setHideEmpty]=useState(false);
   const [data,setData] = useState<Register>();
   const [site,setSite] = useState('');
   const [search,setSearch] = useState('');
@@ -405,7 +405,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   },[grant,site,query,status,askPage,revision]);
 
   // Nobody hidden by a filter is deleted: the ticks go when the site, search, status or view changes.
-  useEffect(()=>{setTicked(new Map());},[site,query,status,view,colFilters]);
+  useEffect(()=>{setTicked(new Map());},[site,query,status,colFilters]);
   const canDelete=Boolean(data?.canDelete);
   useEffect(()=>{
     if(!canDelete)return;
@@ -428,17 +428,6 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setError('');
     setMessage('');
     try {
-      if(view==='bank'){
-        if(!/\.xlsx?$/i.test(file.name))throw new Error('Choose a Bank Details Excel file.');
-        const {rows,problems}=await readBankWorkbook(file);
-        setPreview({title:'Bank Details',fileName:file.name,columns:bankImportColumns,rows,problems,notes:[],
-          async send(indexes){
-            const result=await api<{updated:number}>(grant,'employee-master-bank-details','POST',{rows:indexes.map(index=>rows[index])});
-            setMessage(`${result.updated.toLocaleString('en-IN')} employee bank detail${result.updated===1?'':'s'} updated.`+leftOut(rows.length-indexes.length,problems.length));
-            setRevision(value=>value+1);
-          }});
-        return;
-      }
       let skipped = 0;
       let lines:Record<string,unknown>[] = [];
       let problems:ImportProblem[] = [];
@@ -498,7 +487,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     return promise;
   }
   // The column filters go when what they were chosen from changes: the site, search, status, view or section.
-  useEffect(()=>{setColFilters(current=>current.length?[]:current);},[site,query,status,view,employeeSection]);
+  useEffect(()=>{setColFilters(current=>current.length?[]:current);},[site,query,status,employeeSection]);
+  useEffect(()=>{setFilled(undefined);},[site,query,status,employeeSection,colFilters,revision]);
   useEffect(()=>{
     setEveryRows(undefined);
     if(!filtering)return;
@@ -522,14 +512,12 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setError('');
     setExporting(true);
     try {
-      const {complete,rows:every,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:{key:string;label:string}[]}>(grant,`employee-master-register?${listParams({export:'1'})}`);
+      const {complete,rows:every,sourceColumns=[]} = await api<{complete:boolean;rows:EmployeeRow[];sourceColumns?:SourceColumn[]}>(grant,`employee-master-register?${listParams({export:'1'})}`);
       if (!complete) throw new Error('The full employee export is temporarily unavailable. Try again shortly.');
       const rows=every.filter(passes);
       if (!rows.length) throw new Error('No employees match the current selection.');
       const sourceWidth=(label:string)=>Math.min(Math.max(label.length+2,14),38);
-      const activeColumns=view==='bank'
-        ? bankReportColumns.map(([key,header,width])=>({key,header,width}))
-        : !all ? sectionExportColumns(sourceColumns.filter(column=>sectionForSource(column.label)===employeeSection)).map(({key,label,width})=>({key,header:label,width:width??sourceWidth(label)}))
+      const activeColumns=!all ? sectionExportColumns(sourceColumns.filter(column=>tabOf(column)===employeeSection)).map(({key,label,width})=>({key,header:label,width:width??sourceWidth(label)}))
         : [
           ...employeeTableColumns.map(([key,header,width])=>({key,header,width})),
           ...sourceColumns.map(({key,label})=>({key:`source:${key}`,header:label,width:sourceWidth(label)})),
@@ -538,9 +526,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       const workbook = await regionEmployeeExcel(
         activeColumns.map(({header,width})=>({header,width})),
         rows.map(row=>activeColumns.map(({key})=>cellValue(row,key))),
-        view==='bank'?'Bank Details':all?'Employee Master Report':employeeSection,
+        all?'Employee Master Report':employeeSection,
       );
-      downloadBlob(view==='bank'?'bank-details.xlsx':all?'hr-employee-master.xlsx':`hr-employee-master-${sectionSlug}.xlsx`,workbook);
+      downloadBlob(all?'hr-employee-master.xlsx':`hr-employee-master-${sectionSlug}.xlsx`,workbook);
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to download employee data.');
     } finally {
@@ -577,17 +565,20 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status']),
     'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours','weeklyOff']),
     'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary','accommodation','messPlan']),
-    'Bank Details':new Set(['accountNo','bankName','ifscCode','branch']),
+    'Bank Details':new Set(['aFormNo','accountNo','bankName','ifscCode','branch']),
   };
   const identityKeys=new Set(['employeeId','name']);
-  const activeColumns=view==='bank'?bankReportColumns:employeeTableColumns.filter(([key])=>identityKeys.has(key)||sectionFixedKeys[employeeSection]?.has(key));
+  const activeColumns=employeeTableColumns.filter(([key])=>identityKeys.has(key)||sectionFixedKeys[employeeSection]?.has(key));
   const sectionForSource=(label:string)=>employeeUpdateSections.find(section=>section.columns.some(header=>headerKey(header)===headerKey(label)))?.name;
-  // Only the fields explicitly present in the matching Update Existing Employee section belong on screen. Legacy and
-  // workbook-only columns remain available in Edit and the complete Excel export, but no longer crowd Personal Details.
-  const sourceColumns=view==='employees'?data?.sourceColumns?.filter(column=>sectionForSource(column.label)===employeeSection):undefined;
+  /* The tab of a workbook column: a merged column's own tab, else the section of Update Existing Employee that names
+     it, else Other imported columns. So every imported column is on one tab and none is hidden. */
+  const tabOf=(column:SourceColumn)=>column.tab??sectionForSource(column.label)??OTHER_TAB;
+  const tabSourceColumns=data?.sourceColumns?.filter(column=>tabOf(column)===employeeSection);
+  const emptyColumns=filled?(tabSourceColumns??[]).filter(column=>!filled.counts['source:'+column.key]):[];
+  const sourceColumns=hideEmpty&&filled?tabSourceColumns?.filter(column=>filled.counts['source:'+column.key]):tabSourceColumns;
   const canDownload = !loading && !importing && !exporting && Boolean(data?.total);
   const sectionSlug = employeeSection.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-  const reportTitle = view==='bank'?'Bank Details':`Employee Master – ${employeeSection}`;
+  const reportTitle = `Employee Master – ${employeeSection}`;
   const siteName = data?.sites.find(entry=>entry.code===site)?.label||'All sites';
   const statusChosen = data?.statuses?.find(entry=>entry.key===status);
   /* Print/Export follows the open section (owner, 3 Dec 2026): Employee ID, Name and Site / Office, then that section's
@@ -597,28 +588,35 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     return [...employeeTableColumns.filter(([key])=>keys.has(key)).map(([key,label,width])=>({key:key as string,label:label as string,width:width as number|undefined})),
       ...sectionSources.map(({key,label})=>({key:'source:'+key,label,width:undefined as number|undefined}))];
   }
-  // Bank details print only from the Bank Details view, as the register's PDF always did.
-  const printColumns = view==='bank'?bankReportColumns.map(([key,label])=>({key,label})):sectionExportColumns(sourceColumns).map(({key,label})=>({key,label}));
+  const printColumns = sectionExportColumns(sourceColumns).map(({key,label})=>({key,label}));
   /* One-click heading sorting (owner, 30 Nov 2026, sorting audit): the lines of the page on screen only. Download, Smart
      Print and Import keep the register's own order and layout; Serial No counts the lines as shown. */
   const {sorted,sort,onSort} = useTableSort(found ?? data?.rows ?? [],(row,key)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]:(row as Record<string,unknown>)[key]);
   // With a column filter on, the sort runs over every line found and the page is cut from it.
   const shownRows = found ? sorted.slice(first,first+pageSize) : sorted;
   const filterColumns = [...activeColumns.map(([key,label])=>({key:key as string,label:label as string})),...(sourceColumns??[]).map(({key,label})=>({key:'source:'+key,label}))];
-  const importChoices:ImportChoice[] = view==='bank'
-    ? [{label:'Bank Details from Excel',input:'Import Bank Details Excel',note:'Matched by Employee ID. Check the lines before they are saved.'}]
-    : [
-      {label:'Add employees from Excel',input:'Import HR employee data',note:'New lines only. Filter and tick the lines before they are saved.'},
-      {label:'Update working hours',input:'Update Working Hours from Excel',note:'Working Hours of each Employee ID, checked before applying.'},
-      {label:'Update details from Excel',input:'Update Employee Master from Excel',note:'Personal, Job, Salary and Bank columns, matched by Employee ID.'},
-      ...(employeeSection==='Salary Details'?[{label:'Import Salary Details',input:'Import Salary Details from Excel',note:'This tab’s Excel read back: only the salary columns change.'}]:[]),
-      ...(employeeSection==='Bank Details'?[{label:'Import Bank Details',input:'Import Bank Details from Excel',note:'This tab’s Excel read back: only the bank columns change.'}]:[]),
-    ];
+  /* One Import (owner, 23 Dec 2026, preview point 4; before: six). Update existing reads any column of any tab, so
+     the separate salary and bank imports are gone; their files still work under it. The sites' hour-wise sheet keeps
+     its own choice: it has no fixed headings, and its reader finds the ID and hours columns by what they hold. */
+  const importChoices:ImportChoice[] = [
+    {label:'Add new employees',input:'Import HR employee data',note:'People not in Employee Master yet. Filter and tick the lines before they are saved.'},
+    {label:'Update existing employees',input:'Update Employee Master from Excel',note:'Matched by Employee ID. Any columns of any tab; a blank cell changes nothing.'},
+    {label:'Working hours (hour-wise sheet)',input:'Update Working Hours from Excel',note:'The sites’ hour-wise sheet, whatever its headings: Working Hours of each Employee ID.'},
+  ];
+  /** How many of the lines found have each column of the open tab filled. */
+  async function countFilled() {
+    setCounting(true);setError('');
+    try {
+      const rows=(await readEvery()).filter(passes),keys=[...activeColumns.map(([key])=>key as string),...(tabSourceColumns??[]).map(column=>'source:'+column.key)];
+      setFilled({total:rows.length,counts:Object.fromEntries(keys.map(key=>[key,rows.filter(row=>cellValue(row,key).trim()).length]))});
+    } catch (error) { setError(error instanceof Error?error.message:'The full employee list could not be read.'); }
+    finally { setCounting(false); }
+  }
   const importBusy = importing||loading;
   const done = (text:string)=>{setError('');setMessage(text);setRevision(value=>value+1);};
   const columnKind = (key:string)=>/^(employeeId|aFormNo|contact|accountNo|ifscCode|monthlyGrossSalary|fixedSalary)$/.test(key)?' em-num':'';
   // The tick boxes of Delete permanently: on Employee Master's own lines, never on a trial line or the Assets section.
-  const tickable=canDelete&&view==='employees'&&!assetsOpen;
+  const tickable=canDelete&&!assetsOpen;
   const pageTickable=tickable?shownRows.filter(row=>row.source!=='trial'):[];
   // The table's own column keys (c0, c1 …) for the column filter panel: after the tick box and Serial No.
   const domKeys=filterColumns.map(column=>column.key),domFirst=(tickable?1:0)+1;
@@ -640,8 +638,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {/* Not a <header>: caliber-theme.css paints every header in .main as the 72 px top bar (owner, 16 Dec 2026). */}
     <div className="em-head">
       <div className="em-title">
-        <p className="em-crumb">HRMS <span aria-hidden="true">›</span> <b>{view==='bank'?'Bank Details':'Employee Master'}</b></p>
-        <h2 id="employee-master-register-title">{view==='bank'?'Bank Details':'Employee Master'}</h2>
+        <p className="em-crumb">HRMS <span aria-hidden="true">›</span> <b>Employee Master</b></p>
+        <h2 id="employee-master-register-title">Employee Master</h2>
         {data && <p className="em-sub">{total.toLocaleString('en-IN')} employee entries · {siteName}{query&&` · “${query}”`}{statusChosen&&` · ${statusChosen.label}`}</p>}
       </div>
       <div className="em-tools">
@@ -658,27 +656,24 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site,
             search and status, not only the page on screen. Download as Excel keeps the register's own layout, which
             Import Excel reads. The Assets section has its own Print/Export: one line per asset (EmployeeMasterAssets). */}
-        {!assetsOpen&&<SmartPrintToolbar key={view==='bank'?view:sectionSlug} title={reportTitle} subtitle={[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · ')}
-          list={view==='bank'?'employee-master-bank':`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
+        {!assetsOpen&&<SmartPrintToolbar key={sectionSlug} title={reportTitle} subtitle={[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · ')}
+          list={`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload} excel={()=>exportEmployees()}
           accent={EMPLOYEE_MASTER_ACCENT}
-          moreExcel={view==='employees'?{label:'Download all sections (Excel)',run:()=>exportEmployees(true)}:undefined}/>}
+          moreExcel={{label:'All details (Excel)',run:()=>exportEmployees(true)}}/>}
       </div>
     </div>
 
     {/* The imports' own file inputs and dialogs: hidden here, opened from Import ▾. Their messages show in this place. */}
     {data?.canImport && <div className="em-import-inputs" ref={importInputs}>
       <label className="file-label">Import Excel
-        <input aria-label={view==='bank'?'Import Bank Details Excel':'Import HR employee data'} type="file" accept={view==='bank'?'.xlsx,.xls':'.xlsx,.xls,.json'} disabled={importBusy} onChange={event=>{
+        <input aria-label="Import HR employee data" type="file" accept=".xlsx,.xls,.json" disabled={importBusy} onChange={event=>{
           const file = event.target.files?.[0];
           event.target.value = '';
           if (file) void importData(file);
         }}/>
       </label>
-      {view==='employees'&&<WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
-      {view==='employees'&&<EmployeeMasterUpdateImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
-      {/* Import Salary Details (owner, 3 Dec 2026): on the Salary Details tab, reads back that tab's Excel. */}
-      {view==='employees'&&employeeSection==='Salary Details'&&<EmployeeMasterUpdateImport section="salary" grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
-      {view==='employees'&&employeeSection==='Bank Details'&&<EmployeeMasterUpdateImport section="bank" grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>}
+      <WorkingHoursImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>
+      <EmployeeMasterUpdateImport grant={grant} siteCode={site} sites={data.sites} disabled={importBusy} onDone={done}/>
     </div>}
 
     {!!data?.statuses?.length && <div className="em-chips" role="group" aria-label="Filter by status">
@@ -690,17 +685,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     </div>}
 
     <div className="em-nav">
-      <div className="em-seg" aria-label="Employee Master reports">
-        <button type="button" className={view==='employees'?'selected':''} aria-pressed={view==='employees'} onClick={()=>{setView('employees');setMessage('');setError('');}}>Employee Master</button>
-        <button type="button" className={view==='bank'?'selected':''} aria-pressed={view==='bank'} onClick={()=>{setView('bank');setMessage('');setError('');}}>Bank Details</button>
+      {/* One Bank Details (preview point 3): the Employee Master / Bank Details switch is gone; Bank Details is a tab. */}
+      <div className="em-tabs" aria-label="Employee Master detail sections">
+        {employeeMasterTabs.map((name,index)=><button type="button" key={name} className={employeeSection===name?'active':''}
+          aria-pressed={employeeSection===name} onClick={()=>setEmployeeSection(name)}><i>{index+1}</i><span>{name}</span></button>)}
       </div>
-      {view==='employees'&&<div className="em-tabs" aria-label="Employee Master detail sections">
-        {employeeUpdateSections.map((section,index)=><button type="button" key={section.name} className={employeeSection===section.name?'active':''}
-          aria-pressed={employeeSection===section.name} onClick={()=>setEmployeeSection(section.name)}><i>{index+1}</i><span>{section.name}</span></button>)}
-        {/* Assets (owner, 15 Dec 2026): laptop, desktop, mobile and the rest given to the employee. Employee Master only,
-            not a section of Update Existing Employee. */}
-        <button type="button" className={assetsOpen?'active':''} aria-pressed={assetsOpen} onClick={()=>setEmployeeSection(ASSETS_SECTION)}><i>{employeeUpdateSections.length+1}</i><span>{ASSETS_SECTION}</span></button>
-      </div>}
     </div>
 
     {data && <form className="em-filters" onSubmit={searchEmployees}>
@@ -709,20 +698,29 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
           <option value="">All sites</option>{siteChoices(data.sites,entry=>({value:entry.code,name:entry.label,code:entry.code}),site).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
         </select>
       </label>
-      <label className="em-field em-search"><Search aria-hidden="true"/><span className="sr-only">{view==='bank'?'Employee ID or name':'Name, employee ID, department or designation'}</span>
-        <input data-smart-search type="search" value={search} placeholder={view==='bank'?'Search employee ID or name':'Search name, employee ID, department or designation'} onChange={event=>setSearch(event.target.value)}/>
+      <label className="em-field em-search"><Search aria-hidden="true"/><span className="sr-only">Name, employee ID, department or designation</span>
+        <input data-smart-search type="search" value={search} placeholder="Search name, employee ID, department or designation" onChange={event=>setSearch(event.target.value)}/>
       </label>
       <button type="submit" className="em-btn primary">Search</button>
       {(site||query||search||status)&&<button type="button" className="em-link" onClick={clearFilters}>Clear</button>}
+      {!assetsOpen&&!!total&&!filled&&<button type="button" className="em-link" disabled={counting} onClick={()=>void countFilled()}>{counting?'Counting…':'Count filled'}</button>}
       {!assetsOpen&&!!total&&<span className="em-count">Showing <b>{(first+1).toLocaleString('en-IN')}–{Math.min(first+pageSize,total).toLocaleString('en-IN')}</b> of <b>{total.toLocaleString('en-IN')}</b></span>}
     </form>}
-    {canDelete&&view==='employees'&&waitingDeletes.map(batch=><p key={batch.id} role="status" className="em-note warn"><span><KeyRound aria-hidden="true"/> A delete OTP is waiting: {batch.rows.length} {batch.rows.length===1?'employee':'employees'} ({batch.rows.slice(0,3).map(row=>row.code||row.name).join(', ')}{batch.rows.length>3?'…':''}), sent to {batch.sentTo.join(' / ')}.</span>
+    {canDelete&&waitingDeletes.map(batch=><p key={batch.id} role="status" className="em-note warn"><span><KeyRound aria-hidden="true"/> A delete OTP is waiting: {batch.rows.length} {batch.rows.length===1?'employee':'employees'} ({batch.rows.slice(0,3).map(row=>row.code||row.name).join(', ')}{batch.rows.length>3?'…':''}), sent to {batch.sentTo.join(' / ')}.</span>
       <button type="button" className="em-link" onClick={()=>setDeleting({ids:[],batch})}>Enter OTP</button></p>)}
     {tickable&&ticked.size>0&&<p role="status" className="em-note warn" aria-label="Ticked to delete"><span><b>{ticked.size}</b> ticked{[...ticked.values()].some(row=>!shownRows.some(shown=>shown.id===row.id))?' (some on other pages)':''}</span>
       <span className="em-note-actions"><button type="button" className="em-btn danger-solid" onClick={()=>setDeleting({ids:[...ticked.keys()]})}><Trash2 aria-hidden="true"/>Delete {ticked.size} permanently</button>
       <button type="button" className="em-link" onClick={()=>setTicked(new Map())}>Clear ticks</button></span></p>}
     {filtering&&!assetsOpen&&<p role="status" className="em-note ok" aria-label="Column filters"><span>Column filter over every page: {activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns)).join(' · ')}{found?` · ${found.length.toLocaleString('en-IN')} found`:' · reading every employee…'}</span>
       <button type="button" className="em-link" onClick={()=>{setColFilters([]);setPage(1);}}>Clear column filters</button></p>}
+    {filled&&!assetsOpen&&<div className="em-filled" role="group" aria-label="Filled of the lines found">
+      <span>Filled, of <b>{filled.total.toLocaleString('en-IN')}</b> {filled.total===1?'line':'lines'}:</span>
+      {filterColumns.filter(column=>!identityKeys.has(column.key)).map(column=>{const count=filled.counts[column.key]??0,blank=filled.total-count;
+        return <button type="button" key={column.key} className={blank?count?'part':'none':'full'} disabled={!blank} title={blank?`List the ${blank.toLocaleString('en-IN')} where ${column.label} is blank`:'Filled on every line'}
+          onClick={()=>{setPage(1);setColFilters(current=>[...current.filter(filter=>filter.key!==column.key),{key:column.key,op:'empty'}]);}}>{column.label} <b>{count.toLocaleString('en-IN')}</b></button>;})}
+      {emptyColumns.length>0&&<label><input type="checkbox" checked={hideEmpty} onChange={event=>setHideEmpty(event.target.checked)}/> Hide {emptyColumns.length} empty {emptyColumns.length===1?'column':'columns'}</label>}
+      <button type="button" className="em-link" onClick={()=>setFilled(undefined)}>Close</button>
+    </div>}
     {message && <p role="status" className="em-note ok">{message}<button type="button" aria-label="Dismiss" onClick={()=>setMessage('')}><X aria-hidden="true"/></button></p>}
     {error && <p role="alert" className="error em-note bad">{error}</p>}
     <div className="em-body">
@@ -737,19 +735,19 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             <th scope="col">Serial No</th>
             {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
-            {view==='employees'&&<th scope="col">ACTIONS</th>}
+            <th scope="col">ACTIONS</th>
           </tr></thead>
           <tbody>{shownRows.map((row,index)=><tr key={row.id} className={ticked.has(row.id)?'em-ticked':undefined}>
             {tickable&&<td className="em-tick">{row.source!=='trial'&&<input type="checkbox" aria-label={`Tick ${row.name} to delete`} checked={ticked.has(row.id)} onChange={event=>tick([row],event.target.checked)}/>}</td>}
             <td className="em-serial">{first+index+1}</td>
             {activeColumns.map(([key])=>key==='name'
               ? <td key={key}><span className="em-who"><span className="em-avatar" aria-hidden="true">{initials(row.name)}</span>
-                <span><b>{row.name}</b>{view==='employees'&&employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}</span></span></td>
+                <span><b>{row.name}</b>{employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}</span></span></td>
               : key==='status'&&row.status
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
               : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
-            {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}</td>)}
-            {view==='employees'&&<td className="row-actions">
+            {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{row.sourceMulti[key]} values</span>}</td>)}
+            <td className="row-actions">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});
@@ -762,7 +760,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
                 dialogButton.current = event.currentTarget;
                 setDeleting({ids:[row.id]});
               }}>Delete</button>}
-            </td>}
+            </td>
           </tr>)}</tbody>
         </table>
       </div>}

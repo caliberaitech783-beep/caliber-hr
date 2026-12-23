@@ -1,4 +1,5 @@
 import {employeeRegisterPage,employeeRegisterLabels,registerSearchSql,statusKeySql} from './employee-register-page.mjs';
+import {mergeSourceValues,mergeSourceColumns,statusGroupLabel} from './employee-master-columns.mjs';
 import {normalizeSearchText} from './smart-search.mjs';
 import {displaySalaryClassification,salarySchemeCode,salaryAmount,skillCode,isSiteStaffScheme} from './salary-classification.mjs';
 import {payrollClassification} from './payroll-classification.mjs';
@@ -196,8 +197,21 @@ function employeeSourceColumns(labels) {
     // Named as Update Existing Employee names it, so it sits in Job & Posting Details.
     if (key && !columns.has(key)) columns.set(key,key===JOINING_DATE_KEY?'JOINING DATE *':label.trim());
   }
-  return Array.from(columns,([key,label])=>({key,label}));
+  // One column for one detail (employee-master-columns.mjs): the headings of one detail are one column, with its tab.
+  return mergeSourceColumns(Array.from(columns,([key,label])=>({key,label})));
 }
+
+/** employeeSourceFields as Employee Master shows it: the merged columns, how many values a line holds for one
+    (sourceMulti), and `fallback` for the line's own Contact and Email where they are blank. */
+function shownSourceFields(data={}, joiningPay={}) {
+  const shown=employeeSourceFields(data,joiningPay);
+  const {values,multi,fallback}=mergeSourceValues(shown.sourceValues,data?.sourceOverrides,joiningDateText);
+  return {...shown,sourceValues:values,...(Object.keys(multi).length?{sourceMulti:multi}:{}),fallback};
+}
+const withShown = (row,data,joiningPay) => {
+  const {fallback,...shown}=shownSourceFields(data,joiningPay);
+  return {...row,...shown,...(!row.contact&&fallback.contact?{contact:fallback.contact}:{}),...(!row.email&&fallback.email?{email:fallback.email}:{})};
+};
 
 const sourceLabels = rows => rows.flatMap(row=>[
   ...(row.data?.sources??[]).flatMap(source=>(source?.fields??[]).map(([label])=>label)),
@@ -551,7 +565,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
         return {
           complete:true,
-          rows:formatRows(listing).map((row,index)=>({...row,...employeeSourceFields(listing.rows[index].data,listing.rows[index].joining_pay)})),
+          rows:formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay)),
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
       }
@@ -569,7 +583,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
       const rows = formatRows(listing).map((row,index)=>{
         const {data,joining_pay}=listing.rows[index];
-        return {...row,...employeeSourceFields(data,joining_pay)};
+        return withShown(row,data,joining_pay);
       });
       if (grant) {
         const missingBySite = new Map();
@@ -597,7 +611,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         sourceColumns:employeeSourceColumns([...labels,...sourceLabels(listing.rows)]),
         total:Number(count.rows[0].total), page, pageSize,
         // The status chips (owner, 16 Dec 2026): each Status of the site and search, with its count.
-        statuses:(statuses?.rows??[]).map(entry=>({key:String(entry.key),label:entry.key==='-'?'No status':String(entry.label||entry.key),count:Number(entry.count)})),
+        statuses:(statuses?.rows??[]).map(entry=>({key:String(entry.key),label:statusGroupLabel(String(entry.key),entry.label),count:Number(entry.count)})),
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null,
         // Delete (employee-delete.mjs): the tick boxes are shown only to the RHR who may delete.
         canDelete:mayDeleteEmployee(profile)};
@@ -638,8 +652,11 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         const {sources:_,sourceOverrides:__,officeData:___,...fields}=data;
         fields.employeeId=displayEmployeeId(fields.employeeId);
         const sourceColumns=employeeSourceColumns(sourceLabels([{data}]));
-        const {sourceValues}=employeeSourceFields(data);
-        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,sites,canRemove:false,
+        const {sourceValues,sourceMulti,fallback}=shownSourceFields(data);
+        // The list shows a workbook's mobile or e-mail where the line's own is blank: Edit shows the same.
+        if(!fields.contact&&fallback.contact)fields.contact=fallback.contact;
+        if(!fields.email&&fallback.email)fields.email=fallback.email;
+        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,...(sourceMulti?{sourceMulti}:{}),sites,canRemove:false,
           ...(joined?{joined:{...joinedNote,version:joined.version},locked:{...EDIT_LOCKS}}:{})};
       }
       const {officeData:_o,sourceOverrides:_s,...fields} = mergedData(entry.fields??{},joined);

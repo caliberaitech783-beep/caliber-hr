@@ -191,9 +191,12 @@ test('export returns every normalized and source column for the full filtered re
   );
   assert.equal(result.rows[0].sources,undefined);
   assert.ok(result.sourceColumns.length>100);
-  assert.ok(result.sourceColumns.some(column=>column.key==='FATHERNAME'));
+  // One column for one detail (owner, 23 Dec 2026): FATHER NAME is read into Father / Spouse Name, on the Personal tab.
+  assert.ok(!result.sourceColumns.some(column=>column.key==='FATHERNAME'||column.key==='FATHERSNAME'));
+  assert.deepEqual(result.sourceColumns.find(column=>column.key==='FATHERSPOUSENAME'),{key:'FATHERSPOUSENAME',label:'Father / Spouse Name',tab:'Joining & Personal Details'});
+  assert.equal(result.sourceColumns.find(column=>column.key==='UAN').tab,'Statutory & Licence');
   assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
-  assert.deepEqual(result.rows[0].sourceValues,{FATHERNAME:'Parent',QUALIFICATION:'ITI'});
+  assert.deepEqual(result.rows[0].sourceValues,{FATHERSPOUSENAME:'Parent',QUALIFICATION:'ITI'});
 });
 
 test('report exposes only the requested bank detail fields and accepts their common workbook headings',()=>{
@@ -256,8 +259,9 @@ test('Edit returns every source column with its current override while preservin
   assert.deepEqual(result.fields,{employeeId:'CMLL123',name:'Test Employee'});
   assert.ok(result.sourceColumns.length>100);
   assert.ok(result.sourceColumns.some(column=>column.key==='NOMINEENAME'));
-  assert.ok(result.sourceColumns.some(column=>column.key==='PANCARDNUMBER'));
-  assert.deepEqual(result.sourceValues,{NOMINEENAME:'Corrected Nominee',PANCARDNUMBER:'ABCDE1234F'});
+  // PANCARD NUMBER is read into the one PAN No. column; an Edit of it is saved under PANNO.
+  assert.ok(result.sourceColumns.some(column=>column.key==='PANNO')&&!result.sourceColumns.some(column=>column.key==='PANCARDNUMBER'));
+  assert.deepEqual(result.sourceValues,{NOMINEENAME:'Corrected Nominee',PANNO:'ABCDE1234F'});
 });
 
 test('Edit returns the complete Employee Master schema even when this employee source has no extra columns',async()=>{
@@ -440,16 +444,18 @@ test('Employee Master status chips: each Status of the site and search with its 
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     queries.push({sql,params});
     if (sql.includes('count(*) FROM matching')) return {rows:[{total:1,rows:[row],sites:[],statuses:[
-      {key:'ACTIVE',label:'ACTIVE',count:'8100'},{key:'AUTHORISED',label:'Authorised',count:'1200'},{key:'-',label:'',count:'3'},
+      {key:'WORKING',label:'ACTIV',count:'8100'},{key:'SUSPENDED',label:'Suspended',count:'12'},{key:'NOTSET',label:'',count:'3'},
     ]}]};
     return {rows:[row]};
   }});
-  const page = await service.employeeMasterRegister(admin,new URLSearchParams({status:' authorised '}));
+  const page = await service.employeeMasterRegister(admin,new URLSearchParams({status:' working '}));
   const pageRead = queries.find(q=>q.sql.includes('count(*) FROM matching'));
-  assert.equal(pageRead.params[5],'AUTHORISED','the chosen status is the sixth value of the page read');
-  assert.match(pageRead.sql,/AND \(\$6='' OR COALESCE\(NULLIF\(upper\(btrim\(data->>'status'\)\),''\),'-'\)=\$6\)/);
+  assert.equal(pageRead.params[5],'WORKING','the chosen status is the sixth value of the page read');
+  // The chips are groups (owner, 23 Dec 2026): Active, ACTIV, PRESENT, AUTHORISED and LEAVE are one chip, Working.
+  assert.match(pageRead.sql,/IN \('ACTIVE','ACTIV','PRESENT','AUTHORISED','AUTHORIZED','LEAVE'[^)]*\) THEN 'WORKING'/);
+  assert.match(pageRead.sql,/AND \(\$6='' OR \(CASE[\s\S]*?END\)=\$6\)/);
   assert.match(pageRead.sql,/AS statuses/);
-  assert.deepEqual(page.statuses,[{key:'ACTIVE',label:'ACTIVE',count:8100},{key:'AUTHORISED',label:'Authorised',count:1200},{key:'-',label:'No status',count:3}]);
+  assert.deepEqual(page.statuses,[{key:'WORKING',label:'Working',count:8100},{key:'SUSPENDED',label:'Suspended',count:12},{key:'NOTSET',label:'Status not set',count:3}]);
   // No status chosen: the page read is as before, with '' for the status.
   queries.length = 0;
   const all = await service.employeeMasterRegister(admin,new URLSearchParams());
@@ -457,11 +463,32 @@ test('Employee Master status chips: each Status of the site and search with its 
   assert.equal(all.total,1);
   // Print/Export (export=1) follows the chip; without one its values stay [scope, site, search].
   queries.length = 0;
-  await service.employeeMasterRegister(admin,new URLSearchParams({export:'1',status:'-'}));
-  assert.deepEqual(queries.at(-1).params,[null,'','','-']);
-  assert.match(queries.at(-1).sql,/'-'\)=\$4/);
+  await service.employeeMasterRegister(admin,new URLSearchParams({export:'1',status:'notset'}));
+  assert.deepEqual(queries.at(-1).params,[null,'','','NOTSET']);
+  assert.match(queries.at(-1).sql,/END\)=\$4/);
   queries.length = 0;
   await service.employeeMasterRegister(admin,new URLSearchParams({export:'1'}));
   assert.deepEqual(queries.at(-1).params,[null,'','']);
   assert.doesNotMatch(queries.at(-1).sql,/=\$4/);
+});
+
+test('Employee Master: the headings of one detail are one column, and an Edit of it is the value from then on',async()=>{
+  const {mergeSourceValues,mergeSourceColumns,statusGroup}=await import('./employee-master-columns.mjs');
+  const date=value=>String(value).replace(/\//g,'-');
+  const shown=mergeSourceValues({AADHARNO:'4521 8830 1234',AADHARNUMBER:'452188301234',DOB:'14/06/1988',DATEOFBIRTH:'14-06-1988',
+    UANNO:'101',UAN:'202',VILL:'Barwani',PS:'Morwa',MOBILENUMBER:'9826011111',REMARK:'kept'},{},date);
+  // The same number written two ways is one value; two different numbers are both shown and counted.
+  assert.deepEqual(shown.values,{DATEOFBIRTH:'14-06-1988',AADHAARNO:'4521 8830 1234',PERMANENTADDRESS:'Barwani, PS Morwa',UAN:'202 · 101',REMARK:'kept'});
+  assert.deepEqual(shown.multi,{UAN:2});
+  // A workbook's mobile fills the line's own Contact where it is blank; it has no column of its own.
+  assert.deepEqual(shown.fallback,{contact:'9826011111'});
+  assert.deepEqual(mergeSourceValues({UANNO:'101',UAN:'303'},{UAN:'303'}).values,{UAN:'303'});
+  assert.deepEqual(mergeSourceValues({UANNO:'101'},{UAN:''}).values,{},'a cleared Edit shows blank');
+  const columns=mergeSourceColumns([{key:'AADHARNO',label:'AADHAR NO'},{key:'REMARK',label:'REMARK'},{key:'MOBILENUMBER',label:'MOBILE NUMBER'}]);
+  assert.ok(columns.some(column=>column.key==='AADHAARNO'&&column.tab==='Joining & Personal Details'));
+  assert.ok(columns.some(column=>column.key==='DLNUMBER'&&column.tab==='Statutory & Licence'));
+  assert.deepEqual(columns.at(-1),{key:'REMARK',label:'REMARK'});
+  assert.ok(!columns.some(column=>['AADHARNO','MOBILE','MOBILENUMBER'].includes(column.key)));
+  assert.deepEqual(['Activ','PRESENT','authorised','Leave','LEFT','Trial – under approval','','Prepared','Suspended'].map(statusGroup),
+    ['WORKING','WORKING','WORKING','WORKING','LEFT','TRIAL','NOTSET','NOTSET','SUSPENDED']);
 });
