@@ -643,6 +643,17 @@ test('Rule 13: keys pressed twice, and Out then In pressed together on leaving, 
   // A real night worker who pressed both keys in the evening and came out next morning keeps his nights.
   const nightBoth = day([at('12', '19:45', IN), at('13', '07:30', OUT), at('13', '19:52:04', IN), at('13', '19:52:20', OUT), at('14', '07:31', OUT)], {dates: ['2026-12-12', '2026-12-13'], wh: 12});
   assert.deepEqual(nightBoth.map(d => [d.status, Boolean(d.reversedKeys)]), [['P', false], ['P', false]]);
+  // CMLL22402 (Majri OB), a day worker with mixed keys: 10 Dec Out → In reads as a night closed by 11 Dec's morning Out;
+  // 11 Dec 07:50 AM Out, 08:21 PM Out was left MP because 12 Dec's morning Out belongs to 12 Dec's own day pair.
+  const mixed = day([at('09', '07:45', IN), at('09', '19:56', OUT), at('10', '07:52', OUT), at('10', '19:55', IN),
+    at('11', '07:50', OUT), at('11', '20:21', OUT), at('12', '07:57', OUT), at('12', '20:00', OUT)],
+  {dates: ['09', '10', '11', '12'].map(d => `2026-12-${d}`), wh: 12});
+  assert.deepEqual(mixed.map(d => d.status), ['P', 'P', 'P', 'P']);
+  assert.deepEqual([mixed[2].tone, mixed[2].wrongKey, mixed[2].firstLast, Boolean(mixed[2].reversedKeys), Boolean(mixed[2].rosterChange), hm(mixed[2].minutes)], ['green', 'Out', true, false, false, '12:31']);
+  assert.ok(mixed[2].calc[0].includes('11 Dec 07:50 AM → 08:21 PM = 12:31'), mixed[2].calc[0]);
+  // Below the P limit the stranded evening Out stays MP.
+  assert.equal(day([at('10', '19:55', IN), at('11', '07:50', OUT), at('11', '12:30', OUT), at('12', '07:57', OUT), at('12', '20:00', OUT)],
+    {dates: ['2026-12-10', '2026-12-11'], wh: 12})[1].status, 'MP');
   // An Out long before the evening In is not a double press: read as before (13:00 → 19:49 by Rule 11), not as keys reversed.
   assert.equal(day([at('07', '19:40', IN), at('08', '07:37', OUT), at('08', '13:00', OUT), at('08', '19:49', IN)], {dates, wh: 12})[1].reversedKeys, undefined);
 });
