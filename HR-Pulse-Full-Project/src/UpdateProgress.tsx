@@ -8,13 +8,15 @@ import {StepSection} from './steps/StepSection';
 /* Serial No. 1 › Update progress (owner, 21 Dec 2026, with Pulse-II's "Completed in 6, 12 and 24 hours" board: "if i click
    … at imported from excel count site wise i want 1st image type brief info who has updated what has updated"; shown
    docs/Updated-In-Software-Progress-Preview.html with eight points, "build it"). A step report under table A, opened by
-   an Excel import in HR figure: Step 1 the sites, best first; Step 2 the logins of the site pressed; Step 3 the
-   employees of the login pressed, or everybody of the site still under Excel import in HR. The server
+   an Excel import in HR figure: Step 1 the sites, best first; Step 2 the logins of the site pressed; Step 3 the site's
+   categories, total, done and balance; Step 4 the employees of the login or of the figure pressed. The server
    (driver-master.mjs, tab=update-progress) sends the names of the boxes changed, never a value. */
 type Site={site:string;todo:number;done:number;balance:number;partly:number;pct:number;now:string[];last:string;lastAt:string;lastBy:string;lastCode:string;lastName:string};
 type User={by:string;completed:number;partly:number;boxes:number;saves:number;employees:number;last:string;lastAt:string;now:boolean;top:string[]};
 type Person={code:string;name:string;designation:string;changed:string[];missing:string[];at:string;by:string;status:string;open:ListSpec};
-type Progress={asOf:string;read:boolean;place:string;by:string;sites:Site[];users:User[];people:Person[]};
+type Category={category:string;group:string;todo:number;done:number;balance:number;partly:number;pct:number};
+type Show='balance'|'done'|'all';
+type Progress={asOf:string;read:boolean;place:string;by:string;cat?:string;show?:Show;sites:Site[];users:User[];people:Person[];categories?:Category[]};
 type Open=(spec:ListSpec)=>void;
 
 const toneOf=(pct:number)=>pct>=75?['good','Good']:pct>=40?['warn','Average']:['bad','Slow'];
@@ -72,11 +74,31 @@ function People({rows,open}:{rows:Person[];open:Open}){
   </table></div>;
 }
 
+/* Step 3 (owner, 23 Dec 2026, with the employee list on his screen: "step no 3 should be category wise total, done and
+   balance, it is missing"): the site's categories; each figure lists those names in Step 4. */
+function Categories({rows,cat,show,pick}:{rows:Category[];cat:string;show:Show|'';pick:(cat:string,show:Show)=>void}){
+  const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>(row as unknown as Record<string,unknown>)[key]);
+  const head=(label:string,key:string,num=false)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort} className={num?'num':undefined}/>;
+  const figure=(row:Category|null,n:number,which:Show,label:string)=>{
+    const on=(row?row.category:'')===cat&&show===which;
+    return n?<button type="button" className={'dash-link'+(on?' up-on':'')} aria-pressed={on} aria-label={`${label}: ${row?row.category:'all categories'}, ${n}`} onClick={()=>pick(row?row.category:'',which)}>{say(n)}</button>:<span className="dash-zero">0</span>;};
+  const total={todo:sum(rows,row=>row.todo),done:sum(rows,row=>row.done),balance:sum(rows,row=>row.balance),partly:sum(rows,row=>row.partly)};
+  return <div className="dash-scroll"><table className="dash-table dm-table up-table">
+    <thead><tr><th className="num">Sr.</th>{head('Category','category')}{head('Total','todo',true)}{head('Done','done',true)}{head('Balance','balance',true)}{head('Of which partly filled','partly',true)}{head('Done %','pct',true)}</tr></thead>
+    <tbody>{sorted.map((row,index)=>{const [tone]=toneOf(row.pct);return <tr key={row.category} className={row.category===cat?'step-picked':undefined}>
+      <td className="num">{index+1}</td><td><strong>{row.category}</strong></td>
+      <td className="num">{figure(row,row.todo,'all','Total')}</td><td className="num">{figure(row,row.done,'done','Done')}</td><td className="num">{figure(row,row.balance,'balance','Balance')}</td>
+      <td className="num">{say(row.partly)}</td><td className="num"><span className={'dash-chip '+tone}>{row.pct}%</span></td></tr>;})}</tbody>
+    <tfoot><tr><td/><td><strong>Total</strong></td><td className="num">{figure(null,total.todo,'all','Total')}</td><td className="num">{figure(null,total.done,'done','Done')}</td>
+      <td className="num">{figure(null,total.balance,'balance','Balance')}</td><td className="num">{say(total.partly)}</td><td className="num">{total.todo?Math.round(total.done*100/total.todo):0}%</td></tr></tfoot>
+  </table></div>;
+}
+
 /* A site's figure opens straight on Step 3, the names still under Excel import in HR (owner, 21 Dec 2026, with the
    Step 3 list: "if i will click on 800 … it should be directly open as shown"); Steps 1 and 2 stand above it. */
 export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:string;refresh:number;spec:ListSpec;open:Open;onClose:()=>void}){
-  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(spec.place?'*':''),[day,setDay]=useState('');
-  const ask=new URLSearchParams({tab:'update-progress',drivers:String(spec.drivers||''),group:String(spec.group||''),category:String(spec.category||''),place,by,day});
+  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(spec.place?'*':''),[day,setDay]=useState(''),[cat,setCat]=useState(''),[show,setShow]=useState<Show>('balance');
+  const ask=new URLSearchParams({tab:'update-progress',drivers:String(spec.drivers||''),group:String(spec.group||''),category:String(spec.category||''),place,by,day,...(by==='*'?{cat,show}:{})});
   const {data,error,busy}=useReport<Progress>(grant,'dashboard?'+ask,refresh);
   const whom=[spec.category||spec.group||(spec.drivers==='yes'?'Drivers':spec.drivers==='no'?'Not drivers':'All employees')].join('');
   const site=data?.sites.find(row=>row.site===place),here=Boolean(data&&site&&data.place===place),all=by==='*',listed=here&&Boolean(by)&&data!.by===by;
@@ -88,17 +110,21 @@ export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:
     {data&&!data.read&&<p className="dash-not-read">Who updated what could not be read from the Audit Trail just now. Press Refresh in a minute.</p>}
     {data?.read&&<>
       <StepSection step={1} title={'All sites · update progress · '+whom} list="update-progress-sites" note="One line per site, best first. To update = everybody who came from Excel. Completed = moved to Excel to MIS HR updated (the form saved with the RHR's OTP). Balance = still under Excel import in HR; partly filled = some boxes saved, details still missing. Press a site to see who has updated.">
-        {data.sites.length?<Sites rows={data.sites} picked={place} pick={one=>{setPlace(one);setBy('');}}/>:<p className="dash-empty">Nobody of this kind was imported from Excel.</p>}
+        {data.sites.length?<Sites rows={data.sites} picked={place} pick={one=>{setPlace(one);setBy('');setCat('');setShow('balance');}}/>:<p className="dash-empty">Nobody of this kind was imported from Excel.</p>}
       </StepSection>
       {place&&(here?<StepSection key={place} step={2} title={`${place} · who has updated`} list="update-progress-logins"
           note={<>{say(site!.done)} of {say(site!.todo)} completed · {say(site!.partly)} partly filled · {say(site!.balance)} still under Excel import in HR. Press a login for its employees. {days}</>}>
-          {data.users.length?<Users rows={data.users} picked={by} pick={setBy}/>:<p className="dash-empty">{day?'Nobody has saved an employee of this site today.':'Nobody has saved an employee of this site in the software yet.'}</p>}
-          <p className="up-balance">Balance: {site!.balance?<button type="button" className="dash-link" onClick={()=>setBy('*')}>{say(site!.balance)} employees still under Excel import in HR</button>:'nobody is left under Excel import in HR'}{site!.balance>0&&<span> (the names, what was updated and what is still missing)</span>}</p>
+          {data.users.length?<Users rows={data.users} picked={by} pick={one=>{setBy(one);setCat('');}}/>:<p className="dash-empty">{day?'Nobody has saved an employee of this site today.':'Nobody has saved an employee of this site in the software yet.'}</p>}
+          <p className="up-balance">Balance: {site!.balance?<button type="button" className="dash-link" onClick={()=>{setBy('*');setCat('');setShow('balance');}}>{say(site!.balance)} employees still under Excel import in HR</button>:'nobody is left under Excel import in HR'}{site!.balance>0&&<span> (the names, what was updated and what is still missing)</span>}</p>
         </StepSection>
         :!busy&&<p className="dash-empty">Nobody of this kind at {place} was imported from Excel.</p>)}
-      {listed&&<StepSection key={place+'|'+by} step={3} title={`${place} · ${all?'still under Excel import in HR':'updated by '+by}`} list="update-progress-employees"
+      {here&&<StepSection key={place+'|cat'} step={3} title={`${place} · category-wise total, done and balance`} list="update-progress-categories"
+        note="Total = everybody of the category who came from Excel. Done = moved to Excel to MIS HR updated (the form saved with the RHR's OTP). Balance = still under Excel import in HR. Press a figure for the names in Step 4.">
+        {data.categories?.length?<Categories rows={data.categories} cat={all?cat:''} show={all?show:''} pick={(one,which)=>{setBy('*');setCat(one);setShow(which);}}/>:<p className="dash-empty">No category to show.</p>}
+      </StepSection>}
+      {listed&&<StepSection key={place+'|'+by+'|'+cat+'|'+show} step={4} title={`${place}${all&&cat?' · '+cat:''} · ${all?{balance:'still under Excel import in HR (balance)',done:'done: moved to Excel to MIS HR updated',all:'everybody from Excel (total)'}[show]:'updated by '+by}`} list="update-progress-employees"
         note={<>{say(data.people.length)} employee{data.people.length===1?'':'s'}{all?'':day?' saved by this login today':' saved by this login'}. Only the names of the boxes, never what was typed in them. A name opens the person's card and form.{!all&&<> {days}</>}</>}>
-        {data.people.length?<People rows={data.people} open={open}/>:<p className="dash-empty">{all?'Nobody is left.':'This login saved nobody of this site '+(day?'today.':'yet.')}</p>}
+        {data.people.length?<People rows={data.people} open={open}/>:<p className="dash-empty">{all?'Nobody here.':'This login saved nobody of this site '+(day?'today.':'yet.')}</p>}
       </StepSection>}
     </>}
   </div>;

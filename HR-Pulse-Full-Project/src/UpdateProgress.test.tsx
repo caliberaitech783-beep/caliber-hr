@@ -11,11 +11,12 @@ const sites=[{site:'Sasti OB',todo:10,done:8,balance:2,partly:1,pct:80,now:['che
   {site:'Jayant OB',todo:80,done:7,balance:73,partly:12,pct:9,now:[],last:'3 h ago',lastAt:'2026-12-21T09:00:00Z',lastBy:'anita',lastCode:'CMLL1',lastName:'ABDUL HAK'}];
 const users=[{by:'anita',completed:5,partly:9,boxes:60,saves:20,employees:14,last:'3 h ago',lastAt:'2026-12-21T09:00:00Z',now:false,top:['Bank name','UAN']},{by:'bharat',completed:2,partly:3,boxes:11,saves:6,employees:5,last:'5 h ago',lastAt:'2026-12-21T07:00:00Z',now:false,top:['PAN']}];
 const people=[{code:'CMLL1',name:'ABDUL HAK',designation:'Volvo Driver',changed:['Bank name','UAN'],missing:['PAN'],at:'21-12-2026 14:30',by:'anita',status:'Partly',open:{k:'person',id:'p1'}}];
+const categories=[{category:'Volvo Driver',group:'Drivers',todo:50,done:5,balance:45,partly:8,pct:10},{category:'Helper',group:'Helpers',todo:30,done:2,balance:28,partly:4,pct:7}];
 let asked:URLSearchParams[]=[];
 beforeEach(()=>{asked=[];vi.mocked(api).mockReset();vi.mocked(api).mockImplementation(async(_grant,path)=>{
   const text=String(path);if(text.includes('left-added'))return change as never;if(!text.includes('update-progress'))return master as never;
   const params=new URLSearchParams(text.split('?')[1]);asked.push(params);const place=params.get('place')||'',by=params.get('by')||'';
-  return {asOf:'21-12-2026 17:31',read:true,place,by,sites,users:place?users:[],people:by?people:[]} as never;});});
+  return {asOf:'21-12-2026 17:31',read:true,place,by,cat:by==='*'?params.get('cat')||'':'',show:by==='*'?params.get('show')||'balance':'',sites,users:place?users:[],people:by?people:[],categories:place?categories:[]} as never;});});
 const start=async()=>{const open=vi.fn();render(<DriverMaster grant="g" open={open}/>);fireEvent.click(screen.getByRole('button',{name:/Driver Master Details/}));
   const a=screen.getByRole('region',{name:/where their data came from/});await within(a).findByText('Sasti OB');return {open,a};};
 const cells=(row:Element|null)=>[...row!.querySelectorAll('td')].map(cell=>cell.textContent);
@@ -33,14 +34,21 @@ it('an Excel import in HR figure of a site opens the sites, then who has updated
   expect(asked[0].get('place')).toBe('Jayant OB');
   // A site's figure opens straight on the names still under Excel import in HR (Step 3), under Steps 1 and 2.
   expect(asked[0].get('by')).toBe('*');
-  await within(box).findByText('Step 3 · Jayant OB · still under Excel import in HR');
+  await within(box).findByText('Step 4 · Jayant OB · still under Excel import in HR (balance)');
   // Step 2: the logins of the site that was pressed.
   await within(box).findByText('Step 2 · Jayant OB · who has updated');
   expect(cells(within(box).getByRole('button',{name:'anita'}).closest('tr'))).toEqual(['1','anita','5','9','60','20','3 h ago','Bank name, UAN']);
   expect(within(box).getByText(/7 of 80 completed · 12 partly filled · 73 still under Excel import in HR/)).toBeTruthy();
-  // Step 3: the employees of a login: names of boxes only, and the name opens the person card.
+  // Step 3 (owner, 23 Dec 2026): category-wise total, done and balance; a figure lists those names in Step 4.
+  await within(box).findByText('Step 3 · Jayant OB · category-wise total, done and balance');
+  expect(cells(within(box).getByText('Volvo Driver',{selector:'strong'}).closest('tr'))).toEqual(['1','Volvo Driver','50','5','45','8','10%']);
+  expect(cells(within(box).getByText('Total',{selector:'strong'}).closest('tr'))).toEqual(['','Total','80','7','73','12','9%']);
+  fireEvent.click(within(box).getByRole('button',{name:'Done: Volvo Driver, 5'}));
+  await within(box).findByText('Step 4 · Jayant OB · Volvo Driver · done: moved to Excel to MIS HR updated');
+  expect([asked[asked.length-1].get('by'),asked[asked.length-1].get('cat'),asked[asked.length-1].get('show')]).toEqual(['*','Volvo Driver','done']);
+  // Step 4: the employees of a login: names of boxes only, and the name opens the person card.
   fireEvent.click(within(box).getByRole('button',{name:'anita'}));
-  await within(box).findByText('Step 3 · Jayant OB · updated by anita');
+  await within(box).findByText('Step 4 · Jayant OB · updated by anita');
   expect(cells(within(box).getByText('ABDUL HAK',{selector:'button'}).closest('tr'))).toEqual(['1','CMLL1','ABDUL HAK','Volvo Driver','Bank name, UAN','PAN','21-12-2026 14:30','anita','Partly']);
   fireEvent.click(within(box).getByRole('button',{name:'ABDUL HAK'}));
   expect(open).toHaveBeenCalledWith({k:'person',id:'p1'});
@@ -48,7 +56,7 @@ it('an Excel import in HR figure of a site opens the sites, then who has updated
   fireEvent.click(within(box).getAllByRole('button',{name:'Today'})[0]);
   await vi.waitFor(()=>expect(asked[asked.length-1].get('day')).toBe('today'));
   fireEvent.click(within(box).getByRole('button',{name:/73 employees still under Excel import in HR/}));
-  await within(box).findByText('Step 3 · Jayant OB · still under Excel import in HR');
+  await within(box).findByText('Step 4 · Jayant OB · still under Excel import in HR (balance)');
   expect(asked[asked.length-1].get('by')).toBe('*');
   fireEvent.click(within(box).getByRole('button',{name:'Close'}));
   expect(screen.queryByRole('region',{name:'Update progress'})).toBeNull();
