@@ -117,3 +117,10 @@ it('Full & final settlement says where its Gratuity comes from',()=>{
  expect(gratuityNote({no:'GRT/26-27/0001',status:'APPROVED',statusText:'Approved, to be paid',amount:295890})).toMatch(/₹2,95,890 from approved claim GRT\/26-27\/0001/);
  expect(gratuityNote({no:'GRT/26-27/0001',status:'RHR',statusText:'Waiting for RHR',amount:295890})).toMatch(/is waiting for rhr, so it stays 0/);
 });
+
+it('tab 5 shows the settlement form for all employee types in a frame, and says it is kept in this browser only',async()=>{
+ render(<Gratuity grant="g" actor="sitehr"/>);
+ fireEvent.click(await screen.findByRole('button',{name:'5 · Settlement form (all employee types)'}));
+ expect(screen.getByTitle('Gratuity settlement form')).toHaveAttribute('src','./gratuity-settlement-form.html');
+ expect(screen.getByText(/kept in this browser only/)).toBeInTheDocument();
+});

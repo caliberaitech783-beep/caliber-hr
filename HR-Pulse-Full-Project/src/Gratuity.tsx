@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState,type FormEvent} from 'react';
+import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Award,Plus,RefreshCw,Search} from 'lucide-react';
 import {api} from './api';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
@@ -25,7 +25,7 @@ export type Person={employeeId:string;name:string;site:string;department:string;
  scheme:string;basic:number;basicNote:string;bank:string;previousId:string};
 export type Nomination={nominees:Nominee[];witness1:string;witness2:string;nominatedOn:string;savedBy:string;savedAt:string;version:number};
 type PersonView={today:string;person:Person;nomination:Nomination|null;offered:Nominee[];claim:Claim|null};
-type Tab='who'|'claim'|'nom'|'register';
+type Tab='who'|'claim'|'nom'|'register'|'settlement';
 
 export const rupees=(value:number)=>'₹'+Number(value||0).toLocaleString('en-IN',{maximumFractionDigits:2});
 const when=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -91,7 +91,8 @@ export default function Gratuity({grant,actor}:{grant:string;actor:string}){
   <div className="mp-kpis" aria-label="Gratuity figures">{tiles.map(([label,value,tone])=><div key={label} className={`mp-kpi ${tone}`}><span>{label}</span><strong>{loading?'…':typeof value==='number'?value.toLocaleString('en-IN'):value}</strong></div>)}</div>
   <div className="mp-bar">
    <Pills label="Gratuity tabs" value={tab} onChange={value=>{setTab(value);setError('');}} options={approverOnly?[{value:'register',label:'Gratuity register'}]
-    :[{value:'who',label:'1 · Who is eligible'},{value:'claim',label:'2 · Gratuity claim form'},{value:'nom',label:'3 · Nomination (Form F)'},{value:'register',label:`4 · Gratuity register${claims.some(c=>c.canDecide)?` (${claims.filter(c=>c.canDecide).length} for you)`:''}`}]}/>
+    :[{value:'who',label:'1 · Who is eligible'},{value:'claim',label:'2 · Gratuity claim form'},{value:'nom',label:'3 · Nomination (Form F)'},{value:'register',label:`4 · Gratuity register${claims.some(c=>c.canDecide)?` (${claims.filter(c=>c.canDecide).length} for you)`:''}`},
+     {value:'settlement',label:'5 · Settlement form (all employee types)'}]}/>
    <span className="mp-grow"/>
    <button type="button" className="shift-refresh" style={{marginLeft:0}} aria-label="Refresh gratuity" disabled={loading||busy} onClick={()=>void refresh('')}><RefreshCw size={18}/></button></div>
 
@@ -143,8 +144,34 @@ export default function Gratuity({grant,actor}:{grant:string;actor:string}){
    <p className="shift-footnote">The law asks for payment within 30 days of the claim: a claim sent more than 20 days ago and not paid is marked and told once to the RHR. An approved claim is paid in Full &amp; final settlement (Payroll Processing), or recorded here as paid.</p>
   </section>}
 
+  {tab==='settlement'&&<section className="mp-card"><h2>Gratuity settlement form (all employee types)</h2>
+   <p className="mp-note">A working sheet for permanent, fixed-term, contract, daily-rated, piece-rated and seasonal employees, with its own rules and settings. <b>Forms saved here are kept in this browser only</b>: they are not a claim, are not sent for approval and pay nothing. To pay a gratuity, raise the claim on tab 2.</p>
+   <SettlementFrame/>
+  </section>}
+
   {open&&<ClaimPanel grant={grant} actor={actor} claim={open} today={today} approverOnly={approverOnly} onClose={()=>setOpen(null)} onDone={refresh}/>}
  </section>;
+}
+
+/* Tab 5 (owner, 23 Dec 2026, with his file gratuity-form.html: "make this also in it as tab"): his Gratuity Settlement Form,
+   shown as it is in a frame (public/gratuity-settlement-form.html). It keeps its forms in this browser only. */
+function SettlementFrame(){
+ const frame=useRef<HTMLIFrameElement>(null);
+ const[height,setHeight]=useState(900);
+ useEffect(()=>{
+  const iframe=frame.current;if(!iframe)return;
+  let observer:ResizeObserver|undefined;
+  const fit=()=>{
+   const doc=iframe.contentDocument;if(!doc?.body)return;
+   setHeight(Math.max(window.innerHeight-160,doc.documentElement.scrollHeight,doc.body.scrollHeight));
+   if(typeof ResizeObserver!=='undefined'){observer?.disconnect();observer=new ResizeObserver(fit);observer.observe(doc.body);}
+  };
+  iframe.addEventListener('load',fit);if(iframe.contentDocument?.readyState==='complete')fit();
+  window.addEventListener('resize',fit);
+  return()=>{iframe.removeEventListener('load',fit);window.removeEventListener('resize',fit);observer?.disconnect();};
+ },[]);
+ return <iframe ref={frame} title="Gratuity settlement form" src="./gratuity-settlement-form.html" style={{height,width:'100%',border:0,display:'block'}}
+  sandbox="allow-scripts allow-forms allow-modals allow-same-origin allow-downloads"/>;
 }
 
 function Calc({joiningDate,lastDay,reason,basic,breakDays}:{joiningDate:string;lastDay:string;reason:string;basic:number;breakDays:number}){

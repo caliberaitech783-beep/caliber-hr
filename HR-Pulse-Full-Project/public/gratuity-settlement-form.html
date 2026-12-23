@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gratuity Settlement Form</title>
+<style>
+:root {
+  --bg: #ffffff; --page: #f6f4fb; --ink: #1f1b2e; --muted: #6b6680;
+  --line: #cdbfe9; --dash: #b9b3c9; --label-bg: #faf8ff; --bar-bg: #ece6fb;
+  --accent: #7b3fd0; --accent-2: #d63a6a; --accent-ink: #ffffff; --field: #ffffff;
+  --ok: #1d7a40; --ok-bg: #e5f6ea; --ok-line: #9fd5ad;
+  --warn: #8a4b00; --warn-bg: #fff3df; --warn-line: #f0c27a;
+  --bad: #b3202f; --bad-bg: #fde8ea; --bad-line: #eea3ab;
+  color-scheme: light; box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17151f; --page: #110f17; --ink: #ece9f5; --muted: #a29db5; --line: #4a3f66; --dash: #5a5470;
+    --label-bg: #1e1b29; --bar-bg: #2a2340; --accent: #b48cf2; --accent-2: #f06292; --accent-ink: #17151f; --field: #17151f;
+    --ok: #8fe0a6; --ok-bg: #16301f; --ok-line: #2f6b42; --warn: #f5c27a; --warn-bg: #352710; --warn-line: #7a5a20;
+    --bad: #f5a3ad; --bad-bg: #3a1a1f; --bad-line: #7a2a35; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17151f; --page: #110f17; --ink: #ece9f5; --muted: #a29db5; --line: #4a3f66; --dash: #5a5470;
+  --label-bg: #1e1b29; --bar-bg: #2a2340; --accent: #b48cf2; --accent-2: #f06292; --accent-ink: #17151f; --field: #17151f;
+  --ok: #8fe0a6; --ok-bg: #16301f; --ok-line: #2f6b42; --warn: #f5c27a; --warn-bg: #352710; --warn-line: #7a5a20;
+  --bad: #f5a3ad; --bad-bg: #3a1a1f; --bad-line: #7a2a35; color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+body { margin: 0; background: var(--page); color: var(--ink); font-family: "Lexend", "Segoe UI", system-ui, sans-serif; font-size: 15px; line-height: 1.45; }
+.sheet { max-width: 1140px; margin: 18px auto 28px; background: var(--bg); border: 1px solid var(--line); border-top: 3px solid transparent; border-image: linear-gradient(90deg, var(--accent), var(--accent-2)) 1; padding: 14px 22px 0; }
+.title { text-align: center; margin-bottom: 6px; }
+.title h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: .03em; margin: 4px 0 2px; }
+.title p { margin: 0; color: var(--muted); font-size: .88rem; }
+.title .status { font-size: .8rem; color: var(--accent); margin-top: 2px; min-height: 1em; }
+
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--bar-bg); border-left: 3px solid var(--accent); padding: 7px 14px; margin: 16px 0 10px; font-weight: 600; font-size: .9rem; letter-spacing: .03em; text-transform: uppercase; }
+.bar .formno { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-weight: 400; color: var(--muted); font-size: .82rem; text-transform: none; letter-spacing: 0; }
+.req { color: var(--accent-2); }
+
+/* label / value ledger grid – borders survive hidden rows */
+.grid { border: 1px solid var(--line); overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); }
+.grid.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.row { display: grid; grid-template-columns: 190px minmax(0, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin-top: -1px; margin-left: -1px; }
+.row.wide { grid-column: 1 / -1; }
+.row > .lab { background: var(--label-bg); padding: 9px 12px; border-right: 1px solid var(--line); font-size: .88rem; }
+.row > .lab small { display: block; color: var(--muted); font-size: .74rem; }
+.row > .val { padding: 5px 12px 7px; min-width: 0; }
+.row > .val.out { padding-top: 9px; font-weight: 500; }
+.dobval { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.agebox { border-left: 1px solid var(--line); padding-left: 10px; white-space: nowrap; font-size: .92rem; font-weight: 600; min-width: 64px; }
+.agebox .agel { display: block; color: var(--muted); font-size: .72rem; font-weight: 400; }
+
+input[type=text], input[type=tel], input[type=date], input[type=number], select, textarea {
+  width: 100%; font: inherit; color: var(--ink); background: var(--field);
+  border: 0; border-bottom: 1px dashed var(--dash); padding: 6px 2px; border-radius: 0;
+}
+input[type=number] { -moz-appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+select { cursor: pointer; padding-right: 22px; appearance: none; -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--accent) 50%), linear-gradient(135deg, var(--accent) 50%, transparent 50%);
+  background-position: calc(100% - 12px) 55%, calc(100% - 7px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+textarea { resize: vertical; min-height: 36px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; border-bottom-color: transparent; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .85; }
+input:disabled { color: var(--muted); background: transparent; cursor: not-allowed; }
+.invalid { border-bottom: 1px solid var(--bad) !important; background-color: var(--bad-bg) !important; }
+.hint { font-size: .78rem; color: var(--muted); margin-top: 3px; }
+.hint.warn { color: var(--warn); }
+.hint:empty { display: none; }
+.money { position: relative; }
+.money::before { content: "₹"; position: absolute; left: 2px; top: 6px; color: var(--muted); }
+.money input { padding-left: 16px; }
+
+/* service strip */
+.dates { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 140px minmax(0,1.1fr) minmax(0,1fr); border: 1px solid var(--line); }
+.dates > div { border-left: 1px solid var(--line); min-width: 0; }
+.dates > div:first-child { border-left: 0; }
+.dates .dh { display: block; background: var(--label-bg); padding: 9px 12px; font-size: .88rem; border-bottom: 1px solid var(--line); }
+.dates .dv { padding: 8px 12px 10px; }
+.gapbox .dv { font-weight: 600; font-size: 1.2rem; padding-top: 10px; }
+.gapbox .dv small { display: block; font-size: .74rem; font-weight: 400; color: var(--muted); }
+.gapbox.main .dh { background: var(--accent); color: var(--accent-ink); }
+.gapbox.main .dv { color: var(--accent); font-size: 1.35rem; }
+
+.verdict { margin-top: 10px; padding: 8px 14px; border: 1px solid var(--line); border-left-width: 4px; background: var(--label-bg); }
+.verdict b { display: block; font-weight: 600; }
+.verdict small { color: var(--muted); font-size: .86rem; }
+.verdict.ok { border-color: var(--ok-line); border-left-color: var(--ok); background: var(--ok-bg); } .verdict.ok b { color: var(--ok); }
+.verdict.warn { border-color: var(--warn-line); border-left-color: #e8a317; background: var(--warn-bg); } .verdict.warn b { color: var(--warn); }
+.verdict.bad { border-color: var(--bad-line); border-left-color: var(--bad); background: var(--bad-bg); } .verdict.bad b { color: var(--bad); }
+
+/* calculation sheet */
+.calcwrap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); border: 1px solid var(--line); }
+.calcwrap > .tablewrap { border-right: 1px solid var(--line); }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--label-bg); font-weight: 500; color: var(--muted); font-size: .82rem; }
+td.amt, th.amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.work { color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
+tr.sub td { font-weight: 600; background: var(--label-bg); }
+tr.minus td.amt { color: var(--bad); }
+tr.plus td.amt { color: var(--ok); }
+tr:last-child td { border-bottom: 0; }
+.net { display: flex; flex-direction: column; justify-content: center; padding: 18px 20px; position: relative; background: var(--label-bg); }
+.net::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: linear-gradient(180deg, var(--accent), var(--accent-2)); }
+.net .nl { font-size: .86rem; color: var(--muted); }
+.net .nv { font-size: 2.3rem; font-weight: 600; line-height: 1.1; margin: 4px 0 6px; color: var(--accent); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.net .nw { font-size: .86rem; }
+.net .nmeta { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: .82rem; color: var(--muted); display: grid; gap: 3px; }
+.net .nmeta b { color: var(--ink); font-weight: 500; }
+.net.zero .nv { color: var(--muted); }
+
+.cmp { margin-top: 10px; border: 1px solid var(--line); }
+.cmp caption { text-align: left; padding: 8px 12px; font-size: .86rem; font-weight: 500; background: var(--label-bg); border-bottom: 1px solid var(--line); caption-side: top; }
+.cmp caption small { font-weight: 400; color: var(--muted); }
+.cmp tr.mine td { background: var(--bar-bg); font-weight: 500; }
+.tag { display: inline-block; padding: 2px 9px; border-radius: 3px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); } .tag.bad { background: var(--bad-bg); color: var(--bad); }
+
+.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); overflow: hidden; }
+.checks label { display: flex; gap: 10px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin: -1px 0 0 -1px; cursor: pointer; font-size: .9rem; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; flex: none; }
+.declare { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-top: 0; font-size: .9rem; cursor: pointer; }
+.declare input { margin-top: 3px; }
+.signs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-top: 0; }
+.sign { padding: 42px 14px 10px; border-left: 1px solid var(--line); text-align: center; font-size: .88rem; }
+.sign:first-child { border-left: 0; }
+.sign span { display: block; border-top: 1px solid var(--ink); padding-top: 6px; }
+.sign em { display: block; font-style: normal; color: var(--muted); font-size: .78rem; margin-top: 2px; }
+
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 0 20px; flex-wrap: wrap; }
+.msg { font-size: .9rem; color: var(--bad); flex: 1; min-width: 200px; }
+.msg.okmsg { color: var(--ok); }
+.btns { display: flex; gap: 10px; flex-wrap: wrap; }
+button { font: inherit; font-weight: 500; padding: 9px 18px; border-radius: 4px; cursor: pointer; border: 1px solid var(--accent); background: transparent; color: var(--accent); }
+button.primary { background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+button.link { border-color: transparent; color: var(--bad); }
+.hidden { display: none !important; }
+
+/* panels */
+.panel { max-width: 1140px; margin: 0 auto 18px; background: var(--bg); border: 1px solid var(--line); }
+.phead { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: var(--bar-bg); border-left: 3px solid var(--accent); flex-wrap: wrap; font-weight: 600; font-size: .9rem; letter-spacing: .03em; text-transform: uppercase; }
+.phead .count { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); font-size: .85rem; margin-left: 8px; }
+details.panel > summary { cursor: pointer; list-style: none; }
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary::after { content: "Show"; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--accent); font-size: .85rem; }
+details.panel[open] > summary::after { content: "Hide"; }
+.pbody { padding: 14px; font-size: .9rem; }
+.pbody p { margin: 0 0 10px; }
+.ptools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 12px 14px 0; }
+.ptools input { max-width: 320px; }
+.pnote { padding: 16px 14px; color: var(--muted); font-size: .9rem; }
+.tablewrap { overflow-x: auto; }
+.rules td { white-space: normal; min-width: 120px; }
+.rules td:first-child { font-weight: 500; }
+#rtable td, #rtable th { white-space: nowrap; }
+#rtable tr.current td { background: var(--bar-bg); }
+#rtable td button { padding: 4px 11px; font-size: .84rem; margin-right: 6px; }
+.setgrid .row { grid-template-columns: 260px minmax(0, 1fr); }
+
+@media (max-width: 860px) {
+  .calcwrap { grid-template-columns: 1fr; }
+  .calcwrap > .tablewrap { border-right: 0; border-bottom: 1px solid var(--line); }
+  .dates { grid-template-columns: 1fr 1fr; }
+  .dates > div { border-top: 1px solid var(--line); }
+  .dates > div:nth-child(-n+2) { border-top: 0; }
+  .dates > div:nth-child(odd) { border-left: 0; }
+  .dates > div:last-child { grid-column: 1 / -1; }
+  .signs { grid-template-columns: 1fr 1fr; }
+  .sign:nth-child(3) { border-left: 0; }
+  .sign:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+@media (max-width: 640px) {
+  .sheet { margin: 0; border-left: 0; border-right: 0; padding: 12px 12px 0; }
+  .grid.c2, .checks { grid-template-columns: 1fr; }
+  .row, .setgrid .row { grid-template-columns: 1fr; }
+  .row > .lab { border-right: 0; border-bottom: 1px dashed var(--line); padding: 7px 12px; }
+  .net .nv { font-size: 1.9rem; }
+  .panel { margin: 0 0 14px; border-left: 0; border-right: 0; }
+}
+@media print {
+  @page { margin: 10mm; }
+  body { background: #fff; font-size: 11px; }
+  .sheet { margin: 0; border: 0; max-width: none; padding: 0; }
+  .foot, .panel, .noprint { display: none !important; }
+  .bar, .row, .verdict, .signs, .checks, .dates, .calcwrap, .cmp { break-inside: avoid; }
+  .bar, .gapbox.main .dh, .row > .lab, .net, .net::before, tr.sub td, th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  select { background-image: none; }
+  input, select, textarea { border-bottom: 0 !important; }
+  .net .nv { font-size: 1.8rem; }
+}
+</style>
+</head>
+<body>
+<form class="sheet" id="f" novalidate autocomplete="off">
+  <div class="title">
+    <h1>GRATUITY SETTLEMENT FORM</h1>
+    <p>For permanent, fixed-term (FTC), contract, daily-rated, piece-rated and seasonal employees</p>
+    <p>Date: <span id="today"></span></p>
+    <div class="status" id="savestate">New form – not saved yet</div>
+  </div>
+
+  <!-- 1 -->
+  <div class="bar"><span>1. Employee details</span><span class="formno">Form No. <span id="formno">GR/2026-27/0001</span></span></div>
+  <div class="grid c2">
+    <div class="row"><div class="lab"><label for="name">Employee name <span class="req">*</span></label></div><div class="val"><input type="text" id="name" name="name" required placeholder="Full name as per records"></div></div>
+    <div class="row"><div class="lab"><label for="empcode">Emp. code <span class="req">*</span></label></div><div class="val"><input type="text" id="empcode" name="empcode" required></div></div>
+    <div class="row"><div class="lab"><label for="father">Father’s / husband’s name</label></div><div class="val"><input type="text" id="father" name="father"></div></div>
+    <div class="row"><div class="lab"><label for="dob">Date of birth</label></div><div class="val dobval"><input type="date" id="dob" name="dob"><div class="agebox" title="Age on the last working day"><span class="agel">Age at exit</span><output id="age">—</output></div></div></div>
+    <div class="row"><div class="lab"><label for="desig">Designation</label></div><div class="val"><input type="text" id="desig" name="desig"></div></div>
+    <div class="row"><div class="lab"><label for="dept">Department</label></div><div class="val"><input type="text" id="dept" name="dept"></div></div>
+    <div class="row"><div class="lab"><label for="site">Site / project</label></div><div class="val"><input type="text" id="site" name="site"></div></div>
+    <div class="row"><div class="lab"><label for="mobile">Mobile no.</label></div><div class="val"><input type="tel" id="mobile" name="mobile" inputmode="numeric" maxlength="10" placeholder="10-digit mobile"></div></div>
+    <div class="row"><div class="lab"><label for="uan">UAN no.</label></div><div class="val"><input type="text" id="uan" name="uan" inputmode="numeric" maxlength="12" placeholder="12-digit UAN"></div></div>
+    <div class="row"><div class="lab"><label for="pan">PAN</label></div><div class="val"><input type="text" id="pan" name="pan" maxlength="10" placeholder="ABCDE1234F" style="text-transform:uppercase"></div></div>
+    <div class="row"><div class="lab"><label for="bank">Bank account no.</label></div><div class="val"><input type="text" id="bank" name="bank" inputmode="numeric"></div></div>
+    <div class="row"><div class="lab"><label for="ifsc">IFSC</label></div><div class="val"><input type="text" id="ifsc" name="ifsc" maxlength="11" style="text-transform:uppercase"></div></div>
+    <div class="row wide"><div class="lab"><label for="address">Address</label></div><div class="val"><textarea id="address" name="address" rows="1"></textarea></div></div>
+  </div>
+
+  <!-- 2 -->
+  <div class="bar"><span>2. Employment &amp; separation</span></div>
+  <div class="grid c2">
+    <div class="row"><div class="lab"><label for="etype">Employment type <span class="req">*</span></label></div><div class="val">
+      <select id="etype" name="etype" required>
+        <option value="">Select type</option>
+        <option value="permanent">Permanent</option>
+        <option value="ftc">Fixed term contract (FTC)</option>
+        <option value="probation">Probationer</option>
+        <option value="parttime">Part-time</option>
+        <option value="contract">Contract labour (through contractor)</option>
+        <option value="daily">Daily wage / daily-rated</option>
+        <option value="piece">Piece-rated</option>
+        <option value="seasonal">Seasonal</option>
+        <option value="apprentice">Apprentice / trainee (Apprentices Act)</option>
+      </select>
+      <div class="hint" id="typehint"></div>
+    </div></div>
+    <div class="row"><div class="lab"><label for="reason">Reason for separation <span class="req">*</span></label></div><div class="val">
+      <select id="reason" name="reason" required>
+        <option value="">Select reason</option>
+        <option value="retire">Superannuation / retirement</option>
+        <option value="resign">Resignation</option>
+        <option value="ftcend">End of fixed term (FTC expiry)</option>
+        <option value="vrs">Voluntary retirement (VRS)</option>
+        <option value="retrench">Retrenchment / closure</option>
+        <option value="terminate">Termination (not for misconduct)</option>
+        <option value="misconduct">Termination for misconduct</option>
+        <option value="death">Death</option>
+        <option value="disable">Disablement (accident or disease)</option>
+      </select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="covered">Establishment <span class="req">*</span></label></div><div class="val">
+      <select id="covered" name="covered">
+        <option value="yes">Covered by gratuity law (10+ employees)</option>
+        <option value="no">Not covered (company policy)</option>
+      </select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="wmode">Wage type <span class="req">*</span></label></div><div class="val">
+      <select id="wmode" name="wmode">
+        <option value="monthly">Monthly-rated</option>
+        <option value="daily">Daily-rated</option>
+        <option value="piece">Piece-rated</option>
+      </select>
+    </div></div>
+    <div class="row only-ftc"><div class="lab"><label for="ftcno">FTC contract no.</label></div><div class="val"><input type="text" id="ftcno" name="ftcno" placeholder="Contract / letter reference"></div></div>
+    <div class="row only-ftc"><div class="lab"><label for="ftcend">Contract end date</label><small>as per FTC letter</small></div><div class="val"><input type="date" id="ftcend" name="ftcend"><div class="hint warn" id="ftchint"></div></div></div>
+    <div class="row only-contract wide"><div class="lab"><label for="contractor">Contractor name</label></div><div class="val"><input type="text" id="contractor" name="contractor"><div class="hint">The contractor pays gratuity. The principal employer is liable if the contractor fails to pay.</div></div></div>
+    <div class="row only-seasonal"><div class="lab"><label for="seasons">Seasons worked <span class="req">*</span></label><small>at least 75% of each season</small></div><div class="val"><input type="number" id="seasons" name="seasons" min="0" step="1" inputmode="numeric"></div></div>
+    <div class="row wide"><div class="lab">Rules applied</div><div class="val out" id="regimeOut">—</div></div>
+  </div>
+
+  <!-- 3 -->
+  <div class="bar"><span>3. Service period</span></div>
+  <div class="dates">
+    <div><label class="dh" for="doj">Date of joining <span class="req">*</span></label><div class="dv"><input type="date" id="doj" name="doj" required></div></div>
+    <div><label class="dh" for="dol">Last working day <span class="req">*</span></label><div class="dv"><input type="date" id="dol" name="dol" required></div></div>
+    <div><label class="dh" for="brk" title="Unauthorised breaks that interrupt continuous service, as per records">Days to exclude</label><div class="dv"><input type="number" id="brk" name="brk" min="0" step="1" inputmode="numeric" placeholder="0"></div></div>
+    <div class="gapbox"><span class="dh">Total service</span><div class="dv" id="svcnum">–</div></div>
+    <div class="gapbox main"><span class="dh">Service counted</span><div class="dv" id="yrsnum">–</div></div>
+  </div>
+  <div class="verdict" id="verdict" role="status" aria-live="polite"><b id="vt">Select employment type and enter service dates</b><small id="vd">Eligibility and years counted show here.</small></div>
+
+  <!-- 4 -->
+  <div class="bar"><span>4. Last drawn wages</span><span class="formno" id="wunit">per month</span></div>
+  <div class="grid c2">
+    <div class="row only-np"><div class="lab"><label for="basic">Basic <span class="req">*</span></label><small class="unit">per month</small></div><div class="val money"><input type="number" id="basic" name="basic" min="0" step="any" inputmode="decimal"></div></div>
+    <div class="row only-np"><div class="lab"><label for="da">Dearness allowance (DA)</label><small class="unit">per month</small></div><div class="val money"><input type="number" id="da" name="da" min="0" step="any" inputmode="decimal"></div></div>
+    <div class="row only-np"><div class="lab"><label for="ret">Retaining allowance</label><small class="unit">per month</small></div><div class="val money"><input type="number" id="ret" name="ret" min="0" step="any" inputmode="decimal"><div class="hint" id="rethint"></div></div></div>
+    <div class="row only-np"><div class="lab"><label for="oth">Other allowances</label><small>HRA, conveyance, special etc. – <span class="unit">per month</span></small></div><div class="val money"><input type="number" id="oth" name="oth" min="0" step="any" inputmode="decimal"><div class="hint">Overtime and bonus are not included.</div></div></div>
+    <div class="row only-piece"><div class="lab"><label for="p3tot">Wages earned, last 3 months <span class="req">*</span></label><small>excluding overtime</small></div><div class="val money"><input type="number" id="p3tot" name="p3tot" min="0" step="any" inputmode="decimal"></div></div>
+    <div class="row only-piece"><div class="lab"><label for="p3days">Days worked, last 3 months <span class="req">*</span></label></div><div class="val"><input type="number" id="p3days" name="p3days" min="0" step="1" inputmode="numeric"></div></div>
+    <div class="row wide"><div class="lab">Wages for gratuity</div><div class="val out"><span id="wageOut">—</span><div class="hint warn" id="wagehint"></div></div></div>
+  </div>
+
+  <!-- 5 -->
+  <div class="bar"><span>5. Gratuity calculation</span><span class="formno" id="formulaTag"></span></div>
+  <div class="grid c2 noprint-empty">
+    <div class="row only-misconduct"><div class="lab"><label for="forfeit">Amount forfeited</label><small>misconduct only</small></div><div class="val money"><input type="number" id="forfeit" name="forfeit" min="0" step="any" inputmode="decimal"></div></div>
+    <div class="row only-misconduct"><div class="lab"><label for="forfeitwhy">Forfeiture ground</label></div><div class="val">
+      <select id="forfeitwhy" name="forfeitwhy">
+        <option value="">Select ground</option>
+        <option>Wilful damage / loss to property (to the extent of loss)</option>
+        <option>Riotous or disorderly conduct (wholly or partly)</option>
+        <option>Offence involving moral turpitude (wholly or partly)</option>
+      </select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="advance">Already paid / advance</label><small>against this gratuity</small></div><div class="val money"><input type="number" id="advance" name="advance" min="0" step="any" inputmode="decimal"></div></div>
+    <div class="row"><div class="lab"><label for="paydate">Payment date</label><small>for delay interest</small></div><div class="val"><input type="date" id="paydate" name="paydate"><div class="hint" id="duehint"></div></div></div>
+    <div class="row wide"><div class="lab"><label for="prevexempt">Gratuity exempted earlier</label><small>from any employer, for income tax</small></div><div class="val money"><input type="number" id="prevexempt" name="prevexempt" min="0" step="any" inputmode="decimal" placeholder="0"></div></div>
+  </div>
+
+  <div class="calcwrap" style="margin-top:10px">
+    <div class="tablewrap">
+      <table aria-label="Calculation sheet">
+        <thead><tr><th>Particulars</th><th>Working</th><th class="amt">Amount (₹)</th></tr></thead>
+        <tbody id="calcbody"><tr><td colspan="3" class="work">Fill sections 2 to 4 to see the calculation.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="net zero" id="netbox">
+      <span class="nl">Net gratuity payable</span>
+      <span class="nv" id="netAmt">₹0</span>
+      <span class="nw" id="netWords">Rupees zero only</span>
+      <div class="nmeta">
+        <span>Payable by: <b id="dueOut">—</b></span>
+        <span>Income tax exempt: <b id="exOut">—</b></span>
+        <span>Taxable: <b id="taxOut">—</b></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tablewrap">
+    <table class="cmp">
+      <caption>Same wages and service under each employment type <small>– for reference</small></caption>
+      <thead><tr><th>Employment type</th><th>Eligible</th><th>Service counted</th><th>Formula</th><th class="amt">Gratuity (₹)</th></tr></thead>
+      <tbody id="cmpbody"><tr><td colspan="5" class="work">Shows after dates and wages are filled.</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- 6 -->
+  <div id="nomSec">
+  <div class="bar"><span>6. Nominee / legal heir</span><span class="formno" id="nomtag">Optional</span></div>
+  <div class="grid c2">
+    <div class="row"><div class="lab"><label for="nomname">Nominee name</label></div><div class="val"><input type="text" id="nomname" name="nomname" placeholder="As per Form F"></div></div>
+    <div class="row"><div class="lab"><label for="nomrel">Relationship</label></div><div class="val"><input type="text" id="nomrel" name="nomrel"></div></div>
+    <div class="row"><div class="lab"><label for="nomshare">Share %</label></div><div class="val"><input type="number" id="nomshare" name="nomshare" min="0" max="100" step="any" placeholder="100"></div></div>
+    <div class="row"><div class="lab"><label for="nommobile">Nominee mobile</label></div><div class="val"><input type="tel" id="nommobile" name="nommobile" inputmode="numeric" maxlength="10"></div></div>
+  </div>
+  </div>
+
+  <!-- 7 -->
+  <div class="bar"><span>7. Payment &amp; documents</span></div>
+  <div class="grid c2">
+    <div class="row"><div class="lab"><label for="paymode">Payment mode</label></div><div class="val">
+      <select id="paymode" name="paymode"><option value="">Select mode</option><option>Bank transfer (NEFT / RTGS)</option><option>Cheque</option><option>Demand draft</option></select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="payref">UTR / cheque no.</label></div><div class="val"><input type="text" id="payref" name="payref"></div></div>
+    <div class="row"><div class="lab"><label for="status">Status</label></div><div class="val">
+      <select id="status" name="status"><option>Draft</option><option>Calculated</option><option>Approved</option><option>Paid</option><option>On hold</option></select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="remarks">Remarks</label></div><div class="val"><input type="text" id="remarks" name="remarks"></div></div>
+  </div>
+  <div class="checks" style="margin-top:10px" id="docs">
+    <label><input type="checkbox" name="d_formi"> Application (Form I / Form J for nominee)</label>
+    <label><input type="checkbox" name="d_relieve"> Resignation / relieving / exit letter</label>
+    <label><input type="checkbox" name="d_contract"> Appointment or FTC contract copy</label>
+    <label><input type="checkbox" name="d_formf"> Nomination (Form F) on file</label>
+    <label><input type="checkbox" name="d_noc"> No-dues / NOC from departments</label>
+    <label><input type="checkbox" name="d_bank"> Cancelled cheque / bank passbook</label>
+    <label><input type="checkbox" name="d_pan"> PAN and Aadhaar copy</label>
+    <label><input type="checkbox" name="d_death"> Death certificate &amp; heir proof (death case)</label>
+  </div>
+  <label class="declare"><input type="checkbox" id="declare" name="declare"> The service and wage details above are checked against company records, and the gratuity is calculated as per the rules applied.</label>
+  <div class="signs">
+    <div class="sign"><span id="signWho">Employee</span><em>Received by (signature)</em></div>
+    <div class="sign"><span>HR</span><em>Prepared by</em></div>
+    <div class="sign"><span>Accounts</span><em>Checked by</em></div>
+    <div class="sign"><span>Authorised signatory</span><em>Approved by</em></div>
+  </div>
+
+  <div class="foot">
+    <div class="msg" id="msg" role="alert"></div>
+    <div class="btns">
+      <button type="button" id="clear">New form</button>
+      <button type="button" id="save">Save form</button>
+      <button type="button" class="primary" id="print">Check &amp; print</button>
+    </div>
+  </div>
+</form>
+
+<details class="panel" id="records">
+  <summary class="phead"><span>Saved gratuity forms<span class="count" id="rcount"></span></span></summary>
+  <div class="ptools">
+    <input type="text" id="search" placeholder="Search name, code or form no." aria-label="Search saved forms">
+    <button type="button" id="exportcsv">Export to Excel</button>
+  </div>
+  <div class="pnote" id="rnote">No forms saved yet. Fill the form above and press Save form.</div>
+  <div class="tablewrap"><table id="rtable" class="hidden">
+    <thead><tr><th>Form No.</th><th>Name</th><th>Emp code</th><th>Type</th><th>Last day</th><th>Service</th><th class="amt">Net (₹)</th><th>Status</th><th></th></tr></thead>
+    <tbody id="rbody"></tbody>
+  </table></div>
+</details>
+
+<details class="panel" id="rulesPanel">
+  <summary class="phead"><span>Gratuity rules by employee type</span></summary>
+  <div class="tablewrap">
+    <table class="rules">
+      <thead><tr><th>Employee type</th><th>Minimum service</th><th>Formula</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Permanent</td><td>5 years continuous</td><td>Wages × 15 ÷ 26 × years</td><td>More than 6 months in the last year counts as a full year.</td></tr>
+        <tr><td>Fixed term contract (FTC)</td><td>1 year (exit on or after the Social Security Code date); 5 years before that</td><td>Wages × 15 ÷ 26 × service, pro-rata</td><td>Pro-rata: 2 years 5 months = 2.42 years. Payable on contract end and on earlier exit after the minimum service.</td></tr>
+        <tr><td>Probationer</td><td>5 years, probation included</td><td>Same as permanent</td><td>Probation period counts as continuous service.</td></tr>
+        <tr><td>Part-time</td><td>5 years</td><td>Same as permanent, on part-time wages</td><td>Part-time employees are covered.</td></tr>
+        <tr><td>Contract labour</td><td>5 years with the contractor</td><td>Daily wage × 15 × years (or monthly formula)</td><td>Contractor pays; principal employer is liable if the contractor fails.</td></tr>
+        <tr><td>Daily wage / daily-rated</td><td>5 years</td><td>Daily wage × 15 × years</td><td>Daily wage = basic + DA for one day.</td></tr>
+        <tr><td>Piece-rated</td><td>5 years</td><td>Average daily wage × 15 × years</td><td>Average daily wage = wages of last 3 months ÷ days worked; overtime excluded.</td></tr>
+        <tr><td>Seasonal</td><td>5 seasons</td><td>Daily wage × 7 × seasons</td><td>A season counts if the employee worked at least 75% of it.</td></tr>
+        <tr><td>Apprentice / trainee</td><td>Not eligible</td><td>–</td><td>Apprentices are not employees for gratuity.</td></tr>
+        <tr><td>Not-covered establishment</td><td>As company policy</td><td>Wages × 15 ÷ 30 × completed years</td><td>Below 10 employees. Only completed years count.</td></tr>
+        <tr><td>Death or disablement</td><td>No minimum</td><td>Same formula for the type</td><td>Paid to the nominee or legal heir in a death case.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="pbody">
+    <p>Wages = basic + DA (+ retaining allowance under the Code on Social Security). Under the Code, when other allowances are more than 50% of total pay, the excess over 50% is added to wages.</p>
+    <p>Maximum gratuity ₹20,00,000. Pay within 30 days of it becoming payable; after that, simple interest is due. Gratuity can be forfeited only for misconduct, and only on the grounds listed in the form.</p>
+  </div>
+</details>
+
+<details class="panel" id="setPanel">
+  <summary class="phead"><span>Calculation settings</span></summary>
+  <div class="grid setgrid" style="border-left:0;border-right:0;border-bottom:0">
+    <div class="row"><div class="lab"><label for="s_regime">Rules to apply</label></div><div class="val">
+      <select id="s_regime"><option value="auto">Automatic, by last working day</option><option value="code">Always Code on Social Security, 2020</option><option value="act">Always Payment of Gratuity Act, 1972</option></select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="s_codedate">Code on Social Security in force from</label></div><div class="val"><input type="date" id="s_codedate"></div></div>
+    <div class="row"><div class="lab"><label for="s_ftcmin">FTC minimum service under the Code (years)</label></div><div class="val"><input type="number" id="s_ftcmin" min="0" step="any"></div></div>
+    <div class="row"><div class="lab"><label for="s_ftcmode">FTC service counting</label></div><div class="val">
+      <select id="s_ftcmode"><option value="prorata">Pro-rata (years + months ÷ 12)</option><option value="round">Round off (over 6 months = 1 year)</option></select>
+    </div></div>
+    <div class="row"><div class="lab"><label for="s_rule240">4 years + 240 days</label></div><div class="val"><label style="display:flex;gap:8px;align-items:center;padding-top:6px"><input type="checkbox" id="s_rule240"> Treat as 5 years (court view, approx. by calendar days)</label></div></div>
+    <div class="row"><div class="lab"><label for="s_ceiling">Maximum gratuity (₹)</label></div><div class="val"><input type="number" id="s_ceiling" min="0" step="any"></div></div>
+    <div class="row"><div class="lab"><label for="s_taxcap">Income tax exemption limit (₹)</label></div><div class="val"><input type="number" id="s_taxcap" min="0" step="any"></div></div>
+    <div class="row"><div class="lab"><label for="s_div">Divisor, not-covered establishments</label></div><div class="val"><input type="number" id="s_div" min="1" step="1"></div></div>
+    <div class="row"><div class="lab"><label for="s_rate">Interest on late payment (% a year)</label></div><div class="val"><input type="number" id="s_rate" min="0" step="any"></div></div>
+    <div class="row"><div class="lab"><label for="s_days">Days allowed for payment</label></div><div class="val"><input type="number" id="s_days" min="0" step="1"></div></div>
+  </div>
+  <div class="ptools" style="padding-bottom:14px"><button type="button" id="s_reset">Reset to defaults</button></div>
+</details>
+
+<script>
+(function () {
+  'use strict';
+  var f = document.getElementById('f');
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY_REC = 'gratuity-forms-v1', KEY_SET = 'gratuity-settings-v1';
+  var DEF = { regime: 'auto', codedate: '2025-11-21', ftcmin: 1, ftcmode: 'prorata', rule240: false, ceiling: 2000000, taxcap: 2000000, div: 30, rate: 10, days: 30 };
+
+  var TYPES = {
+    permanent:  { label: 'Permanent', wage: 'monthly', hint: 'Needs 5 years of continuous service (no minimum on death or disablement).' },
+    ftc:        { label: 'Fixed term contract (FTC)', wage: 'monthly', ftc: true, hint: 'Pro-rata gratuity. Minimum service as per the rules applied below.' },
+    probation:  { label: 'Probationer', wage: 'monthly', hint: 'Probation counts as service. Same rules as permanent.' },
+    parttime:   { label: 'Part-time', wage: 'monthly', hint: 'Same rules as permanent, on part-time wages.' },
+    contract:   { label: 'Contract labour', wage: 'daily', hint: 'Same rules as permanent. Paid by the contractor.' },
+    daily:      { label: 'Daily-rated', wage: 'daily', hint: 'Daily wage × 15 days for each year counted.' },
+    piece:      { label: 'Piece-rated', wage: 'piece', hint: 'Average daily wage of the last 3 months × 15 days for each year.' },
+    seasonal:   { label: 'Seasonal', wage: 'daily', seasonal: true, hint: '7 days’ wages for each season worked.' },
+    apprentice: { label: 'Apprentice / trainee', wage: 'monthly', none: true, hint: 'Apprentices are not eligible for gratuity.' }
+  };
+  var REASONS = { retire: 'Superannuation / retirement', resign: 'Resignation', ftcend: 'End of fixed term', vrs: 'Voluntary retirement', retrench: 'Retrenchment / closure', terminate: 'Termination', misconduct: 'Termination for misconduct', death: 'Death', disable: 'Disablement' };
+
+  // ---------- helpers ----------
+  var iso = function (d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  var fmt = function (d) { return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear(); };
+  function parse(v) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  var fmtIso = function (v) { var d = parse(v); return d ? fmt(d) : '–'; };
+  function addDays(d, n) { var r = new Date(d); r.setDate(r.getDate() + n); return r; }
+  function addMonths(d, m) {
+    var r = new Date(d.getFullYear(), d.getMonth() + m, 1);
+    r.setDate(Math.min(d.getDate(), new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate()));
+    return r;
+  }
+  function diff(a, b) {
+    var m = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+    if (addMonths(a, m) > b) m--;
+    return { y: Math.floor(m / 12), m: m % 12, d: Math.round((b - addMonths(a, m)) / 86400000) };
+  }
+  var num = function (id) { var v = parseFloat($(id).value); return isFinite(v) && v > 0 ? v : 0; };
+  var r2 = function (n) { return Math.round(n * 100) / 100; };
+  function inr(n, dec) { return (n < 0 ? '-' : '') + '₹' + Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: dec ? 2 : 0, maximumFractionDigits: dec ? 2 : 0 }); }
+  var plain = function (n) { return Math.round(n).toLocaleString('en-IN'); };
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function ymd(s) { return s.y + ' yrs ' + s.m + ' m ' + s.d + ' d'; }
+
+  function words(n) {
+    n = Math.round(n);
+    if (n === 0) return 'Rupees zero only';
+    var a = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+    var t = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+    function two(x) { return x < 20 ? a[x] : t[Math.floor(x / 10)] + (x % 10 ? '-' + a[x % 10] : ''); }
+    function three(x) { var h = Math.floor(x / 100), r = x % 100; return (h ? a[h] + ' hundred' + (r ? ' ' : '') : '') + (r ? two(r) : ''); }
+    var parts = [], cr = Math.floor(n / 10000000); n %= 10000000;
+    var lk = Math.floor(n / 100000); n %= 100000;
+    var th = Math.floor(n / 1000); n %= 1000;
+    if (cr) parts.push((cr > 999 ? words(cr).replace(/^Rupees |\sonly$/g, '') : three(cr)) + ' crore');
+    if (lk) parts.push(two(lk) + ' lakh');
+    if (th) parts.push(two(th) + ' thousand');
+    if (n) parts.push(three(n));
+    var s = parts.join(' ');
+    return 'Rupees ' + s + ' only';
+  }
+
+  // ---------- settings ----------
+  var S = Object.assign({}, DEF);
+  function loadSettings() {
+    try { var x = JSON.parse(localStorage.getItem(KEY_SET) || 'null'); if (x) S = Object.assign({}, DEF, x); } catch (e) { S = Object.assign({}, DEF); }
+    putSettings();
+  }
+  function putSettings() {
+    $('s_regime').value = S.regime; $('s_codedate').value = S.codedate; $('s_ftcmin').value = S.ftcmin;
+    $('s_ftcmode').value = S.ftcmode; $('s_rule240').checked = !!S.rule240; $('s_ceiling').value = S.ceiling;
+    $('s_taxcap').value = S.taxcap; $('s_div').value = S.div; $('s_rate').value = S.rate; $('s_days').value = S.days;
+  }
+  function readSettings() {
+    var g = function (id, d) { var v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
+    S = { regime: $('s_regime').value, codedate: $('s_codedate').value || DEF.codedate, ftcmin: g('s_ftcmin', DEF.ftcmin),
+      ftcmode: $('s_ftcmode').value, rule240: $('s_rule240').checked, ceiling: g('s_ceiling', DEF.ceiling), taxcap: g('s_taxcap', DEF.taxcap),
+      div: g('s_div', DEF.div) || DEF.div, rate: g('s_rate', DEF.rate), days: g('s_days', DEF.days) };
+    try { localStorage.setItem(KEY_SET, JSON.stringify(S)); } catch (e) { /* storage off */ }
+    compute();
+  }
+  $('setPanel').addEventListener('input', readSettings);
+  $('setPanel').addEventListener('change', readSettings);
+  $('s_reset').addEventListener('click', function () { S = Object.assign({}, DEF); putSettings(); readSettings(); });
+
+  // ---------- core calculation (pure) ----------
+  // o: { type, covered, reason, regime, svc:{y,m,d}, wmode, wage, seasons }
+  function core(o) {
+    var T = TYPES[o.type], res = { eligible: false, why: '', n: 0, nText: '–', formula: '', amount: 0, gross: 0, note: '' };
+    if (!T) return res;
+    if (T.none) { res.why = 'Apprentices are not employees for gratuity. Nothing is payable.'; return res; }
+    var s = o.svc, Y = s.y, M = s.m, D = s.d;
+    var exact = Y + M / 12 + D / 365;
+    var exempt = o.reason === 'death' || o.reason === 'disable';
+    var isFtc = !!T.ftc, code = o.regime === 'code';
+    var min = isFtc && code ? S.ftcmin : 5;
+
+    // years counted
+    if (T.seasonal) { res.n = o.seasons || 0; res.nText = res.n + ' season' + (res.n === 1 ? '' : 's'); }
+    else if (!o.covered) { res.n = Y; res.nText = Y + ' completed yr' + (Y === 1 ? '' : 's'); }
+    else if (isFtc && code && S.ftcmode === 'prorata') { res.n = r2(Y + M / 12); res.nText = res.n + ' yrs (pro-rata)'; }
+    else { var up = M > 6 || (M === 6 && D > 0); res.n = Y + (up ? 1 : 0); res.nText = res.n + ' yr' + (res.n === 1 ? '' : 's') + (up ? ' (rounded up)' : ''); }
+
+    // eligibility
+    if (!o.covered) {
+      res.eligible = exempt || exact >= min;
+      res.why = res.eligible ? (exempt ? 'Death / disablement – no minimum service.' : 'Company policy: paid for completed years.') : 'Needs ' + min + ' years of service. Has ' + ymd(s) + '.';
+    } else if (T.seasonal) {
+      res.eligible = exempt || res.n >= 5;
+      res.why = res.eligible ? (exempt && res.n < 5 ? 'Death / disablement – no minimum service.' : res.n + ' seasons worked.') : 'Needs 5 seasons. Has ' + res.n + '.';
+    } else if (exempt) {
+      res.eligible = true; res.why = 'Death / disablement – no minimum service needed.';
+    } else if (exact >= min) {
+      res.eligible = true; res.why = isFtc && code ? 'FTC with ' + ymd(s) + ' – above the ' + min + '-year minimum.' : ymd(s) + ' of continuous service.';
+    } else if (S.rule240 && min === 5 && Y === 4 && (M * 30.4 + D) >= 240) {
+      res.eligible = true; res.n = Math.max(res.n, 5); res.nText = '5 yrs (4 yrs + 240 days)';
+      res.why = '4 years and at least 240 days in the 5th year, treated as 5 years.';
+      res.note = 'Check actual days worked in the 5th year before paying.';
+    } else {
+      res.why = 'Needs ' + min + ' year' + (min === 1 ? '' : 's') + ' of continuous service. Has ' + ymd(s) + '.';
+      if (min === 5 && Y === 4 && !S.rule240) res.note = 'Has over 4 years. If 240+ days were worked in the 5th year, turn on the 4 years + 240 days setting.';
+    }
+
+    // amount
+    var w = o.wage || 0, mode = o.wmode, amt = 0;
+    if (T.seasonal) {
+      var day = mode === 'monthly' ? w / 26 : w;
+      amt = day * 7 * res.n; res.formula = inr(day, true) + ' × 7 × ' + res.n;
+    } else if (mode === 'monthly') {
+      var dv = o.covered ? 26 : S.div;
+      amt = w * 15 / dv * res.n; res.formula = inr(w) + ' × 15 ÷ ' + dv + ' × ' + res.n;
+    } else {
+      amt = w * 15 * res.n; res.formula = inr(w, true) + ' × 15 × ' + res.n;
+    }
+    res.gross = Math.round(amt);
+    res.amount = res.eligible ? res.gross : 0;
+    return res;
+  }
+
+  // ---------- read form & update ----------
+  var last = null;
+  function show(cls, on) { f.querySelectorAll('.' + cls).forEach(function (el) { el.classList.toggle('hidden', !on); }); }
+  function setV(cls, t, d) { $('verdict').className = 'verdict' + (cls ? ' ' + cls : ''); $('vt').textContent = t; $('vd').textContent = d; }
+
+  function wages(regime) {
+    var mode = $('wmode').value, code = regime === 'code';
+    if (mode === 'piece') {
+      var tot = num('p3tot'), days = num('p3days');
+      if (!tot || !days) return { wage: 0, text: '', hint: '' };
+      var w = tot / days;
+      return { wage: w, text: inr(w, true) + ' per day (' + inr(tot) + ' ÷ ' + days + ' days)', hint: '' };
+    }
+    var basic = num('basic'), da = num('da'), ret = code ? num('ret') : 0, oth = num('oth');
+    var base = basic + da + ret, total = base + oth, add = 0, hint = '';
+    if (code && total > 0 && oth > total / 2) { add = oth - total / 2; hint = 'Other allowances are over 50% of total pay, so ' + inr(add, true) + ' is added to wages (Code on Social Security rule).'; }
+    var wage = base + add, unit = mode === 'daily' ? ' per day' : ' per month';
+    if (!wage) return { wage: 0, text: '', hint: '' };
+    var parts = ['Basic ' + inr(basic, mode === 'daily')]; if (da) parts.push('DA ' + inr(da, mode === 'daily')); if (ret) parts.push('Retaining ' + inr(ret, mode === 'daily')); if (add) parts.push('50% add-back ' + inr(add, true));
+    return { wage: wage, text: inr(wage, mode !== 'monthly') + unit + (parts.length > 1 ? ' (' + parts.join(' + ') + ')' : ''), hint: hint };
+  }
+
+  function compute() {
+    var type = $('etype').value, T = TYPES[type], reason = $('reason').value;
+    var covered = $('covered').value !== 'no', mode = $('wmode').value;
+    var dojD = parse($('doj').value), dolD = parse($('dol').value);
+    var regime = S.regime !== 'auto' ? S.regime : ((dolD || new Date()) >= (parse(S.codedate) || new Date(2025, 10, 21)) ? 'code' : 'act');
+
+    // visibility
+    show('only-ftc', !!(T && T.ftc));
+    show('only-contract', type === 'contract');
+    show('only-seasonal', !!(T && T.seasonal));
+    show('only-piece', mode === 'piece');
+    show('only-np', mode !== 'piece');
+    show('only-misconduct', reason === 'misconduct');
+    var unit = mode === 'daily' ? 'per day' : mode === 'piece' ? 'average per day' : 'per month';
+    f.querySelectorAll('.unit').forEach(function (el) { el.textContent = unit; });
+    $('wunit').textContent = unit;
+    $('typehint').textContent = T ? T.hint : '';
+    $('rethint').textContent = regime === 'code' ? '' : 'Not part of wages under the Gratuity Act, 1972.';
+    var death = reason === 'death';
+    $('nomtag').textContent = death ? 'Required – death case' : 'Optional';
+    $('signWho').textContent = death ? 'Nominee / legal heir' : 'Employee';
+    $('regimeOut').textContent = (regime === 'code' ? 'Code on Social Security, 2020' : 'Payment of Gratuity Act, 1972') +
+      (S.regime === 'auto' ? ' – by last working day' : ' – set in settings') + (covered ? '' : '; company policy (not-covered establishment)');
+
+    // FTC end check
+    var fe = parse($('ftcend').value);
+    $('ftchint').textContent = T && T.ftc && fe && dolD && dolD < fe && reason === 'ftcend' ? 'Last working day is before the contract end date. Check the reason for separation.' : '';
+
+    // age
+    var dob = parse($('dob').value), ref = dolD || new Date();
+    if (dob && dob <= ref) { var ag = diff(dob, ref).y; $('age').textContent = ag + ' yrs'; } else $('age').textContent = '—';
+
+    // service
+    var svc = null, brk = Math.floor(num('brk'));
+    $('svcnum').classList.remove('bad');
+    if (dojD && dolD) {
+      if (dolD < dojD) { $('svcnum').innerHTML = '<small style="color:var(--bad);font-size:.8rem">Last day is before joining</small>'; }
+      else {
+        var end = addDays(dolD, 1 - brk);
+        if (end < dojD) end = dojD;
+        svc = diff(dojD, end);
+        $('svcnum').innerHTML = esc(svc.y + 'y ' + svc.m + 'm ' + svc.d + 'd') + (brk ? '<small>after excluding ' + brk + ' days</small>' : '');
+      }
+    } else $('svcnum').textContent = '–';
+
+    var w = wages(regime);
+    $('wageOut').textContent = w.text || '—';
+    $('wagehint').textContent = w.hint;
+
+    var input = { type: type, covered: covered, reason: reason, regime: regime, svc: svc || { y: 0, m: 0, d: 0 }, wmode: mode, wage: w.wage, seasons: Math.floor(num('seasons')) };
+    var res = T && (svc || (T.seasonal && input.seasons)) ? core(input) : null;
+
+    // verdict
+    if (!T) setV('', 'Select employment type and enter service dates', 'Eligibility and years counted show here.');
+    else if (T.none) setV('bad', 'Not eligible for gratuity', 'Apprentices under the Apprentices Act are not employees for gratuity.');
+    else if (!res) setV('', 'Enter date of joining and last working day', T.hint);
+    else if (!reason) setV('warn', res.eligible ? 'Eligible on service – select the reason for separation' : 'Select the reason for separation', res.why);
+    else if (res.eligible) setV(res.note ? 'warn' : 'ok', 'Eligible for gratuity – ' + res.nText + ' counted', res.why + (res.note ? ' ' + res.note : ''));
+    else setV('bad', 'Not eligible for gratuity', res.why + (res.note ? ' ' + res.note : ''));
+    $('yrsnum').innerHTML = res ? esc(res.nText.replace(/ \(.*\)$/, '')) + (/\(/.test(res.nText) ? '<small>' + esc(res.nText.replace(/^.*\((.*)\)$/, '$1')) + '</small>' : '') : '–';
+
+    // calculation
+    var rows = [], net = 0, interest = 0, dueD = dolD ? addDays(dolD, S.days) : null, payD = parse($('paydate').value);
+    var forfeit = reason === 'misconduct' ? num('forfeit') : 0, adv = num('advance');
+    var calc = { regime: regime, eligible: false, years: 0, gross: 0, capped: 0, forfeit: 0, advance: 0, interest: 0, net: 0, exempt: 0, taxable: 0 };
+    if (res && w.wage && res.eligible && reason) {
+      var capped = Math.min(res.gross, S.ceiling);
+      var afterF = Math.max(0, capped - forfeit), g = Math.max(0, afterF - adv);
+      var lateDays = payD && dueD && payD > dueD ? Math.round((payD - dueD) / 86400000) : 0;
+      interest = lateDays ? Math.round(g * S.rate / 100 * lateDays / 365) : 0;
+      net = g + interest;
+      rows.push(['Wages for gratuity', mode === 'monthly' ? 'per month' : 'per day', inr(w.wage, mode !== 'monthly')]);
+      rows.push(['Service counted', res.nText, '']);
+      rows.push(['Gratuity calculated', res.formula, plain(res.gross)]);
+      if (res.gross > S.ceiling) rows.push(['Limited to maximum', 'Ceiling ' + inr(S.ceiling), plain(capped), 'sub']);
+      if (forfeit) rows.push(['Less: forfeited', $('forfeitwhy').value || 'Misconduct', '− ' + plain(Math.min(forfeit, capped)), 'minus']);
+      if (adv) rows.push(['Less: already paid / advance', '', '− ' + plain(Math.min(adv, afterF)), 'minus']);
+      rows.push(['Gratuity payable', '', plain(g), 'sub']);
+      if (interest) rows.push(['Add: interest on late payment', lateDays + ' days × ' + S.rate + '% a year', '+ ' + plain(interest), 'plus']);
+      rows.push(['Net payable', '', plain(net), 'sub']);
+      // income tax exemption (on gratuity, not on interest)
+      var mWage = mode === 'monthly' ? w.wage : w.wage * 26, taxFormula;
+      if (covered) taxFormula = res.gross;
+      else taxFormula = Math.round(mWage * 15 / 30 * input.svc.y);
+      var room = Math.max(0, S.taxcap - num('prevexempt'));
+      var exm = Math.max(0, Math.min(g, room, taxFormula));
+      calc = { regime: regime, eligible: true, years: res.n, gross: res.gross, capped: capped, forfeit: Math.min(forfeit, capped), advance: Math.min(adv, afterF), interest: interest, net: net, exempt: exm, taxable: g - exm };
+      $('exOut').textContent = inr(exm);
+      $('taxOut').textContent = inr(g - exm) + (interest ? ' + interest ' + inr(interest) : '');
+      $('formulaTag').textContent = res.formula.replace(/₹/g, '₹');
+    } else {
+      $('exOut').textContent = '—'; $('taxOut').textContent = '—'; $('formulaTag').textContent = '';
+      var why = !T ? 'Select the employment type.' : T.none ? 'Apprentices are not eligible.' : !res ? 'Enter service dates' + (T.seasonal ? ' or seasons worked.' : '.') :
+        !reason ? 'Select the reason for separation.' : !res.eligible ? 'Not eligible: ' + res.why : 'Enter the last drawn wages.';
+      rows.push([why, '', '']);
+    }
+    $('calcbody').innerHTML = rows.map(function (r) {
+      return '<tr class="' + (r[3] || '') + '"><td>' + esc(r[0]) + '</td><td class="work">' + esc(r[1]) + '</td><td class="amt">' + esc(r[2]) + '</td></tr>';
+    }).join('');
+    $('netAmt').textContent = inr(net);
+    $('netWords').textContent = words(net);
+    $('netbox').classList.toggle('zero', !net);
+    $('dueOut').textContent = dueD ? fmt(dueD) : '—';
+    $('duehint').textContent = dueD ? 'Due by ' + fmt(dueD) + '. Later payment adds ' + S.rate + '% a year interest.' : '';
+
+    // comparison
+    if ((svc || (T && T.seasonal)) && w.wage) {
+      var list = [['permanent', true, 'Permanent'], ['ftc', true, 'Fixed term contract (FTC)'], ['daily', true, 'Daily-rated'], ['permanent', false, 'Not-covered establishment']];
+      $('cmpbody').innerHTML = list.map(function (c) {
+        var o = Object.assign({}, input, { type: c[0], covered: c[1], svc: svc || { y: 0, m: 0, d: 0 } });
+        if (c[0] === 'daily') { o.wmode = 'daily'; o.wage = mode === 'monthly' ? w.wage / 26 : w.wage; }
+        else if (mode !== 'monthly') { o.wmode = 'daily'; }
+        var r = core(o), mine = type === c[0] && covered === c[1] && !(T && T.seasonal);
+        if (c[0] === 'daily' && type === 'contract' && covered) mine = false;
+        var amt = Math.min(r.amount, S.ceiling);
+        return '<tr class="' + (mine ? 'mine' : '') + '"><td>' + esc(c[2]) + (mine ? ' (this employee)' : '') + '</td><td><span class="tag ' + (r.eligible ? 'ok' : 'bad') + '">' + (r.eligible ? 'Yes' : 'No') + '</span></td><td>' + esc(r.nText) + '</td><td class="work">' + esc(r.formula) + '</td><td class="amt">' + (r.eligible ? plain(amt) : '–') + '</td></tr>';
+      }).join('');
+    } else $('cmpbody').innerHTML = '<tr><td colspan="5" class="work">Shows after dates and wages are filled.</td></tr>';
+
+    last = { input: input, result: res, calc: calc };
+    return last;
+  }
+
+  // default wage type follows employment type
+  $('etype').addEventListener('change', function () {
+    var T = TYPES[this.value]; if (T) $('wmode').value = T.wage;
+    if (T && T.ftc && !$('reason').value) $('reason').value = 'ftcend';
+  });
+
+  // ---------- form numbering ----------
+  var records = [], currentId = null, isDirty = false;
+  function fyNo(n) {
+    var d = new Date(), y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+    return 'GR/' + y + '-' + String((y + 1) % 100).padStart(2, '0') + '/' + String(n).padStart(4, '0');
+  }
+  function nextNo() { var max = 0; records.forEach(function (r) { var n = parseInt(String(r.formNo || '').split('/').pop(), 10); if (n > max) max = n; }); return max + 1; }
+
+  // ---------- validation ----------
+  var msg = $('msg');
+  function say(t, ok) { msg.className = 'msg' + (ok ? ' okmsg' : ''); msg.textContent = t; }
+  function labelOf(el) { var l = document.querySelector('label[for="' + el.id + '"]'); return l ? l.textContent.replace('*', '').trim() : el.name; }
+  function validate(strict) {
+    var miss = [];
+    f.querySelectorAll('input[required], select[required]').forEach(function (el) {
+      var bad = !el.value; el.classList.toggle('invalid', bad); if (bad) miss.push(labelOf(el));
+    });
+    if (!strict) return miss;
+    var T = TYPES[$('etype').value];
+    if (T && T.seasonal && !num('seasons')) { $('seasons').classList.add('invalid'); miss.push('Seasons worked'); }
+    if (T && !T.none) {
+      if ($('wmode').value === 'piece') { ['p3tot', 'p3days'].forEach(function (id) { if (!num(id)) { $(id).classList.add('invalid'); miss.push(labelOf($(id))); } }); }
+      else if (!num('basic')) { $('basic').classList.add('invalid'); miss.push('Basic'); }
+    }
+    var a = parse($('doj').value), b = parse($('dol').value);
+    if (a && b && b < a) miss.push('Last working day (must be after joining)');
+    if ($('reason').value === 'death' && !$('nomname').value.trim()) { $('nomname').classList.add('invalid'); miss.push('Nominee name'); }
+    if ($('reason').value === 'misconduct' && num('forfeit') && !$('forfeitwhy').value) { $('forfeitwhy').classList.add('invalid'); miss.push('Forfeiture ground'); }
+    if ($('pan').value && !/^[A-Za-z]{5}[0-9]{4}[A-Za-z]$/.test($('pan').value)) { $('pan').classList.add('invalid'); miss.push('PAN (format ABCDE1234F)'); }
+    if ($('mobile').value && !/^[0-9]{10}$/.test($('mobile').value)) { $('mobile').classList.add('invalid'); miss.push('Mobile no. (10 digits)'); }
+    if (!$('declare').checked) miss.push('Declaration');
+    return miss;
+  }
+
+  // ---------- data in / out ----------
+  function collect() {
+    var o = {};
+    f.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) { o[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+    return o;
+  }
+  function fill(o) {
+    f.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) {
+      if (el.type === 'checkbox') el.checked = !!o[el.name];
+      else if (el.tagName === 'SELECT') { el.value = o[el.name] || ''; if (el.selectedIndex < 0) el.selectedIndex = 0; }
+      else el.value = o[el.name] == null ? '' : o[el.name];
+    });
+  }
+  function readRecords() { try { return JSON.parse(localStorage.getItem(KEY_REC) || '[]') || []; } catch (e) { return []; } }
+  function writeRecords() { try { localStorage.setItem(KEY_REC, JSON.stringify(records)); return true; } catch (e) { return false; } }
+
+  function clearForm() {
+    f.reset(); currentId = null; isDirty = false;
+    f.querySelectorAll('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
+    $('formno').textContent = fyNo(nextNo());
+    $('savestate').textContent = 'New form – not saved yet';
+    $('save').textContent = 'Save form'; msg.textContent = '';
+    compute(); renderRecords();
+  }
+  $('clear').addEventListener('click', function () {
+    if (isDirty && !confirm('Start a new blank form? Unsaved changes on this form will be lost.')) return;
+    clearForm(); window.scrollTo(0, 0);
+  });
+
+  function emit(name, detail) {
+    try { document.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) { /* old browser */ }
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: name, data: detail }, '*'); } catch (e) { /* cross-origin */ }
+  }
+
+  $('save').addEventListener('click', function () {
+    var m = validate(false);
+    if (m.length) { say('Fill before saving: ' + m.join(', ') + '.'); return; }
+    var c = compute(), now = new Date().toISOString();
+    var existing = currentId && records.find(function (r) { return r.id === currentId; });
+    var rec = {
+      id: existing ? existing.id : 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      formNo: existing ? existing.formNo : fyNo(nextNo()),
+      fields: collect(), name: $('name').value.trim(), empcode: $('empcode').value.trim(),
+      type: TYPES[$('etype').value] ? TYPES[$('etype').value].label : '', dol: $('dol').value,
+      service: c.result ? c.result.nText : '', net: c.calc.net, status: $('status').value,
+      calc: c.calc, createdAt: existing ? existing.createdAt : now, savedAt: now
+    };
+    if (existing) records[records.indexOf(existing)] = rec; else records.unshift(rec);
+    if (!writeRecords()) { say('Could not save on this device. Browser storage may be full or turned off.'); if (!existing) records.shift(); return; }
+    currentId = rec.id; isDirty = false;
+    $('formno').textContent = rec.formNo; $('save').textContent = 'Save changes';
+    $('savestate').textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    say('Form ' + rec.formNo + ' saved. Net payable ' + inr(rec.net) + '.', true);
+    renderRecords();
+    emit('gratuity:saved', rec);
+  });
+
+  $('print').addEventListener('click', function () {
+    var m = validate(true);
+    if (m.length) { say('Fill before printing: ' + m.join(', ') + '.'); return; }
+    say('All required details are filled.', true);
+    window.print();
+  });
+
+  function openRecord(r) {
+    if (isDirty && !confirm('Open this form? Unsaved changes on the current form will be lost.')) return;
+    fill(r.fields || {}); currentId = r.id; isDirty = false;
+    f.querySelectorAll('.invalid').forEach(function (el) { el.classList.remove('invalid'); });
+    $('formno').textContent = r.formNo; $('save').textContent = 'Save changes'; msg.textContent = '';
+    $('savestate').textContent = 'Saved form – last saved ' + new Date(r.savedAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    compute(); renderRecords(); window.scrollTo(0, 0);
+  }
+  function renderRecords() {
+    var q = $('search').value.trim().toLowerCase();
+    var list = records.filter(function (r) { return !q || [r.name, r.empcode, r.formNo, r.type].join(' ').toLowerCase().indexOf(q) >= 0; });
+    $('rcount').textContent = records.length ? records.length + ' saved' : '';
+    var body = $('rbody'); body.textContent = '';
+    $('rtable').classList.toggle('hidden', !list.length);
+    $('rnote').classList.toggle('hidden', !!list.length);
+    if (!list.length) $('rnote').textContent = records.length ? 'No saved form matches this search.' : 'No forms saved yet. Fill the form above and press Save form.';
+    list.forEach(function (r) {
+      var tr = document.createElement('tr'); if (r.id === currentId) tr.className = 'current';
+      [r.formNo, r.name, r.empcode, r.type, fmtIso(r.dol), r.service].forEach(function (v) { var td = document.createElement('td'); td.textContent = v || '–'; tr.appendChild(td); });
+      var na = document.createElement('td'); na.className = 'amt'; na.textContent = plain(r.net || 0); tr.appendChild(na);
+      var st = document.createElement('td'), tag = document.createElement('span');
+      tag.className = 'tag ' + (r.status === 'Paid' || r.status === 'Approved' ? 'ok' : r.status === 'On hold' ? 'bad' : 'warn'); tag.textContent = r.status || 'Draft'; st.appendChild(tag); tr.appendChild(st);
+      var act = document.createElement('td');
+      var ob = document.createElement('button'); ob.type = 'button'; ob.textContent = 'Open'; ob.onclick = function () { openRecord(r); };
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'link'; del.textContent = 'Delete';
+      del.onclick = function () {
+        if (!confirm('Delete form ' + r.formNo + ' (' + (r.name || 'no name') + ')? This cannot be undone.')) return;
+        records = records.filter(function (x) { return x.id !== r.id; }); writeRecords();
+        if (r.id === currentId) clearForm(); else renderRecords();
+      };
+      act.appendChild(ob); act.appendChild(del); tr.appendChild(act);
+      body.appendChild(tr);
+    });
+  }
+  $('search').addEventListener('input', renderRecords);
+
+  $('exportcsv').addEventListener('click', function () {
+    if (!records.length) { $('rnote').textContent = 'Nothing to export yet. Save a form first.'; return; }
+    var head = ['Form No', 'Name', 'Emp Code', 'Type', 'Reason', 'Date of Joining', 'Last Working Day', 'Service Counted', 'Wage Type', 'Gratuity Calculated', 'Forfeited', 'Advance', 'Interest', 'Net Payable', 'Tax Exempt', 'Taxable', 'Status', 'Saved On'];
+    var rows = records.map(function (r) {
+      var fl = r.fields || {}, c = r.calc || {};
+      return [r.formNo, r.name, r.empcode, r.type, REASONS[fl.reason] || '', fmtIso(fl.doj), fmtIso(fl.dol), r.service, fl.wmode, c.capped || 0, c.forfeit || 0, c.advance || 0, c.interest || 0, r.net || 0, c.exempt || 0, c.taxable || 0, r.status, fmt(new Date(r.savedAt))];
+    });
+    var make = null; try { make = window.parent !== window && window.parent.hrExcel; } catch (e) { /* cross-origin */ }
+    if (!make) { $('rnote').textContent = 'Open this form inside HR Pulse (Payroll Management › Gratuity) to export to Excel.'; return; }
+    make({ name: 'gratuity-settlement-forms', title: 'Gratuity settlement forms', columns: head, rows: rows }).catch(function () { $('rnote').textContent = 'The Excel file could not be made. Try again.'; });
+  });
+
+  // ---------- live updates ----------
+  f.addEventListener('input', function (e) { if (e.target.classList) e.target.classList.remove('invalid'); isDirty = true; if (currentId) $('savestate').textContent = 'Unsaved changes'; compute(); });
+  f.addEventListener('change', function () { compute(); });
+  window.addEventListener('beforeunload', function (e) { if (isDirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---------- hooks for host software ----------
+  window.GratuityForm = {
+    getData: function () { var c = compute(); return { formNo: $('formno').textContent, fields: collect(), service: c.result ? c.result.nText : '', calc: c.calc }; },
+    setData: function (fields) { fill(fields || {}); isDirty = false; return compute(); },
+    calculate: function () { return compute().calc; },
+    reset: clearForm,
+    getRecords: function () { return records.slice(); }
+  };
+
+  // ---------- start ----------
+  $('today').textContent = fmt(new Date());
+  loadSettings();
+  records = readRecords();
+  $('formno').textContent = fyNo(nextNo());
+  renderRecords();
+  compute();
+})();
+</script>
+</body>
+</html>
