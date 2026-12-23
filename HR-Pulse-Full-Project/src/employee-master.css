@@ -11,23 +11,22 @@
 .em-page svg{flex:none}
 
 /* header: a banner in Pulse's gradient with white type (owner, 16 Dec 2026) */
-.em-page .em-head{position:relative;z-index:3;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 24px;
-  margin:0;padding:24px 28px 26px;color:#fff;
+.em-page .em-head{position:relative;z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;
+  margin:0;padding:7px 12px;color:#fff;
   background:radial-gradient(circle at 92% -40%,#ffffff2e 0,#ffffff00 220px),radial-gradient(circle at 42% 190%,#ffffff1f 0,#ffffff00 180px),
     linear-gradient(110deg,#522e90 0%,#7b2f8f 32%,#a92b79 62%,#e0405f 88%,#f44755 100%)}
-.em-page .em-title{min-width:0;flex:1 1 300px}
-.em-page .em-crumb{margin:0 0 8px;color:#ffffffb8;font-size:12px;letter-spacing:.3px}
-.em-page .em-crumb span{margin:0 3px;opacity:.7}
-.em-page .em-crumb b{color:#fff;font-weight:600}
-.em-page .em-head h2{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.4px;font-weight:800;color:#fff}
-.em-page .em-sub{display:inline-flex;align-items:center;gap:8px;margin:10px 0 0;padding:5px 12px 5px 10px;border:1px solid #ffffff38;border-radius:999px;background:#ffffff1f;color:#fff;font-size:13px;font-weight:500}
+.em-page .em-title{min-width:0;flex:1 1 auto;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.em-page .em-crumb{display:none}
+.em-page .em-head h2{margin:0;font-size:20px;line-height:1.15;letter-spacing:-.4px;font-weight:700;color:#fff}
+.em-page .em-sub{display:inline-flex;align-items:center;gap:8px;margin:0;padding:4px 9px;overflow-wrap:anywhere;border:1px solid #ffffff38;border-radius:999px;background:#ffffff1f;color:#fff;font-size:12px;font-weight:500}
 .em-page .em-sub::before{content:"";width:7px;height:7px;border-radius:50%;background:#7ef0b0;box-shadow:0 0 0 3px #7ef0b033}
-.em-page .em-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px}
-.em-page .em-tools .sp-toolbar{width:auto;gap:10px}
+.em-page .em-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px}
+.em-page .em-tools .sp-toolbar{width:auto;gap:6px}
 .em-page .em-tools .sp-count{display:none}
 /* Import and Actions are frosted glass on the banner; Print/Export is the one solid white button. */
 .em-page .em-btn,.em-page .em-tools .sp-menu-trigger{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 15px;border:1px solid #ffffff5c;border-radius:11px;
   background:#ffffff1f;color:#fff;font-weight:700;font-size:13.5px;white-space:nowrap;box-shadow:none;transition:background .15s,transform .15s}
+.em-page .em-tools>.em-btn,.em-page .em-tools .sp-menu-trigger{min-height:32px;padding:0 10px;font-size:13px;gap:6px;border-radius:8px}
 .em-page .em-btn:hover:not(:disabled),.em-page .em-tools .sp-menu-trigger:hover:not(:disabled){background:#ffffff38;transform:translateY(-1px)}
 .em-page .em-btn:focus-visible,.em-page .em-tools .sp-menu-trigger:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .em-page .em-btn:disabled,.em-page .em-tools .sp-menu-trigger:disabled{opacity:.6;cursor:default;transform:none}
@@ -54,8 +53,8 @@
 .em-page .em-import-inputs>p{margin:0 0 10px}
 
 /* status chips */
-.em-page .em-chips{display:flex;flex-wrap:wrap;gap:8px;padding:16px 28px;background:#fbfafd}
-.em-page .em-chip{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 11px;border:1px solid var(--em-line);border-radius:999px;background:#fff;color:var(--em-ink-2);font-size:12.5px;font-weight:600}
+.em-page .em-chips{display:flex;flex-wrap:wrap;gap:6px;padding:5px 12px;background:#fbfafd}
+.em-page .em-chip{display:inline-flex;align-items:center;gap:7px;min-height:27px;padding:0 9px;border:1px solid var(--em-line);border-radius:999px;background:#fff;color:var(--em-ink-2);font-size:12.5px;font-weight:600}
 .em-page .em-chip i{width:7px;height:7px;border-radius:50%;background:#b9b3c6}
 .em-page .em-chip b{color:var(--em-ink-3);font-weight:700;font-variant-numeric:tabular-nums}
 .em-page .em-chip:hover{border-color:var(--em-brand-line);color:var(--em-brand)}
@@ -156,10 +155,9 @@
 .em-page .em-pages>span{padding:0 2px;color:var(--em-ink-3)}
 
 @media (max-width:860px){
-  .em-page .em-head{padding:20px 16px 22px}.em-page .em-head h2{font-size:23px}
   .em-page .em-filters,.em-page .em-pager{padding-left:14px;padding-right:14px}
   .content:has(>.em-page){padding:8px 6px 14px}
-  .em-page .em-chips,.em-page .em-import-inputs{padding-left:14px;padding-right:14px}
+  .em-page .em-import-inputs{padding-left:14px;padding-right:14px}
   .em-page .em-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.em-page .em-chip{flex:none}
   .em-page .em-nav{flex-direction:column;align-items:stretch;gap:0;padding:0 14px}
   .em-page .em-seg{align-self:flex-start}
