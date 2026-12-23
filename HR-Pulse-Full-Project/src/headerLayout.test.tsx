@@ -21,7 +21,7 @@ it('keeps the top bar in one measured row: page name and Sign out, clock, then t
  expect([...row!.children].map(child=>child.className)).toEqual(['header-left','header-clock','header-utilities']);
  const left=row!.querySelector('.header-left')!;
  // Owner, 5 Dec 2026: no Hide menu and no Show menu button in the top bar, with the side menu open or closed.
- expect([...left.children].map(child=>child.className)).toEqual(['header-back','header-breadcrumbs','header-account']);
+ expect([...left.children].map(child=>child.className)).toEqual(['header-back','header-breadcrumbs','header-dashboard','header-account']);
  expect(document.querySelector('.menu-edge')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Hide sidebar'}));
  expect(left.querySelector('.header-menu')).toBeNull();
@@ -37,4 +37,30 @@ it('keeps the top bar in one measured row: page name and Sign out, clock, then t
  const name=left.querySelector('.header-breadcrumbs strong')!;
  expect(name.textContent).toBeTruthy();
  expect(name.getAttribute('title')).toBe(name.textContent);
+});
+
+/* Owner, 23 Dec 2026: "On the left side of sign out, give the option to click dashboard. Whenever at any position we
+   click dashboard, it should bring us to the dashboard." */
+const open=async(access:string[],hash:string)=>{
+ const login={...profile,permissions:{...profile.permissions,hrDesktopAccess:access}};
+ window.location.hash=hash;
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile:login}));
+ vi.stubGlobal('scrollTo',vi.fn());
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/config')||url.endsWith('validate')?{profile:login,modules:{}}:url.includes('approvals')||url.includes('trial-scope')?[]:{roles:[]}));
+ render(<App/>);
+ await screen.findByRole('navigation',{},{timeout:5000});
+};
+it('opens the dashboard from another page with the Dashboard button left of Sign out',async()=>{
+ await open(menus,'Attendance%20Management');
+ expect(document.querySelector('.content')!.className).not.toContain('dashboard-page');
+ const button=document.querySelector<HTMLButtonElement>('.header-dashboard')!;
+ expect(button.nextElementSibling!.querySelector('.header-signout')).toBeTruthy();
+ fireEvent.click(button);
+ expect(window.location.hash).toBe('#Dashboard');
+ expect(document.querySelector('.content')!.className).toContain('dashboard-page');
+});
+it('shows no Dashboard button to a login without the dashboard',async()=>{
+ await open(['Employee Master'],'Employee%20Master');
+ expect(document.querySelector('.header-signout')).toBeTruthy();
+ expect(document.querySelector('.header-dashboard')).toBeNull();
 });
