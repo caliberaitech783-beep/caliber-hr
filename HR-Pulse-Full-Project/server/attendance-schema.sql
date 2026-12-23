@@ -712,3 +712,6 @@ CREATE INDEX IF NOT EXISTS hr_probation_evaluations_site ON hr_probation_evaluat
 -- Approval route (owner 23 Dec 2026): the route, who submitted it and the trail of decisions, kept on the evaluation.
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS approval jsonb;
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS site_code text NOT NULL DEFAULT '';
+-- Reminders (owner 23 Dec 2026): when the last reminder of a waiting evaluation went, and how many.
+ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS reminded_at timestamptz;
+ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS reminders integer NOT NULL DEFAULT 0;

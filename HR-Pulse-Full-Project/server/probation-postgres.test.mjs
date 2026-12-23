@@ -185,9 +185,34 @@ export async function probationScenario(pool) {
   assert.deepEqual(await service.probationAction(majri, {action: 'delete', id: second.id}), {deleted: true, no: 'PE/26-27/0002'});
   await refused(service.probationAction(majri, {action: 'dance'}), /Unknown action/);
 
+  /* Reminders: an evaluation nobody touched for 24 hours is told again, once a day, in the day only, to whoever must act */
+  const at = text => new Date(text);
+  assert.deepEqual(await service.probationReminders(at('2026-12-23T08:00:00+05:30')), {reminded: 0, quiet: true});   // night
+  assert.deepEqual(await service.probationReminders(at(new Date().toISOString().slice(0, 10) + 'T12:00:00+05:30')), {reminded: 0});   // nothing has waited a day
+  // Wait three days: the termination waits for a Director, the office confirmation for its HOD; drafts and closed ones are left alone.
+  await pool.query("UPDATE hr_probation_evaluations SET saved_at=saved_at-interval '3 days' WHERE status='OPEN'");
+  const noon = new Date(new Date().toISOString().slice(0, 10) + 'T12:00:00+05:30'), before = {d: (await outbox('mohitchadda')).length, h: (await outbox('officehod')).length, pm: (await outbox('majripm')).length};
+  assert.deepEqual(await service.probationReminders(noon), {reminded: 2});
+  const dMsg = (await outbox('mohitchadda')).at(-1), hMsg = (await outbox('officehod')).at(-1);
+  assert.equal((await outbox('mohitchadda')).length, before.d + 1);
+  assert.match(dMsg.message, /^⏰ PROBATION EVALUATION WAITING – DIRECTOR APPROVAL\nPE\/26-27\/0003 · .* \(CMLL1006\) · Majri OC\nWaiting since \d\d-\d\d-\d{4} \d\d:\d\d \([23] days\)\nScore \d+ \/ 24 · appraiser recommends: Terminate/);
+  assert.match(dMsg.markup.inline_keyboard[0][0].callback_data, new RegExp(`^pe:a:${t1.id}:D:\\d+$`));
+  assert.match(hMsg.message, /WAITING – HOD APPROVAL\nPE\/26-27\/0004/);
+  assert.equal((await outbox('majripm')).length, before.pm);          // the HOD who already decided is not told
+  assert.deepEqual(await service.probationReminders(noon), {reminded: 0});   // once in 24 hours
+  assert.deepEqual(await service.probationReminders(new Date(noon.getTime() + 25 * 3600e3)), {reminded: 2});
+  // The reminder's button is the step's own: the Director approves from it, and the submitter is then reminded for HR.
+  assert.match((await service.probationTap('mohitchadda', dMsg.markup.inline_keyboard[0][0].callback_data)).text, /approved\. Ready for HR\./);
+  assert.match(closed.at(-1).like, new RegExp(`^probation:${t1.id}:ask:`));
+  await pool.query("UPDATE hr_probation_evaluations SET saved_at=saved_at-interval '2 days',reminded_at=NULL WHERE id=$1", [t1.id]);
+  assert.deepEqual(await service.probationReminders(new Date(noon.getTime() + 26 * 3600e3)), {reminded: 1});
+  assert.match((await outbox('majri-hr')).at(-1).message, /^⏰ PROBATION EVALUATION WAITING – HR VERIFICATION\nPE\/26-27\/0003[\s\S]*Final decision: Terminate[\s\S]*HR verifies it/);
+  assert.equal((await outbox('majri-hr')).at(-1).markup.inline_keyboard.flat().some(b => b.callback_data), false);
+  assert.equal((await pool.query('SELECT reminders FROM hr_probation_evaluations WHERE id=$1', [t1.id])).rows[0].reminders, 3);
+
   const audit = (await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='probation' GROUP BY 1")).rows;
   const count = action => audit.find(a => a.action === action)?.n || 0;
-  assert.deepEqual([count('SAVE_DRAFT'), count('SUBMIT'), count('UPDATE'), count('CLOSE'), count('APPROVE'), count('SEND_BACK'), count('CHANGE'), count('DELETE_DRAFT')], [2, 3, 2, 1, 3, 1, 1, 1]);
+  assert.deepEqual([count('SAVE_DRAFT'), count('SUBMIT'), count('UPDATE'), count('CLOSE'), count('APPROVE'), count('SEND_BACK'), count('CHANGE'), count('DELETE_DRAFT')], [2, 3, 2, 1, 4, 1, 1, 1]);
 }
 
 test('probation evaluation on PostgreSQL: lookup, draft, submit, HOD and HR on the same form, closing, the next one', {skip: process.env.HR_QUERY_TEST_DATABASE !== 'true', timeout: 60000}, async () => {
