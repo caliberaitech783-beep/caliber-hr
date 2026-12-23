@@ -71,3 +71,4 @@
 .dash .em-table th .dash-link{white-space:normal;text-align:right}
 .em-table tfoot tr.em-left td{color:var(--dash-ink2);font-weight:500;font-size:12.5px}
 .dm-setup{margin-top:14px;border-top:1px dashed #d9cdef;padding-top:10px}.dm-setup>p>button{display:inline-flex;gap:6px;align-items:center}.dm-setup td div small{color:#6b5b85}
+.up-on{background:#ede3fe;border-radius:6px;padding:0 6px}
