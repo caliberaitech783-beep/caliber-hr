@@ -20,6 +20,10 @@
 // - CALIBER HR bot (`mt`): the step's people get ✅ Approve / ↩ Send back; a changed recommendation is made on the page.
 //   Sent back, or changed after it was sent, it starts again at the HOD. Ready for HR and sent back are told to the submitter.
 // - A login on the route without the Employee Master menu (a PM) reads and decides only the evaluations it is on.
+//
+// Reminders (owner, 23 Dec 2026: "add reminders when an evaluation is waiting"): a submitted evaluation nobody has
+// touched for 24 hours is told again, once a day, between 9:00 and 19:00 India time, to whoever must act: the HOD or the
+// Directors (with the Approve / Send back buttons), or whoever submitted it when it is ready for HR or was sent back.
 import {randomUUID} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 import {grantedMenus, selfOnly} from './modules.mjs';
@@ -44,6 +48,7 @@ export const LIST_LIMIT = 2000;
 export const DIRECTORS = SITE_STAFF_DIRECTORS.map(d => d.username);
 export const PROBATION_URL = 'https://hrpulse.cmll.in/?employeeMenu=Probation%20Evaluation#Employee%20Master';
 export const STEP_LABEL = Object.freeze({hod: 'HOD', director: 'Director'});
+export const REMIND_HOURS = 24, REMIND_FROM_HOUR = 9, REMIND_TO_HOUR = 19, REMIND_BATCH = 100;
 const CORE_FIELDS = FIELDS.filter(k => !APPROVER_FIELDS.includes(k) && !HR_FIELDS.includes(k));
 
 const hasMenu = profile => grantedMenus(profile).has('Employee Master') && !isProjectManager(profile) && !selfOnly(profile);
@@ -73,9 +78,13 @@ const tap = (label, data) => ({text: label, callback_data: data});
 export const askMarkup = (id, step, round) => ({inline_keyboard: [[tap('✅ Approve', `pe:a:${id}:${STEP_CODE[step]}:${round}`), tap('↩ Send back', `pe:s:${id}:${STEP_CODE[step]}:${round}`)], openLine]});
 const confirmMarkup = (id, step, round) => ({inline_keyboard: [[tap('↩ Yes, send back', `pe:S:${id}:${STEP_CODE[step]}:${round}`), tap('Keep', `pe:b:${id}:${STEP_CODE[step]}:${round}`)], openLine]});
 export const askKey = id => `probation:${id}:ask:`;
-/** kind: 'hod' | 'director' (asks), 'ready', 'back'. `ev` holds the evaluation with its boxes. */
-export function probationNotice(kind, ev, by, remark = '') {
+/**
+ * kind: 'hod' | 'director' (asks), 'ready', 'back'. `ev` holds the evaluation with its boxes.
+ * `waiting` ({since, days}) makes it the reminder of that kind.
+ */
+export function probationNotice(kind, ev, by, remark = '', waiting = null) {
   const f = ev.fields, d = derive(f), asks = kind === 'hod' || kind === 'director';
+  if (waiting) return reminderNotice(kind, ev, d, waiting);
   const head = {hod: '📝 PROBATION EVALUATION – HOD APPROVAL', director: '📝 PROBATION EVALUATION – DIRECTOR APPROVAL',
     ready: '🟢 PROBATION EVALUATION APPROVED – READY FOR HR', back: '↩ PROBATION EVALUATION SENT BACK'}[kind];
   const rec = (value, period) => `${REC_LABEL[value] || value}${value === 'Extend' && period ? ` by ${period} months` : ''}`;
@@ -91,6 +100,21 @@ export function probationNotice(kind, ev, by, remark = '') {
     ...(remark ? [`Remark: ${remark}`] : []),
     ...(asks ? ['Approve or send back below. To change the recommendation, open Probation Evaluation in Caliber HR.']
       : kind === 'ready' ? ['HR verifies it and issues the letter under Employee Master › Probation Evaluation.'] : ['Correct it and submit it again: it then goes to the HOD again.'])].join('\n');
+}
+
+function reminderNotice(kind, ev, d, {since, days}) {
+  const f = ev.fields, asks = kind === 'hod' || kind === 'director';
+  const rec = (value, period) => `${REC_LABEL[value] || value}${value === 'Extend' && period ? ` by ${period} months` : ''}`;
+  const head = {hod: '⏰ PROBATION EVALUATION WAITING – HOD APPROVAL', director: '⏰ PROBATION EVALUATION WAITING – DIRECTOR APPROVAL',
+    ready: '⏰ PROBATION EVALUATION WAITING – HR VERIFICATION', back: '⏰ PROBATION EVALUATION SENT BACK – NOT SUBMITTED AGAIN'}[kind];
+  const why = f.directorDecision === 'Sent back' ? f.directorRemarks : f.hodDecision === 'Sent back' ? f.hodRemarks : '';
+  return [head, `${ev.no} · ${ev.name} (${ev.employeeId}) · ${ev.site}`,
+    `Waiting since ${since}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'})` : ''}`,
+    `Score ${d.total} / ${MAX} · appraiser recommends: ${rec(f.recommendation, f.extensionPeriod)}`,
+    ...(d.due ? [`Due for confirmation: ${dmy(d.due)}`] : []),
+    ...(kind === 'ready' ? [`Final decision: ${d.finalText} · ${d.letter}`] : kind === 'back' ? [`${ev.finalStatus}${why ? `: ${why}` : ''}`] : []),
+    asks ? 'Approve or send back below. To change the recommendation, open Probation Evaluation in Caliber HR.'
+      : kind === 'ready' ? 'HR verifies it and issues the letter under Employee Master › Probation Evaluation.' : 'Correct it and submit it again: it then goes to the HOD again.'].join('\n');
 }
 
 /* ---------- database ---------- */
@@ -155,13 +179,15 @@ export function createProbation(pool, {today = indiaDay, closeMessages = closeTe
     return {hod: pm.filter(a => a !== who), directors: DIRECTORS};
   }
   /** Queues a message on a savepoint (a message that cannot be queued never stops the save); never to the sender. */
-  async function tell(db, kind, ev, to, by, remark = '', round = 0) {
+  async function tell(db, kind, ev, to, by, remark = '', round = 0, waiting = null) {
     const people = [...new Set((to || []).map(x => String(x).toLowerCase()))].filter(x => x && x !== String(by).toLowerCase());
     if (!people.length) return '';
-    const asks = kind === 'hod' || kind === 'director', key = asks ? `${askKey(ev.id)}${kind}:${Date.now()}` : `probation:${ev.id}:${kind}:${Date.now()}`;
+    // A reminder of a step carries the step's key, so it loses its buttons with the step's other messages.
+    const asks = kind === 'hod' || kind === 'director', mark = waiting ? 'remind:' : '';
+    const key = asks ? `${askKey(ev.id)}${kind}:${mark}${Date.now()}` : `probation:${ev.id}:${mark}${kind}:${Date.now()}`;
     await db.query('SAVEPOINT probation_notice');
     try {
-      await queueTelegram(db, key, people, probationNotice(kind, ev, by, remark), 'mt', asks ? askMarkup(ev.id, kind, round) : openButton);
+      await queueTelegram(db, key, people, probationNotice(kind, ev, by, remark, waiting), 'mt', asks ? askMarkup(ev.id, kind, round) : openButton);
       await db.query('RELEASE SAVEPOINT probation_notice');
       return key;
     } catch { await db.query('ROLLBACK TO SAVEPOINT probation_notice').catch(() => {}); return ''; }
@@ -354,8 +380,35 @@ export function createProbation(pool, {today = indiaDay, closeMessages = closeTe
     });
   }
 
+  /**
+   * Tells again whoever must act on an evaluation nobody has touched for REMIND_HOURS, once in that time, in the day only.
+   * The rows are locked and marked in the same statement, so two servers never both remind.
+   */
+  async function probationReminders(now = new Date()) {
+    const hour = Number(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false}).format(now)) % 24;
+    if (hour < REMIND_FROM_HOUR || hour >= REMIND_TO_HOUR) return {reminded: 0, quiet: true};
+    const when = value => new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false})
+      .format(new Date(value)).replace(/\//g, '-').replace(',', '');
+    return transaction(async db => {
+      const {rows} = await db.query(`UPDATE hr_probation_evaluations e SET reminded_at=$1,reminders=e.reminders+1
+        FROM (SELECT id,saved_at AS since FROM hr_probation_evaluations WHERE status='OPEN' AND approval IS NOT NULL
+          AND greatest(saved_at,coalesce(reminded_at,saved_at))<=$1::timestamptz-make_interval(hours=>$2::int) ORDER BY saved_at LIMIT ${REMIND_BATCH} FOR UPDATE SKIP LOCKED) due
+        WHERE e.id=due.id RETURNING ${COLUMNS},e.fields,due.since`, [now.toISOString(), REMIND_HOURS]);
+      let reminded = 0;
+      for (const {fields, since, ...row} of rows) {
+        const ev = {...shape(row, ''), fields: clean(fields)}, step = ev.waiting;
+        const kind = step || (ev.finalStatus === 'Ready for HR' ? 'ready' : ev.finalStatus.startsWith('Sent back') ? 'back' : '');
+        if (!kind) continue;
+        const to = step ? askedAt(row.approval, step) : [row.approval?.raisedBy];
+        const waiting = {since: when(since), days: Math.floor((now.getTime() - new Date(since).getTime()) / 864e5)};
+        if (await tell(db, kind, ev, to, '', '', (row.approval?.trail || []).length, waiting)) reminded++;
+      }
+      return {reminded};
+    });
+  }
+
   return {
-    probationTap,
+    probationTap, probationReminders,
     /**
      * GET /api/probation → the evaluations of the login's sites, newest first; for a login on a route without the
      *   Employee Master menu (approverOnly), only the evaluations it is on.

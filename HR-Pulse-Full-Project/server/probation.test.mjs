@@ -115,3 +115,13 @@ test('who decides a step: the HOD of the route or a Director, a Director at thei
   const text = probationNotice('hod', {no: 'PE/26-27/0001', name: 'Ramesh', employeeId: 'CMLL1', site: 'Majri OB', designation: '', fields: base()}, 'sitehr');
   assert.match(text, /HOD APPROVAL\nPE\/26-27\/0001 · Ramesh \(CMLL1\) · Majri OB\nScore 19 \/ 24 · suggested: Confirm\nAppraiser \(S\. K\. Mishra\) recommends: Confirm\nDue for confirmation: 24-11-2026\nSent by sitehr/);
 });
+
+test('a reminder says what waits, since when, and what to do', async () => {
+  const {probationNotice, REMIND_HOURS} = await import('./probation.mjs');
+  const ev = {no: 'PE/26-27/0001', name: 'Ramesh', employeeId: 'CMLL1', site: 'Majri OB', finalStatus: 'Sent back by HOD', fields: {...base(), hodDecision: 'Sent back', hodRemarks: 'Rate again'}};
+  assert.equal(REMIND_HOURS, 24);
+  assert.match(probationNotice('hod', ev, '', '', {since: '21-12-2026 10:15', days: 2}),
+    /^⏰ PROBATION EVALUATION WAITING – HOD APPROVAL\nPE\/26-27\/0001 · Ramesh \(CMLL1\) · Majri OB\nWaiting since 21-12-2026 10:15 \(2 days\)\nScore 19 \/ 24 · appraiser recommends: Confirm\nDue for confirmation: 24-11-2026\nApprove or send back below/);
+  assert.match(probationNotice('back', ev, '', '', {since: '22-12-2026 10:15', days: 1}), /SENT BACK – NOT SUBMITTED AGAIN[\s\S]*\(1 day\)[\s\S]*Sent back by HOD: Rate again\nCorrect it and submit it again/);
+  assert.match(probationNotice('ready', ev, '', '', {since: '23-12-2026 10:15', days: 0}), /WAITING – HR VERIFICATION\n.*\nWaiting since 23-12-2026 10:15\nScore/);
+});
