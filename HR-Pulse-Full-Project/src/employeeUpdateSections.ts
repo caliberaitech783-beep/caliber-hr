@@ -6,7 +6,7 @@ export const SALARY_FIELD_NAMES=['Salary Type','Salary Structure /Scheme','Skill
 
 export const EMPLOYEE_DOCUMENT_NAMES=['Candidate photo','Aadhaar (masked display)','Police verification','Self declaration form','PAN',
  'Education certificates','Previous employment / experience proof','Bank proof / cancelled cheque','UAN / PF details','ESIC details',
- 'VTC certificate','Medical fitness certificate','Driving licence','Operator competency certificate','Address proof'] as const;
+ 'VTC certificate','Medical fitness certificate','Driving licence','Driving licence check consent','Operator competency certificate','Address proof'] as const;
 
 export function makeEmployeeUpdateSections(documentNames:readonly string[]=EMPLOYEE_DOCUMENT_NAMES){return [
  {name:'Joining & Personal Details',columns:['Employee Code','Joining Category *','A-Form No.','Leave Available','Full Name as per Aadhar','Full Name *','Marital Status','Father / Spouse Name *','Date of Birth','Gender','Caste/category','Identification mark','BLOOD GROUP','Mobile *','Alternate Mobile','Candidate E-mail *','Aadhaar No. *','PAN No.','UAN','ESIC Applicable','Present Address','Reference Type','Reference Name','Permanent Address','Emergency Contact Name','Emergency Contact Number']},

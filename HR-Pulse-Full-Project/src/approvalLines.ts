@@ -25,7 +25,7 @@ export const myTurn=(row:AdditionApproval,actor:string)=>otpTurn(row,actor)||app
 const TRIAL_STEPS=['Site HR','Driver Trainer','PM / HOD','Office HR','Regional HR','Directors'];
 const TRIAL_AT:Record<TrialRole,number>={trainer:1,pm:2,ohr:3,rhr:4,director:5};
 /* The documents of the joining form (EmployeeLocation.tsx); the form keeps the file name of each one uploaded. */
-const PAPERS=['Candidate photo','Aadhaar (masked display)','Police verification','Self declaration form','PAN','Education certificates','Previous employment / experience proof','Bank proof / cancelled cheque','UAN / PF details','ESIC details','VTC certificate','Medical fitness certificate','Driving licence','Operator competency certificate','Address proof'];
+const PAPERS=['Candidate photo','Aadhaar (masked display)','Police verification','Self declaration form','PAN','Education certificates','Previous employment / experience proof','Bank proof / cancelled cheque','UAN / PF details','ESIC details','VTC certificate','Medical fitness certificate','Driving licence','Driving licence check consent','Operator competency certificate','Address proof'];
 const text=(value:unknown)=>typeof value==='string'||typeof value==='number'?String(value).trim():'';
 const indianDate=(value:string)=>/^\d{4}-\d{2}-\d{2}/.test(value)?value.slice(0,10).split('-').reverse().join('-'):value;
 const istDay=(time:number)=>Math.floor((time+5.5*3600_000)/86400_000);
