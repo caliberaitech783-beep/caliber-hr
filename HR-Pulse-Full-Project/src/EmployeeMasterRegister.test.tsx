@@ -19,7 +19,7 @@ afterEach(()=>{
   vi.unstubAllGlobals();
 });
 
-it('freezes only Employee ID while Serial No, Name and Actions remain movable',async()=>{
+it('pins Employee ID and row actions while Serial No and Name scroll',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
     rows:[{id:'employee-1',name:'Movable Name',employeeId:'CMLL001',site:'Sasti OB'}],
     total:1,pageSize:50,sites:[{code:'WCL-SASTI',label:'Sasti OB'}],canImport:false,
@@ -30,7 +30,10 @@ it('freezes only Employee ID while Serial No, Name and Actions remain movable',a
   expect(screen.getByRole('cell',{name:'CMLL001'})).toHaveClass('em-pin','em-pin-id');
   expect(screen.getByRole('columnheader',{name:'Serial No'})).not.toHaveClass('em-pin');
   expect(screen.getByRole('columnheader',{name:'NAME'})).not.toHaveClass('em-pin');
-  expect(screen.getByRole('columnheader',{name:'ACTIONS'})).not.toHaveClass('em-pin-end');
+  expect(screen.getByRole('columnheader',{name:'ACTIONS'})).toHaveClass('em-pin','em-pin-end');
+  for(const action of ['View','Edit']){
+    expect(screen.getByRole('button',{name:action+' details for Movable Name'}).closest('td')).toHaveClass('em-pin','em-pin-end');
+  }
 });
 
 it('shows every displayed source column in Edit, saves overrides, and refreshes the register',async()=>{

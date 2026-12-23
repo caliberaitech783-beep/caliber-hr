@@ -735,7 +735,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             <th scope="col">Serial No</th>
             {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
-            <th scope="col">ACTIONS</th>
+            <th scope="col" className="em-pin em-pin-end">ACTIONS</th>
           </tr></thead>
           <tbody>{shownRows.map((row,index)=><tr key={row.id} className={ticked.has(row.id)?'em-ticked':undefined}>
             {tickable&&<td className="em-tick">{row.source!=='trial'&&<input type="checkbox" aria-label={`Tick ${row.name} to delete`} checked={ticked.has(row.id)} onChange={event=>tick([row],event.target.checked)}/>}</td>}
@@ -747,7 +747,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
               : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{row.sourceMulti[key]} values</span>}</td>)}
-            <td className="row-actions">
+            <td className="row-actions em-pin em-pin-end">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setSelected({employee:row,mode:'view'});
