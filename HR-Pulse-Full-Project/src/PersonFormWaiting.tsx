@@ -37,6 +37,37 @@ const stageChip=(row:Row)=>row.stage==='BACK'?<span className="dash-chip bad" ti
   :<span className="dash-chip warn">{row.stage==='RHR'?'Waiting for RHR\'s OTP':'Waiting'}</span>;
 export default function PersonFormWaiting(props:Props){return <WaitingList {...props} words={FORM_WORDS}/>;}
 
+type CheckRow={role:string;name:string;employeeId:string;username:string;site:string;login:{seen:string;name:string;scope:string;sites:string}|null;
+  others:{login:string;name:string;telegram:boolean}[];telegram:boolean;edit:{ok:boolean|null;text:string};sitesOk:boolean;missing:string[];mobile:string;problems:string[]};
+type Check={checked:string;rows:CheckRow[];notConnected:number;noLogin:number;noEdit:number;noSite:number;noMobile:number;ready:number};
+const yes=(ok:boolean|null,text:string,title?:string)=><span className={'dash-chip '+(ok===null?'plain':ok?'good':'bad')} title={title}>{text}</span>;
+/** Owner, 23 Dec 2026: "check how many are not connected … check with their user id linked". The live answer, for the RHRs and logins of every site. */
+export function SetupCheck({grant}:{grant:Props['grant']}){
+  const [check,setCheck]=useState<Check|null>(null),[problem,setProblem]=useState(''),[busy,setBusy]=useState(false);
+  const run=()=>{setBusy(true);setProblem('');api<Check>(grant,'person-form?check=1').then(setCheck,error=>setProblem((error as Error).message)).finally(()=>setBusy(false));};
+  return <div className="dm-setup" role="group" aria-label="Site HR set-up check">
+    <p><button type="button" disabled={busy} onClick={run}><ShieldCheck aria-hidden="true"/>{busy?'Checking…':check?'Check again':'Site HR set-up check'}</button>
+      <small> Telegram (CMLLHRBOT), login, Edit right, site and mobile of the 7 Site HRs and the 2 RHRs, read live.</small></p>
+    {problem&&<p className="error" role="alert">{problem}</p>}
+    {check&&<>
+      <p className="dash-note" role="status"><b>{check.ready} of {check.rows.length} ready</b> · not connected to CMLLHRBOT: <b>{check.notConnected}</b> · not signed in to HR Pulse: <b>{check.noLogin}</b> · no Edit: <b>{check.noEdit}</b> · site not linked: <b>{check.noSite}</b> · no mobile: <b>{check.noMobile}</b> · checked {check.checked}</p>
+      <div className="dash-scroll"><table className="dash-table" data-smart-print="print" data-smart-print-list="Site HR set-up check">
+        <thead><tr><th>Role</th><th>Name</th><th>Caliber ID</th><th>Site</th><th>Login</th><th>CMLLHRBOT</th><th>Edit on Employee Master</th><th>Site linked</th><th>Mobile</th><th>To do</th></tr></thead>
+        <tbody>{check.rows.map(row=><tr key={row.username}>
+          <td>{row.role}</td><td>{row.name}</td><td>{row.employeeId}</td><td>{row.site}</td>
+          <td>{row.login?yes(true,row.username,`Last seen ${row.login.seen} · ${row.login.sites||'no site'}`):yes(false,row.username+' not seen')}
+            {row.others.map(one=><div key={one.login}><small>maybe {one.login} ({one.name}){one.telegram?', connected':''}</small></div>)}</td>
+          <td>{yes(row.telegram,row.telegram?'Connected':'Not connected')}</td>
+          <td>{yes(row.edit.ok,row.edit.ok===null?'By Pulse menus':row.edit.ok?'Yes':'No',row.edit.text)}</td>
+          <td>{yes(row.login||row.sitesOk?row.sitesOk:null,row.sitesOk?'Yes':row.missing.length?'Missing: '+row.missing.join(', '):'Not known yet',row.login?.sites)}</td>
+          <td>{row.mobile?yes(true,row.mobile):yes(false,'Not on Employee Master')}</td>
+          <td>{row.problems.length?row.problems.join('. ')+'.':'Ready'}</td>
+        </tr>)}</tbody></table></div>
+      <p className="dash-note">To connect a person to CMLLHRBOT: Approval Management › Telegram › CMLLHRBOT connections lists the Site HRs and RHRs; send them the connect link from there. Pulse's own menus are checked when the person signs in, so "By Pulse menus" is right when no User Access role is set.</p>
+    </>}
+  </div>;
+}
+
 export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:WaitingWords}){
   const [data,setData]=useState<Data|null>(null),[shown,setShown]=useState(false),[ticked,setTicked]=useState<Set<string>>(new Set()),[otps,setOtps]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[said,setSaid]=useState(''),[again,setAgain]=useState(0);
@@ -109,6 +140,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
       {Boolean(data.approvers?.length)&&<p className="dash-note">Who gives the OTP: {data.approvers!.map(one=><span key={one.site}> <b>{one.site}</b>: {one.siteHr?<>Site HR {tel(one.siteHr)} (1st OTP, for a change filled by the site's HR team), then </>:''}RHR {one.rhr.map(tel).join(' / ')}.</span>)}</p>}
       {words.twoSteps?<p className="dash-note">Nothing here is in the Employee Master yet. A change filled by the site's HR team needs the Site HR's OTP first (one employee at a time); one filled by the Site HR goes straight to the RHR. NCL sites and Nagpur CO go to Vinod Pinjarkar; WCL sites, Lalpet and Chandrapur main office to Virat Singh. Ticked employees of two RHRs make two lists, each with its own OTP. The OTP is valid for {validFor(data.minutes)}; {words.note}</p>
         :<p className="dash-note">Nothing here is in the Employee Master yet. NCL sites go to Vinod Pinjarkar, WCL sites to Virat Singh; a site of no region goes to both. Ticked employees of two regions make two lists, each with its own OTP. The OTP is valid for {validFor(data.minutes)}; {words.note}</p>}
+      {words.twoSteps&&<SetupCheck grant={grant}/>}
     </section>}
   </div>;
 }

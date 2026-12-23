@@ -41,12 +41,12 @@ import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
 import {siteDisplayName} from './site-names.mjs';
 import {isProjectManager} from './pm-access.mjs';
-import {refusal, routeNeed} from './user-access-catalog.mjs';
+import {effective, refusal, routeNeed} from './user-access-catalog.mjs';
 import {loadPeople, isoDate, needsLicence} from './dashboard-data.mjs';
 import {reportBankDetails} from './employee-master-register.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
-import {PERSON_FORM_RHR, mobileOf, officeRhr, personFormSiteHr} from './person-form-approvers.mjs';
-import {queueTelegram} from './telegram.mjs';
+import {PERSON_FORM_RHR, PERSON_FORM_SITE_HR, mobileOf, officeRhr, personFormSiteHr} from './person-form-approvers.mjs';
+import {mainBotConnected, queueTelegram} from './telegram.mjs';
 import {currentWorkingHours, hoursLabel, loadWorkingHours, normalizeWorkingHours, workingHoursProblem} from './working-hours.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -247,7 +247,61 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       batches: [...count].map(([id, n]) => batchView(live.get(id), profile, n))};
   }
 
+  /* Site HR set-up check (owner, 23 Dec 2026: "check how many are not connected … check with their user id linked"): for each
+     Site HR and RHR of the form, on the live tables: is the login known to HR Pulse, is it connected to CMLLHRBOT (the OTP
+     goes there), does User Access give it Edit on Employee Master, are its sites linked, and is a mobile on the Employee
+     Master for the Caliber ID. Pulse's own menus are not kept by HR Pulse: they are checked when the person signs in.
+     For a login of every site and the two RHRs. */
+  async function setupCheck(profile) {
+    editor(profile);
+    const ids = await siteIds(pool, profile);
+    if (ids !== null && !PERSON_FORM_RHR[actorOf(profile)]) fail('The set-up check is for the RHRs and logins of every site.', 403);
+    const base = await people().catch(() => ({people: [], sites: []})), list = base.people || [], sites = base.sites || [];
+    const nameOfCode = code => { const site = sites.find(one => String(one.code || '').toUpperCase() === code); return site ? siteDisplayName(site.name, site.code) : ''; };
+    const known = new Set(sites.map(one => String(one.code || '').toUpperCase()).filter(Boolean));
+    const who = [...PERSON_FORM_SITE_HR.map(one => ({role: 'Site HR', ...one})),
+      ...Object.values(PERSON_FORM_RHR).map(one => ({role: 'RHR', ...one, site: 'Region', sites: [...known].filter(code => personFormRhr(code).some(r => r.username === one.username))}))];
+    const quiet = sql => sql.catch(() => ({rows: []}));
+    const logins = (await quiet(pool.query('SELECT actor,name,role,scope,sites,seen_at FROM hr_task_people'))).rows;
+    const access = new Map((await quiet(pool.query('SELECT actor,role,access,sites,menus FROM hr_user_access'))).rows.map(row => [row.actor, row]));
+    const roles = new Map((await quiet(pool.query('SELECT name,access FROM hr_user_access_roles'))).rows.map(row => [row.name, row.access]));
+    const letters = value => norm(value).replace(/[^a-z]/g, '');
+    const byActor = new Map(logins.map(row => [norm(row.actor), row]));
+    let connected = new Set();
+    try { connected = await mainBotConnected(pool, [...new Set([...who.map(one => one.username), ...logins.map(row => norm(row.actor))])]); } catch { /* no Telegram tables: nobody connected */ }
+    const need = routeNeed('POST', '/api/person-form', {});
+    const rows = who.map(one => {
+      const login = byActor.get(one.username) || null, own = access.get(one.username);
+      // Another login that may be the same person: the same name, or a login holding the same name's letters.
+      const words = norm(one.name).split(/\s+/).filter(word => word.length > 2), first = words[0] || '', last = words[words.length - 1] || '';
+      const others = login ? [] : logins.filter(row => norm(row.actor) !== one.username && (letters(row.name) === letters(one.name)
+        || (first && last && first !== last && letters(row.name).includes(first) && letters(row.name).includes(last)) || (first && last && norm(row.actor).includes(first) && norm(row.actor).includes(last))))
+        .slice(0, 3).map(row => ({login: norm(row.actor), name: row.name, telegram: connected.has(norm(row.actor))}));
+      const governed = own && own.menus !== false, cells = governed ? effective(roles.get(own.role), own.access) : null;
+      const edit = !governed ? {ok: null, text: 'Not set in User Access: Pulse\'s menus decide (Employee Master and Master Configuration)'}
+        : refusal(cells, need) ? {ok: false, text: `Role "${own.role || 'none'}" in User Access has no Edit on Employee Master`} : {ok: true, text: `Role "${own.role}" gives Edit on Employee Master`};
+      const loginSites = own?.sites?.length ? own.sites.map(code => String(code).toUpperCase()) : (login?.sites || []).map(code => String(code).toUpperCase());
+      const every = !own?.sites?.length && login?.scope === 'all', wanted = one.sites.filter(code => known.has(code));
+      const missing = every || !login && !own?.sites?.length ? [] : wanted.filter(code => !loginSites.includes(code));
+      const mobile = mobileOf(list, one.employeeId);
+      const problems = [];
+      if (!login) problems.push(others.length ? `Login "${one.username}" has not signed in to HR Pulse; maybe ${others.map(o => o.login).join(' or ')}` : `Login "${one.username}" has not signed in to HR Pulse yet`);
+      if (!connected.has(one.username)) problems.push('Not connected to CMLLHRBOT: OTPs will not reach this person');
+      if (edit.ok === false) problems.push('No Edit on Employee Master in User Access');
+      if (missing.length) problems.push('Site not linked to the login: ' + missing.map(code => nameOfCode(code) || code).join(', '));
+      if (!mobile) problems.push('No mobile on the Employee Master for ' + one.employeeId);
+      return {role: one.role, name: one.name, employeeId: one.employeeId, username: one.username,
+        site: one.role === 'RHR' ? wanted.map(code => nameOfCode(code) || code).join(', ') : wanted.map(code => nameOfCode(code) || code).join(', ') || one.site,
+        login: login ? {seen: showTime(login.seen_at), name: login.name, scope: login.scope, sites: every ? 'All sites' : loginSites.map(code => nameOfCode(code) || code).join(', ')} : null,
+        others, telegram: connected.has(one.username), edit, sitesOk: Boolean(login || own?.sites?.length) && !missing.length, missing: missing.map(code => nameOfCode(code) || code), mobile, problems};
+    });
+    return {checked: showTime(now()), rows, notConnected: rows.filter(row => !row.telegram).length, noLogin: rows.filter(row => !row.login).length,
+      noEdit: rows.filter(row => row.edit.ok === false).length, noSite: rows.filter(row => row.missing.length).length, noMobile: rows.filter(row => !row.mobile).length,
+      ready: rows.filter(row => !row.problems.length).length};
+  }
+
   async function personForm(profile, params) {
+    if (params.get('check')) return setupCheck(profile);
     if (params.get('waiting')) return waitingList(profile);
     const {person, site, siteName} = await personOf(profile, params.get('person'));
     const {line, form} = await records(pool, person), {values} = personFormValues(line, form);
