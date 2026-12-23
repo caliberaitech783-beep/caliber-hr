@@ -137,6 +137,8 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const[expandedMenu,setExpandedMenu]=useState(()=>isProjectManager(initialConfig.profile)?PM_APPROVALS_PAGE:decodeURIComponent(window.location.hash.slice(1))||'Employee Master');
   const workflow=new URLSearchParams(window.location.search).get('hrWorkflow');
   const[employeeMenu,setEmployeeMenuState]=useState(()=>{
+    /* A CALIBER HR bot message opens Probation Evaluation with ?employeeMenu=Probation%20Evaluation#Employee%20Master. */
+    if(new URLSearchParams(window.location.search).get('employeeMenu')==='Probation Evaluation')return 'Probation Evaluation';
     if(workflow==='trial')return 'Trial Form';
     if(workflow==='employee')return 'Employee Management';
     if(workflow==='leave')return LEAVE_VTC_MENU;
@@ -153,7 +155,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   useEffect(()=>{if(employeeMenu==='Trial Form'&&!trialVisible)setEmployeeMenu('Employee Management');},[trialVisible]);const updateSelection=(next:TrialSelection)=>{setSelection(next);saveSelection(next);};
   /* A CALIBER HR bot message opens Salary Hold with ?payrollMenu=Salary%20Hold#Payroll%20Management. */
   const[payrollMenu,setPayrollMenu]=useState(()=>new URLSearchParams(window.location.search).get('payrollMenu')==='Salary Hold'?'Salary Hold':'Salary Scheme');
-  const[approvalMenu,setApprovalMenu]=useState<PmApprovalMenu>('Trial Approvals');
+  const[approvalMenu,setApprovalMenu]=useState<PmApprovalMenu>(()=>new URLSearchParams(window.location.search).get('employeeMenu')==='Probation Evaluation'?'Probation Approvals':'Trial Approvals');
   const[employeeGroup,setEmployeeGroup]=useState<'Corporate / HO'|'OB / COAL'>(workflow==='trial'?'OB / COAL':'Corporate / HO');
   /* Owner, 22 Nov 2026 (latest): every HR login (site HR, office HR, regional HR) sees every HRMS menu and sub menu,
      Corporate / HO included, while the HRMS is still being built. Only PM logins keep their approvals-only menu. */
@@ -220,6 +222,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     :approvalMenu==='Employee Verify'?<Approvals key="employees" grant={session.grant} actor={actor} notice={setNotice} kind="employees"/>
     :approvalMenu==='Transfer Approvals'?<Approvals key="transfers" grant={session.grant} actor={actor} notice={setNotice} kind="employeeTransfers"/>
     :approvalMenu==='Requisition Approvals'?<Recruitment key="requisitions" grant={session.grant} actor={actor} notice={setNotice}/>
+    :approvalMenu==='Probation Approvals'?<ProbationEvaluation key="probation" grant={session.grant}/>
     :<Approvals key="all" grant={session.grant} actor={actor} notice={setNotice}/>;
   const masterTabs=['Shift Master','Working Hour Master','Holiday & Leave Master','Biometric Exception Master','Paid Training Master'].filter(item=>ua.subOpen('Master Configuration',item));
   const mastersOpen=ua.subOpen('Master Configuration','Masters');

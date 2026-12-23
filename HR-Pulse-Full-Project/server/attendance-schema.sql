@@ -709,3 +709,6 @@ CREATE TABLE IF NOT EXISTS hr_probation_evaluations(
 CREATE UNIQUE INDEX IF NOT EXISTS hr_probation_evaluations_open ON hr_probation_evaluations(employee_number) WHERE status<>'CLOSED';
 CREATE INDEX IF NOT EXISTS hr_probation_evaluations_person ON hr_probation_evaluations(employee_number,added_at);
 CREATE INDEX IF NOT EXISTS hr_probation_evaluations_site ON hr_probation_evaluations(site_id,saved_at);
+-- Approval route (owner 23 Dec 2026): the route, who submitted it and the trail of decisions, kept on the evaluation.
+ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS approval jsonb;
+ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS site_code text NOT NULL DEFAULT '';

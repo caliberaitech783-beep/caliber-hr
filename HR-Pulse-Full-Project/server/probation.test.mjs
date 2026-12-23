@@ -78,12 +78,16 @@ test('only the boxes of the form are kept, as trimmed text', () => {
   assert.equal(formNo(7, '2027-03-31T20:00:00Z'), 'PE/27-28/0007');   // 1 April in India
 });
 
-test('who may open it: Employee Master, never a PM or an employee login; governed by User Access', async () => {
+test('who may open it: Employee Master; any other login only what waits for it; governed by User Access', async () => {
   const service = createProbation({query: async () => ({rows: []})});
-  const refused = profile => assert.rejects(service.probation(profile, new URLSearchParams()), error => error.status === 403);
-  await refused({actor: 'pay', permissions: {hrDesktopAccess: ['Payroll Management']}});
-  await refused({actor: 'pm', assignedRole: 'PM', permissions: {hrDesktopAccess: ['Employee Master']}});
-  await refused({actor: 'emp', permissions: {hrDesktopAccess: ['Employee Master'], leaveOnly: true}});
+  // Without the menu a login only sees what waits for it on a route; the lookup, the save and the delete are refused.
+  for (const profile of [{actor: 'pay', permissions: {hrDesktopAccess: ['Payroll Management']}}, {actor: 'pm', assignedRole: 'PM', permissions: {hrDesktopAccess: ['Employee Master']}},
+    {actor: 'emp', permissions: {hrDesktopAccess: ['Employee Master'], leaveOnly: true}}]) {
+    assert.equal((await service.probation(profile, new URLSearchParams())).approverOnly, true);
+    await assert.rejects(service.probation(profile, new URLSearchParams('find=CMLL1')), error => error.status === 403);
+    await assert.rejects(service.probationAction(profile, {action: 'save', fields: {}}), error => error.status === 403);
+    await assert.rejects(service.probationAction(profile, {action: 'delete', id: 'x'}), error => error.status === 403);
+  }
   assert.deepEqual((await service.probation({actor: 'hr', permissions: {hrDesktopAccess: ['Employee Master']}}, new URLSearchParams())).evaluations, []);
   assert.ok(routeNeed('GET', '/api/probation'));
 });
@@ -95,4 +99,19 @@ test('the form shown in the page takes its rules from the page around it, and na
   const built = ['hod', 'director'].flatMap(p => ['EmpId', 'Name', 'Designation', 'Date', 'Decision', 'Recommendation', 'ExtensionPeriod', 'Remarks'].map(x => p + x));
   const ratings = FIELDS.filter(k => /^(progressInWork|abilityToLearn|initiativeDisplayed|communicationSkill|behaviourConduct|punctualityRegularity)/.test(k));
   for (const key of FIELDS) if (!built.includes(key) && !ratings.includes(key)) assert.match(html, new RegExp(`name="${key}"`), key);
+});
+
+test('who decides a step: the HOD of the route or a Director, a Director at theirs, never the one who submitted', async () => {
+  const {canDecide, waitingStep, askedAt, probationNotice, askMarkup} = await import('./probation.mjs');
+  const row = (finalStatus, extra = {}) => ({status: 'OPEN', finalStatus, approval: {route: {hod: ['pm'], directors: ['d1', 'd2']}, raisedBy: 'hr'}, ...extra});
+  assert.deepEqual([waitingStep('OPEN', 'Pending HOD approval'), waitingStep('OPEN', 'Pending Director approval'), waitingStep('OPEN', 'Ready for HR'), waitingStep('DRAFT', 'Pending HOD approval')], ['hod', 'director', '', '']);
+  assert.deepEqual(['pm', 'd1', 'hr', 'x'].map(a => canDecide(row('Pending HOD approval'), a)), [true, true, false, false]);
+  assert.deepEqual(['pm', 'd2'].map(a => canDecide(row('Pending Director approval'), a)), [false, true]);
+  assert.equal(canDecide(row('Pending Director approval', {approval: {route: {hod: [], directors: ['d1']}, raisedBy: 'd1'}}), 'd1'), false);
+  assert.equal(canDecide(row('Pending HOD approval', {approval: null}), 'pm'), false);
+  // A PM who submitted it himself leaves the step: the Directors are asked.
+  assert.deepEqual(askedAt({route: {hod: [], directors: ['d1', 'd2']}}, 'hod'), ['d1', 'd2']);
+  assert.equal(askMarkup('x', 'director', 3).inline_keyboard[0][1].callback_data, 'pe:s:x:D:3');
+  const text = probationNotice('hod', {no: 'PE/26-27/0001', name: 'Ramesh', employeeId: 'CMLL1', site: 'Majri OB', designation: '', fields: base()}, 'sitehr');
+  assert.match(text, /HOD APPROVAL\nPE\/26-27\/0001 · Ramesh \(CMLL1\) · Majri OB\nScore 19 \/ 24 · suggested: Confirm\nAppraiser \(S\. K\. Mishra\) recommends: Confirm\nDue for confirmation: 24-11-2026\nSent by sitehr/);
 });

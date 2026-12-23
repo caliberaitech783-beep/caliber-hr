@@ -11,7 +11,7 @@ export const SCALE: readonly (readonly [number, string])[];
 export const RECS: readonly string[], PERIODS: readonly string[], DISCIPLINARY: readonly string[], TRAINING: readonly string[];
 export const EXTENSION_REASONS: readonly string[], TERMINATION_REASONS: readonly string[], DECISIONS: readonly string[], HR_STATUS: readonly string[];
 export const REC_LABEL: Readonly<Record<string, string>>, LETTER: Readonly<Record<string, string>>, STATUS_TEXT: Readonly<Record<string, string>>;
-export const MASTER_FIELDS: readonly string[], FIELDS: readonly string[];
+export const MASTER_FIELDS: readonly string[], FIELDS: readonly string[], APPROVER_FIELDS: readonly string[], HR_FIELDS: readonly string[];
 export function isDay(value: unknown): boolean;
 export function addDays(day: string, n: number): string;
 export function addMonths(day: string, n: number): string;
