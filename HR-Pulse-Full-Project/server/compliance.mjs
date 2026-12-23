@@ -15,6 +15,8 @@ import {queueTelegram} from './telegram.mjs';
 import {SALARY_HOLD_RHR} from './salary-hold.mjs';
 import {SITE_STAFF_REGIONAL_HR,siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {loadPeople,keeper} from './dashboard-data.mjs';
+import {nominatedNumbers} from './gratuity.mjs';
+import {employeeNumber} from './employee-number.mjs';
 import {zipFiles} from './zip.mjs';
 import {reportTop,xlsxFile} from './xlsx-file.mjs';
 import {trialSite} from './trial-access.mjs';
@@ -111,13 +113,18 @@ export const CHECKS=Object.freeze([
   {key:'dob',label:'Date of birth missing',why:'Age (18 or more; 58 for the pension scheme) cannot be checked',test:p=>!p.dob},
   {key:'vtc',label:'VTC missing, ended or ending in 60 days',why:'Worker should not be deployed at the mine',coal:true,test:(p,today)=>!p.vtcTill||p.vtcTill<addDays(today,60)},
   {key:'medical',label:'Medical (IME / PME) missing, ended or ending in 60 days',why:'Worker should not be deployed at the mine',coal:true,test:(p,today)=>!p.medTill||p.medTill<addDays(today,60)},
+  // Gratuity (owner, 23 Dec 2026): Form F of Payroll Management › Gratuity. Judged only when the nominations could be read.
+  {key:'formF',label:'Gratuity nomination (Form F) not filled',why:'On death the gratuity is paid to the nominee of Form F',test:p=>p.formF===false},
 ]);
 const dueWord=(till,today)=>!till?'Not recorded':till<today?`Ended ${dmy(till)}`:`Ends ${dmy(till)}`;
 
 export function createCompliance(pool,{today=indiaDay,now=Date.now,request=fetch,key=()=>process.env.MIS_SYNC_KEY,queue=queueTelegram,log=console.error,salary=null,readPeople=null}={}){
   const keep=keeper(now);
   salary=salary||createComplianceSalary(pool,{request,key,now});
-  const people=()=>keep('compliance-people',5*60_000,()=>(readPeople||loadPeople)(pool));
+  const people=()=>keep('compliance-people',5*60_000,async()=>{
+    const read=await (readPeople||loadPeople)(pool),done=await nominatedNumbers(pool);
+    return done?{...read,people:read.people.map(p=>({...p,formF:done.has(employeeNumber(p.code))}))}:read;
+  });
   const one=async fn=>{const db=await pool.connect();try{return await fn(db);}finally{db.release();}};
   const sitesOf=async db=>(await db.query("SELECT id::text AS id,code,name,COALESCE(data->>'siteType','') AS type FROM hr_records WHERE kind='sites' ORDER BY name")).rows;
   const tasksOf=async db=>(await db.query(`SELECT ${TASK_COLUMNS} FROM hr_compliance_tasks ORDER BY sort,code`)).rows;

@@ -1,0 +1,15 @@
+export const GRATUITY_CEILING: number, MIN_YEARS: number, CHECK_DAYS: number, BASIC_MAX: number, BREAK_MAX: number, NOMINEES_MAX: number;
+export const REASONS: readonly string[], NO_MINIMUM: readonly string[], FORFEIT: readonly string[], PAYEES: readonly string[], RELATIONS: readonly string[];
+export const STATUS_TEXT: Readonly<Record<string, string>>;
+export type Service = {years: number; months: number; days: number; extraDays: number; completedYears: number};
+export type Worked = {service: Service; text: string; years: number; position: 'ELIGIBLE' | 'CHECK' | 'NOT_YET'; noMinimum: boolean; forfeit: boolean;
+  uncapped: number; worked: number; capped: boolean; amount: number; eligibleFrom: string};
+export type Nominee = {name: string; relation: string; dob: string; address: string; share: number};
+export function isDay(value: unknown): boolean;
+export function serviceOf(joiningDate: string, lastDay: string, breakDays?: number): Service;
+export function serviceText(service: Service): string;
+export function eligibleFrom(joiningDate: string): string;
+export function gratuityOf(input: {joiningDate: string; lastDay: string; reason?: string; basic?: number; breakDays?: number}): Worked;
+export function checkNominees(list: unknown): {error: string; nominees?: undefined} | {nominees: Nominee[]; error?: undefined};
+export function financialYear(date: string): string;
+export function claimNo(number: number, addedAt: string): string;

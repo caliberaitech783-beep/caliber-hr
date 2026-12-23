@@ -185,7 +185,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  await screen.findByRole('button',{name:'Salary Scheme'});
  expect(within(sidebar).getByRole('button',{name:'Salary Scheme'})).toBeTruthy();
  expect(screen.getByRole('heading',{name:'Salary Scheme Master'})).toBeTruthy();
- for(const name of ['Payroll Processing','Loan and Advances','Expense Claims']){
+ for(const name of ['Payroll Processing','Gratuity','Loan and Advances','Expense Claims']){
   fireEvent.click(screen.getByRole('button',{name}));
   expect(screen.getByRole('heading',{name})).toBeTruthy();
  }
@@ -272,7 +272,9 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   expect(within(table).getByText('Imported Employee')).toBeVisible();
   fireEvent.click(within(table).getByRole('button',{name:'View details for Imported Employee'}));
   const details=screen.getByRole('dialog',{name:'Imported Employee'});
-  expect(await within(details).findByText('Test workbook')).toBeVisible();
+  // View is block wise (23 Dec 2026): the Excel rows as imported are under Other imported columns.
+  fireEvent.click(within(details).getByRole('button',{name:/Other imported columns/}));
+  expect(await within(details).findByText(/Test workbook/)).toBeVisible();
   expect(within(details).getByText('Operator')).toBeVisible();
   fireEvent.click(within(details).getByRole('button',{name:'Close details'}));
   expect(screen.queryByRole('dialog',{name:'Imported Employee'})).toBeNull();

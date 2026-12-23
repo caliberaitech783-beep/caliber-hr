@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gratuity form (preview)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#f6f1fa;color:#1d1530;font-size:15px}
+.wrap{max-width:1280px;margin:0 auto;padding:22px}
+.note{background:#fff7e0;border:1px solid #e8c766;border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:14px}
+h1{font-size:21px;margin:0 0 4px}.sub{color:#6b5f80;margin:0 0 16px}
+.hero{background:linear-gradient(90deg,#522e90,#c2185b 70%,#e53935);color:#fff;border-radius:16px;padding:18px 22px;margin-bottom:14px}
+.hero small{opacity:.85}.hero b{font-size:24px;display:block;margin-top:2px}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}
+.tile{background:#fff;border:1px solid #e4d9ef;border-radius:12px;padding:12px 14px}.tile b{display:block;font-size:22px}.tile span{color:#6b5f80;font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button{border:1px solid #cdbde0;background:#fff;border-radius:999px;padding:9px 16px;font:inherit;cursor:pointer}
+.tabs button.on{background:#522e90;color:#fff;border-color:#522e90;font-weight:600}
+.card{background:#fff;border:1px solid #e4d9ef;border-radius:16px;padding:20px;overflow-x:auto}
+.card h3{margin:18px 0 10px;font-size:15px;color:#522e90}.card h3:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+label{display:block;font-weight:600;font-size:14px}label small{display:block;font-weight:400;color:#7a6f8c;margin-top:5px;font-size:12.5px}
+input,select,textarea{display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #cfc4dc;border-radius:10px;font:inherit;background:#fff}
+input[readonly]{background:#eef8f0;border-color:#8fcf9f}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#6b5f80;text-align:left;padding:10px;border-bottom:1px solid #e4d9ef;background:#faf7fd;white-space:nowrap}
+td{padding:11px 10px;border-bottom:1px solid #f0e9f6;vertical-align:top}th.r,td.r{text-align:right}
+.b{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.g{background:#d9f2df;color:#17662d}.o{background:#ffe9c7;color:#8a5200}.r2{background:#fde0e0;color:#a31515}.p{background:#eadcf7;color:#522e90}.gr{background:#eee;color:#555}
+.calc{background:#efe6f8;border-radius:12px;padding:16px 18px;margin-top:16px;line-height:1.7}
+.calc .big{font-size:26px;font-weight:800;color:#522e90}
+.warn{background:#fde0e0;border:1px solid #e7a3a3;color:#7d1010;border-radius:10px;padding:10px 14px;margin-top:12px}
+.info{background:#fff7e0;border:1px solid #e8c766;border-radius:10px;padding:10px 14px;margin-top:12px}
+.btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}.btns button,.lk{font:inherit;font-weight:700;border-radius:10px;padding:11px 18px;border:1px solid #cdbde0;background:#fff;cursor:pointer}
+.btns .pr{background:linear-gradient(90deg,#522e90,#c2185b);color:#fff;border:0}
+.lk{padding:5px 12px;font-size:13px;color:#522e90}
+.steps{display:flex;gap:0;margin-top:14px;flex-wrap:wrap}.steps div{flex:1;min-width:150px;padding:10px 12px;border:1px solid #e4d9ef;background:#faf7fd;font-size:13px}
+.steps div b{display:block;color:#522e90}.steps div:first-child{border-radius:10px 0 0 10px}.steps div:last-child{border-radius:0 10px 10px 0}
+h2{font-size:17px;margin:26px 0 8px}ol{margin:0;padding-left:22px}li{margin:9px 0;line-height:1.5}li b.s{color:#17662d}
+.hide{display:none}
+@media(max-width:900px){.grid{grid-template-columns:1fr 1fr}.tiles{grid-template-columns:1fr 1fr}}
+</style></head><body><div class="wrap">
+<div class="note"><b>Preview only, sample people and sample figures.</b> Nothing here is live and nothing is saved. Press the tabs, choose an employee, change the dates: the amount is worked out as you type.</div>
+<h1>Payroll Management › Gratuity (new)</h1>
+<p class="sub">Asked 23 December 2026: "have we created any form for GRATUITY", then "Prepare the preview". Today HR Pulse has only a Gratuity box in Full &amp; final settlement that HR types by hand.</p>
+
+<div class="hero"><small>HRMS › Payroll Management</small><b>Gratuity</b><small>Nomination (Form F) · Claim and calculation · Approval · Register</small></div>
+<div class="tiles" id="tiles"></div>
+<div class="tabs" id="tabs">
+ <button data-t="who" class="on">1 · Who is eligible</button>
+ <button data-t="claim">2 · Gratuity claim form</button>
+ <button data-t="nom">3 · Nomination (Form F)</button>
+ <button data-t="reg">4 · Gratuity register</button>
+</div>
+
+<div class="card" id="who">
+ <h3>Employees and their gratuity position (sample: Majri OB)</h3>
+ <table><thead><tr><th>Sr.</th><th>Employee ID</th><th>Name</th><th>Designation</th><th>Date of joining</th><th>Service</th><th>Status</th><th>Nomination</th><th class="r">Gratuity as on today</th><th>Position</th><th></th></tr></thead><tbody id="whoRows"></tbody></table>
+ <div class="info">"Gratuity as on today" is what would be payable if the person left today. It is shown so the company knows its liability; nothing is paid until a claim is approved.</div>
+</div>
+
+<div class="card hide" id="claim">
+ <h3>A · Employee</h3>
+ <div class="grid">
+  <label>Employee ID<select id="emp"></select><small>Fetched from Employee Master</small></label>
+  <label>Name<input id="fName" readonly></label>
+  <label>Designation · Site<input id="fDes" readonly></label>
+  <label>Salary scheme<input id="fSch" readonly></label>
+ </div>
+ <h3>B · Service</h3>
+ <div class="grid">
+  <label>Date of joining<input id="doj" type="date"><small>From Employee Master</small></label>
+  <label>Last working day<input id="dol" type="date"><small>The leaving date of Employee Master</small></label>
+  <label>Reason for leaving<select id="why"><option>Resignation</option><option>Retirement / superannuation</option><option>Death</option><option>Disablement (accident or disease)</option><option>Termination</option><option>Termination for misconduct</option><option>Absconded</option></select></label>
+  <label>Days not counted (break in service)<input id="brk" type="number" min="0" value="0"><small>Unauthorised absence HR wants left out</small></label>
+ </div>
+ <h3>C · Wages</h3>
+ <div class="grid">
+  <label>Last drawn Basic (₹ a month)<input id="basic" type="number" min="0"><small id="basicNote"></small></label>
+  <label>Paid to<select id="payee"><option>The employee</option><option>The nominee (Form F)</option><option>Legal heir (no nomination)</option></select></label>
+  <label>Bank account<input id="bank" readonly><small>From Bank Details</small></label>
+  <label>Remarks<input placeholder="Optional"></label>
+ </div>
+ <div class="calc" id="calc"></div>
+ <div id="msgs"></div>
+ <div class="steps"><div><b>1 · Site / Office HR</b>fills this form</div><div><b>2 · RHR</b>checks service and wages</div><div><b>3 · Director</b>approves (any one)</div><div><b>4 · Paid</b>goes into Full &amp; final settlement</div></div>
+ <div class="btns"><button class="pr">Save &amp; send to RHR</button><button>Save draft</button><button>Print claim form (A4)</button><button>Print payment notice (Form L)</button></div>
+</div>
+
+<div class="card hide" id="nom">
+ <h3>Nomination for gratuity (Form F) of <span id="nomWho"></span></h3>
+ <div class="info">On opening, the family members of the joining form are offered. The shares must add up to 100%.</div>
+ <table style="margin-top:12px"><thead><tr><th>Sr.</th><th>Nominee's name</th><th>Relationship</th><th>Date of birth</th><th>Address</th><th class="r">Share %</th><th></th></tr></thead><tbody id="nomRows"></tbody>
+ <tfoot><tr><td colspan="5" class="r"><b>Total</b></td><td class="r"><b id="nomTot"></b></td><td></td></tr></tfoot></table>
+ <div id="nomMsg"></div>
+ <div class="grid" style="margin-top:14px">
+  <label>Witness 1<input value="Ramesh Thakre (Site HR)"></label>
+  <label>Witness 2<input value="Sunil Wankhede (Office HR)"></label>
+  <label>Date of nomination<input type="date" value="2026-12-23"></label>
+  <label>Signed copy<input type="file"><small>PDF / JPEG / PNG, after the employee signs</small></label>
+ </div>
+ <div class="btns"><button class="pr">Save nomination</button><button id="addNom">Add nominee</button><button>Print Form F (A4)</button></div>
+</div>
+
+<div class="card hide" id="reg">
+ <h3>Gratuity register (sample)</h3>
+ <table><thead><tr><th>Sr.</th><th>Claim no.</th><th>Employee ID</th><th>Name</th><th>Site</th><th>Left on</th><th>Reason</th><th class="r">Years</th><th class="r">Last Basic</th><th class="r">Gratuity</th><th>Status</th><th>Waiting with / Paid on</th></tr></thead><tbody>
+ <tr><td>1</td><td>GRT/26-27/0001</td><td>CMLL4127</td><td>Dinesh Kumbhare</td><td>Sasti OB</td><td>30-09-2026</td><td>Resignation</td><td class="r">9</td><td class="r">₹18,500</td><td class="r">₹96,058</td><td><span class="b g">Paid</span></td><td>28-10-2026 · F&amp;F of Oct 2026</td></tr>
+ <tr><td>2</td><td>GRT/26-27/0002</td><td>CMLL6012</td><td>Prakash Meshram</td><td>Majri OB</td><td>15-11-2026</td><td>Retirement</td><td class="r">14</td><td class="r">₹36,634</td><td class="r">₹2,95,890</td><td><span class="b o">Waiting for Director</span></td><td>Directors · since 2 d 4 h</td></tr>
+ <tr><td>3</td><td>GRT/26-27/0003</td><td>CMLL9960</td><td>Late Vijay Atram</td><td>Dhoptala OB 2nd</td><td>02-12-2026</td><td>Death</td><td class="r">3</td><td class="r">₹34,866</td><td class="r">₹60,345</td><td><span class="b o">Waiting for RHR</span></td><td>Virat Singh · since 5 h</td></tr>
+ <tr><td>4</td><td>GRT/26-27/0004</td><td>CMLL7733</td><td>Anil Bawane</td><td>Jayant OB</td><td>20-11-2026</td><td>Termination for misconduct</td><td class="r">7</td><td class="r">₹35,750</td><td class="r">₹0</td><td><span class="b r2">Forfeited</span></td><td>Director's order, with reason</td></tr>
+ </tbody></table>
+ <div class="info">Smart Search, column filters, Print/Export (PDF, Excel, Smart Print) come by themselves, as on every list. The Excel has who approved each step, date, time and time taken.</div>
+</div>
+
+<h2>The points to decide, and my suggested answer to each</h2>
+<ol>
+ <li><b>Where.</b> <b class="s">Suggested: Payroll Management › Gratuity</b>, after Salary Increment, with the four tabs above. Also a "Gratuity" button on the Full &amp; final settlement tab that opens the claim of that employee.</li>
+ <li><b>Who is eligible.</b> 5 years of continuous service; no minimum on death or disablement (the law). <b class="s">Suggested: as the law.</b> A person with 4 years and 240 days or more is shown as <b>"To check"</b> and is paid only on the Director's word, because courts have differed on it.</li>
+ <li><b>The formula.</b> Last drawn Basic × 15 ÷ 26 × completed years; a part of a year above 6 months counts as one more year; never above ₹20,00,000. <b class="s">Suggested: as shown</b> (the payslip's "Gratuity 4.81%" is this same rule).</li>
+ <li><b>Which Basic.</b> <b class="s">Suggested:</b> HPC = the person's BASIC a day in Salary Head Master × 26; Non-HPC and Site Staff = the A-Basic of the LPC salary (wage rate × 26); office (Standard) = Basic of the salary structure. HR can correct the figure on the form with a reason. <i>If you pay gratuity on gross instead, say so.</i></li>
+ <li><b>Service of a person who rejoined.</b> A rejoiner gets a new Employee ID. <b class="s">Suggested: only the present service counts</b>; the earlier service is shown on the form for information ("Previous service: 3 y 2 m, CMPL9832").</li>
+ <li><b>Approval.</b> <b class="s">Suggested: Site / Office HR → RHR → Director (any one)</b>, as for a loan, with Approve / Reject on the CALIBER HR bot. Nobody approves a claim they raised.</li>
+ <li><b>Forfeiture.</b> Termination for misconduct or Absconded: the form shows ₹0 "Forfeited: Director to decide", and only a Director can release a part or all, with a written reason. <b class="s">Suggested: yes.</b></li>
+ <li><b>Payment.</b> The approved amount fills the Gratuity box of Full &amp; final settlement and is locked there (no typing by hand). <b class="s">Suggested: yes.</b> The law asks for payment within 30 days of the claim: a claim older than 20 days is shown in red and told to the RHR.</li>
+ <li><b>Nomination (Form F).</b> <b class="s">Suggested: filled here for every employee</b>, offered from the family members of the joining form; "Nomination missing" is counted on the page and under Compliance › Employee checks. On death with no nomination the claim asks for the legal heir's papers.</li>
+ <li><b>Printed papers.</b> <b class="s">Suggested: three A4 prints</b>: Form F (nomination), the claim with its calculation and approvals, and Form L (notice of payment to the employee). Form I / J (the employee's or nominee's application) only if you want them signed too.</li>
+</ol>
+<p class="sub" style="margin-top:14px">Not in this preview unless you ask: income-tax on gratuity (exempt up to ₹20,00,000), a provision entry for accounts, gratuity insurance / LIC trust, and sending the claim to Pulse-II.</p>
+</div>
+<script>
+const TODAY='2026-12-23';
+const P=[
+ {id:'CMLL6012',n:'Prakash Meshram',d:'Tipper Driver',s:'Majri OB',sch:'HPC · Skill C',doj:'2012-08-06',dol:'2026-11-15',st:'LEFT',why:'Retirement / superannuation',basic:36634,bn:'BASIC ₹1,409 a day × 26 (Salary Head Master)',bank:'SBI · XXXX4471',nom:[['Sunita Meshram','Wife','1984-03-11','Ward 4, Majri',100]]},
+ {id:'CMLL14110',n:'Deepak Kumar',d:'Mechanic',s:'Majri OB',sch:'Non-HPC',doj:'2019-02-18',dol:'',st:'ACTIVE',why:'Resignation',basic:35750,bn:'A-Basic: wage rate ₹1,375 × 26 (LPC salary)',bank:'BOI · XXXX0932',nom:[['Rekha Devi','Wife','1992-07-02','Shivaji Nagar, Warora',60],['Aman Kumar','Son','2015-01-20','Shivaji Nagar, Warora',40]]},
+ {id:'CMLL18165',n:'Santosh Uike',d:'Excavator Operator',s:'Majri OB',sch:'HPC · Skill D',doj:'2022-03-20',dol:'',st:'ACTIVE',why:'Resignation',basic:37518,bn:'BASIC ₹1,443 a day × 26 (Salary Head Master)',bank:'SBI · XXXX7718',nom:[]},
+ {id:'CMLL9960',n:'Vijay Atram',d:'Dozer Operator',s:'Majri OB',sch:'HPC · Skill A',doj:'2023-10-09',dol:'2026-12-02',st:'LEFT',why:'Death',basic:34866,bn:'BASIC ₹1,341 a day × 26 (Salary Head Master)',bank:'Nominee: PNB · XXXX2206',nom:[['Kavita Atram','Wife','1995-05-30','Ghugus',100]]},
+ {id:'CMLL7733',n:'Anil Bawane',d:'Supervisor',s:'Majri OB',sch:'Site Staff',doj:'2019-06-01',dol:'2026-11-20',st:'LEFT',why:'Termination for misconduct',basic:35750,bn:'A-Basic: wage rate ₹1,375 × 26 (LPC salary)',bank:'HDFC · XXXX5540',nom:[['Meena Bawane','Mother','1962-09-14','Bhadrawati',100]]},
+ {id:'CMLL21379',n:'Rohit Pendor',d:'Drill Helper',s:'Majri OB',sch:'HPC · Skill A',doj:'2025-04-14',dol:'',st:'ACTIVE',why:'Resignation',basic:34866,bn:'BASIC ₹1,341 a day × 26 (Salary Head Master)',bank:'SBI · XXXX1183',nom:[]}
+];
+const $=i=>document.getElementById(i), rs=n=>'₹'+Math.round(n).toLocaleString('en-IN'), dmy=s=>s?s.split('-').reverse().join('-'):'—';
+function service(a,b,brk){
+ const x=new Date(a+'T00:00:00Z'),y=new Date(b+'T00:00:00Z');y.setUTCDate(y.getUTCDate()+1-(+brk||0));
+ if(!(y>x))return{y:0,m:0,d:0,done:0,extra:0};
+ let yy=y.getUTCFullYear()-x.getUTCFullYear(),mm=y.getUTCMonth()-x.getUTCMonth(),dd=y.getUTCDate()-x.getUTCDate();
+ if(dd<0){mm--;dd+=new Date(Date.UTC(y.getUTCFullYear(),y.getUTCMonth(),0)).getUTCDate()}
+ if(mm<0){yy--;mm+=12}
+ const ann=new Date(x);ann.setUTCFullYear(x.getUTCFullYear()+yy);
+ const extra=Math.round((y-ann)/864e5);
+ return{y:yy,m:mm,d:dd,extra,done:yy+((mm>6||(mm===6&&dd>0))?1:0)};
+}
+function work(doj,dol,why,basic,brk){
+ const s=service(doj,dol,brk),txt=`${s.y} y ${s.m} m ${s.d} d`;
+ const noMin=why==='Death'||why.startsWith('Disablement'), forfeit=why==='Termination for misconduct'||why==='Absconded';
+ let pos='ok';
+ if(!noMin&&s.y<5)pos=(s.y===4&&s.extra>=240)?'check':'no';
+ const years=noMin?Math.max(s.done,1):s.done;
+ const raw=Math.round(basic*15/26*years), amt=Math.min(raw,2000000);
+ return{s,txt,pos,forfeit,years,raw,amt,noMin};
+}
+function badge(w){return w.forfeit&&w.pos!=='no'?'<span class="b r2">Forfeited: Director to decide</span>':w.pos==='ok'?'<span class="b g">Eligible</span>':w.pos==='check'?'<span class="b o">To check: 4 y 240 d+</span>':'<span class="b gr">Not yet 5 years</span>'}
+function drawWho(){
+ let elig=0,soon=0,noNom=0,liab=0;
+ $('whoRows').innerHTML=P.map((p,i)=>{
+  const end=p.dol||TODAY,w=work(p.doj,end,p.st==='LEFT'?p.why:'Resignation',p.basic,0);
+  const pay=w.pos==='ok'&&!w.forfeit?w.amt:0;
+  if(w.s.y>=5)elig++; if(w.s.y===4)soon++; if(!p.nom.length)noNom++; if(p.st==='ACTIVE')liab+=pay;
+  return `<tr><td>${i+1}</td><td>${p.id}</td><td><b>${p.n}</b></td><td>${p.d}</td><td>${dmy(p.doj)}</td><td>${w.txt}</td><td>${p.st==='LEFT'?'<span class="b r2">LEFT '+dmy(p.dol)+'</span>':'<span class="b g">ACTIVE</span>'}</td><td>${p.nom.length?'<span class="b g">On record</span>':'<span class="b o">Missing</span>'}</td><td class="r">${pay?rs(pay):'—'}</td><td>${badge(w)}</td><td><button class="lk" data-e="${i}">${p.st==='LEFT'?'Open claim':'Work out'}</button> <button class="lk" data-n="${i}">Form F</button></td></tr>`}).join('');
+ $('tiles').innerHTML=[[P.length,'Employees (sample)'],[elig,'Completed 5 years'],[soon,'In their 5th year'],[noNom,'Nomination missing'],[rs(liab),'Payable if all active left today']].map(t=>`<div class="tile"><b>${t[0]}</b><span>${t[1]}</span></div>`).join('');
+}
+function pick(i){
+ const p=P[i];$('emp').value=i;$('fName').value=p.n;$('fDes').value=p.d+' · '+p.s;$('fSch').value=p.sch;
+ $('doj').value=p.doj;$('dol').value=p.dol||TODAY;$('why').value=p.why;$('basic').value=p.basic;$('basicNote').textContent=p.bn;$('bank').value=p.bank;$('brk').value=0;
+ $('payee').value=p.why==='Death'?'The nominee (Form F)':'The employee';
+ calc();
+}
+function calc(){
+ const w=work($('doj').value,$('dol').value,$('why').value,+$('basic').value||0,$('brk').value),p=P[+$('emp').value];
+ const pay=w.pos==='no'||w.forfeit?0:w.amt;
+ $('calc').innerHTML=`<b>Service:</b> ${dmy($('doj').value)} to ${dmy($('dol').value)} = <b>${w.txt}</b> → <b>${w.years} completed year${w.years===1?'':'s'}</b> for gratuity ${w.s.done>w.s.y?'(the part above 6 months counts as one more year)':''}<br>
+ <b>Calculation:</b> ${rs(+$('basic').value||0)} × 15 ÷ 26 × ${w.years} = ${rs(w.raw)}${w.raw>2000000?' → limited to ₹20,00,000':''}<br>
+ <span class="big">Gratuity payable: ${rs(pay)}</span> &nbsp; ${badge(w)}`;
+ let m='';
+ if(w.pos==='no')m+=`<div class="warn"><b>Not eligible:</b> less than 5 years of continuous service (${w.txt}). The claim cannot be sent. Eligible from ${dmy(String(+$('doj').value.slice(0,4)+5)+$('doj').value.slice(4))}.</div>`;
+ if(w.pos==='check')m+=`<div class="info"><b>To check:</b> 4 years and ${w.s.extra} days in the 5th year (240 or more). Sent for the Director's decision; paid only on the Director's word.</div>`;
+ if(w.noMin)m+=`<div class="info"><b>${$('why').value}:</b> the 5 years are not needed. ${$('why').value==='Death'?(p.nom.length?'Paid to the nominee of Form F: '+p.nom.map(n=>n[0]+' ('+n[4]+'%)').join(', ')+'.':'No nomination on record: the legal heir\'s papers are needed.'):''}</div>`;
+ if(w.forfeit&&w.pos!=='no')m+=`<div class="warn"><b>${$('why').value}:</b> the worked-out amount is ${rs(w.amt)}, shown as ₹0 until a Director decides to release a part or all of it, with a written reason.</div>`;
+ if(!p.nom.length&&!w.noMin)m+=`<div class="info"><b>Nomination missing</b> for this employee: fill Form F (tab 3).</div>`;
+ $('msgs').innerHTML=m;
+}
+let nomI=0;
+function drawNom(i){nomI=i;const p=P[i];$('nomWho').textContent=p.id+' · '+p.n;
+ const rows=p.nom.length?p.nom:[['','','','',100]];
+ $('nomRows').innerHTML=rows.map((n,k)=>`<tr><td>${k+1}</td><td><input value="${n[0]}" placeholder="Name"></td><td><select>${['Wife','Husband','Son','Daughter','Mother','Father','Brother','Sister','Other'].map(r=>`<option${r===n[1]?' selected':''}>${r}</option>`).join('')}</select></td><td><input type="date" value="${n[2]}"></td><td><input value="${n[3]}" placeholder="Address"></td><td class="r"><input class="sh" type="number" min="0" max="100" value="${n[4]}" style="width:90px;margin-left:auto"></td><td><button class="lk">Remove</button></td></tr>`).join('');
+ tot();
+}
+function tot(){const t=[...document.querySelectorAll('.sh')].reduce((a,x)=>a+(+x.value||0),0);$('nomTot').textContent=t+'%';
+ $('nomMsg').innerHTML=t===100?'':`<div class="warn">The shares add up to ${t}%. They must add up to 100% before the nomination can be saved.</div>`}
+function show(t){document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));['who','claim','nom','reg'].forEach(x=>$(x).classList.toggle('hide',x!==t))}
+$('tabs').onclick=e=>{if(e.target.dataset.t)show(e.target.dataset.t)};
+$('emp').innerHTML=P.map((p,i)=>`<option value="${i}">${p.id} · ${p.n}</option>`).join('');
+$('emp').onchange=e=>{pick(+e.target.value);drawNom(+e.target.value)};
+['doj','dol','why','basic','brk'].forEach(i=>$(i).oninput=calc);
+$('whoRows').onclick=e=>{const b=e.target;if(b.dataset.e){pick(+b.dataset.e);drawNom(+b.dataset.e);show('claim')}if(b.dataset.n){pick(+b.dataset.n);drawNom(+b.dataset.n);show('nom')}};
+$('nomRows').oninput=tot;
+$('nomRows').onclick=e=>{if(e.target.textContent==='Remove'){e.target.closest('tr').remove();tot()}};
+$('addNom').onclick=()=>{const tr=$('nomRows').rows[0].cloneNode(true);tr.querySelectorAll('input').forEach(x=>x.value=x.classList.contains('sh')?0:'');$('nomRows').appendChild(tr);tot()};
+drawWho();pick(0);drawNom(0);
+</script></body></html>

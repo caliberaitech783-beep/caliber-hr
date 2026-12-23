@@ -26,7 +26,7 @@ const TREE = [
     ['Trip card and logbook'], ['Biometric Attendance'], ['Shift roster']],
   ['Time and pay', 'Payroll Management', '', ['Payroll Management'],
     ['Payroll Dashboard'], ['Salary Scheme'], ['Payroll Processing'], ['Final Attendance Roster'], ['Other Income & Deductions'],
-    ['Salary Processing'], ['LPC Salary'], ['Salary Increment'], ['Salary Hold'], ['Loan and Advances'], ['Expense Claims']],
+    ['Salary Processing'], ['LPC Salary'], ['Salary Increment'], ['Gratuity'], ['Salary Hold'], ['Loan and Advances'], ['Expense Claims']],
   ['Time and pay', 'Calendar', '', ['Calendar']],
   ['Approvals', 'Approval Management', 'Approvals (Employee Verify, Completed Form, approval pop-up)', ['Approval Management']],
   ['Approvals', 'Approval Master', 'Approval Hierarchy', ['Approval Master']],
@@ -206,6 +206,7 @@ export function routeNeed(method, path, kindMenus = {}) {
   if (p === 'payroll') return of(PAY('Payroll Processing'));
   if (p === 'lpc-salary') return of(PAY('LPC Salary'));
   if (p === 'salary-increments') return of(PAY('Salary Increment'));
+  if (p === 'gratuity') return of(PAY('Gratuity'));
   if (p === 'loans/import') return of(PAY('Loan and Advances'), 'imp');
   if (/^loans(\/|$)/.test(p)) return of(PAY('Loan and Advances'));
   if (/^final-roster\//.test(p)) return of(PAY('Final Attendance Roster'));

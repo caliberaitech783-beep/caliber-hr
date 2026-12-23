@@ -268,6 +268,10 @@ export async function licenceUpdateScenario(pool){
   assert.deepEqual([toRhr.step,toRhr.sentTo],['RHR',['Virat Singh']]);
   assert.deepEqual((await psave(viratEdit,{action:'verify',batch:toRhr.id,otp:(await formOtp(toRhr.id)).match(/OTP: (\d{6})/)[1]})).saved,[{code:'CMPL104',name:'Naresh Uike'}]);
   assert.equal((await pform(naresh)).values.refName,'Self, walk-in (Majri gate)');
+  // The Site HR set-up check reads the real tables (owner, 23 Dec 2026: "check how many are not connected").
+  const setup=await service.personForm({...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},new URLSearchParams({check:'1'}));
+  assert.equal(setup.rows.length,9);assert.equal(setup.notConnected,9,'nobody of the test database is on CMLLHRBOT');
+  assert.ok(setup.rows.find(row=>row.username==='viratsingh').site.includes(majri.name.split(' ')[0]),'the RHR\'s region holds Majri');
 
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
   assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_KEPT:11,LICENCE_UPDATE_OTP_REQUEST:9,LICENCE_UPDATED:5,LICENCE_UPDATE_OTP_ACCEPTED:4,LICENCE_UPDATE_CANCELLED:3,LICENCE_UPDATE_REMOVED:5});

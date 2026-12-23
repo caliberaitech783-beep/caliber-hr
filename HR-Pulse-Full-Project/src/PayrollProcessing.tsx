@@ -13,7 +13,13 @@ type Amounts=Record<string,number>;
 type Structure={month:string;amounts:Amounts;reason:string};
 type Summary={paidDays:number;days:number;messDays?:number;earnings:Amounts;deductions:Amounts;gross:number;withheld:number;net:number};
 type Slip=PayslipData&{structureMonth:string};
-type Period={history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;mess?:MessRule|null;salaryHeads?:(SalaryHeads&{error?:undefined})|{error:string;lines?:undefined}|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
+/* Gratuity (owner, 23 Dec 2026): the Gratuity of a settlement is the approved claim's amount, never typed here. */
+export const gratuityNote=(claim?:{no:string;status:string;statusText:string;amount:number}|null)=>!claim?'Gratuity: no claim on record. It is paid only from an approved claim (Payroll Management › Gratuity), so it stays 0 here.'
+ :claim.status==='APPROVED'?`Gratuity: ₹${claim.amount.toLocaleString('en-IN')} from approved claim ${claim.no}. It is recorded as paid with this settlement.`
+ :claim.status==='PAID'?`Gratuity: claim ${claim.no} is already paid, so it stays 0 here.`
+ :`Gratuity: claim ${claim.no} is ${claim.statusText.toLowerCase()}, so it stays 0 here.`;
+type GratuityClaim={no:string;status:string;statusText:string;amount:number};
+type Period={gratuityClaim?:GratuityClaim|null;history:Structure[];inputs:Partial<Amounts>&{statutoryReviewed?:boolean};version:number;preview:Summary|null;attendance?:Attendance|null;paidTraining?:PaidTraining|null;loanRecovery?:LoanRecovery|null;mess?:MessRule|null;salaryHeads?:(SalaryHeads&{error?:undefined})|{error:string;lines?:undefined}|null;slip:Slip|null;settlement:Amounts|null;exitMonth:string|null};
 const labels:Record<string,string>={
   basic:'Basic salary',hra:'House rent allowance',fixedAllowance:'Other fixed allowance',paidDays:'Paid days',
   allowance:'Additional allowance',deduction:'Other deduction',hours:'Overtime hours',hourlyRate:'Overtime rate per hour',
@@ -426,9 +432,10 @@ function EmployeePeriod({grant,employee,month,tab}:{grant:string;employee:string
       {tab==='days'&&!data.slip&&<MessHint mess={data.mess??null} messDays={data.preview?.messDays}/>}
       {tab==='days'&&!data.slip&&<SalaryHeadsHint heads={data.salaryHeads??null}/>}
       {tab==='settlement'&&<p>{data.slip?'Settlement includes final monthly net pay of '+money(data.slip.net)+'. Enter amounts already paid to avoid paying them twice.':'Finalize the employee’s last payroll month to calculate the settlement.'}</p>}
+      {tab==='settlement'&&!data.settlement&&<p role="note">{gratuityNote(data.gratuityClaim)}</p>}
       {tab!=='slip'&&(canEdit||(!isStructure&&paidBy&&tab!=='settlement')||data.settlement&&tab==='settlement')&&<form key={tab+'-'+data.version+'-'+estimateVersion} onSubmit={submit}>
-        <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy}
-          defaultValue={tab==='statutory'&&estimate?estimate[k]:isStructure?effective?.amounts[k]??0:tab==='settlement'?data.settlement?.[k]??0:k==='paidDays'?data.preview?.paidDays:data.inputs[k]??0}/></label>)}
+        <div className="record-form">{flow.fields.map(k=><label key={k}>{labels[k]}{!['hours','paidDays'].includes(k)&&' (₹)'}<input name={k} type="number" min="0" max={k==='paidDays'&&data.preview?.days?data.preview.days*2:undefined} step={k==='paidDays'?0.5:0.01} required disabled={!canEdit||busy} readOnly={tab==='settlement'&&k==='gratuity'} title={tab==='settlement'&&k==='gratuity'?'From the approved gratuity claim (Payroll Management › Gratuity)':undefined}
+          defaultValue={tab==='statutory'&&estimate?estimate[k]:isStructure?effective?.amounts[k]??0:tab==='settlement'?data.settlement?.[k]??(k==='gratuity'&&data.gratuityClaim?.status==='APPROVED'?data.gratuityClaim.amount:0):k==='paidDays'?data.preview?.paidDays:data.inputs[k]??0}/></label>)}
           {tab==='revision'&&<label>Revision reason<input required maxLength={500} name="reason"/></label>}</div>
         {canEdit&&<div className="form-actions"><button disabled={busy} className="primary">{tab==='settlement'?'Finalize settlement':tab==='statutory'?'Save reviewed deductions':'Save '+flow.name.toLowerCase()}</button></div>}
       </form>}

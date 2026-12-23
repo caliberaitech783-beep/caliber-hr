@@ -143,7 +143,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'hr_records', 'hr_employee_master_register', 'hr_salary_structure', 'hr_payroll_period', 'hr_approvals',
     'hr_asset_register', 'hr_attendance_policy', 'hr_attendance_devices', 'hr_biometric_exceptions', 'hr_paid_trainings',
-    'hr_loans', 'hr_loan_recoveries', 'hr_salary_increments', 'hr_dat_machines', 'hr_dat_imports', 'hr_dat_corrections',
+    'hr_loans', 'hr_loan_recoveries', 'hr_salary_increments', 'hr_gratuity_claims', 'hr_gratuity_nominations', 'hr_dat_machines', 'hr_dat_imports', 'hr_dat_corrections',
     'hr_dat_id_links', 'hr_dat_id_maps', 'hr_dat_deputations', 'hr_dat_otp_routes', 'hr_dat_locks', 'hr_comp_offs',
     'hr_talent_people', 'hr_talent_openings', 'hr_talent_marks', 'hr_talent_rules',
     'hr_compliance_tasks', 'hr_compliance_registrations', 'hr_compliance_filings',

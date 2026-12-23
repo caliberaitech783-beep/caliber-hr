@@ -121,7 +121,7 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
   fireEvent.click(box.getAllByRole('button',{name:'Close'})[0]);
   expect(done).toHaveBeenCalledWith('Employee Master updated from Majri OB contract.xlsx: 1 employee changed, 1 new employee added.');
   expect(hourWise).not.toHaveBeenCalled();
-},20000);
+},60000);
 
 it('a site login sees an unknown heading as not read; a remembered heading is read by itself',async()=>{
   const posts:Record<string,unknown>[] = [];

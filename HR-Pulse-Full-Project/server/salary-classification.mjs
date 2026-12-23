@@ -34,9 +34,12 @@ export const isSiteStaffScheme = value => text(value).toUpperCase().replace(/[^A
 
 export function salarySchemeCode(value) {
   const key = text(value).toUpperCase().replace(/[^A-Z]/g, '');
-  if (key === 'HPC' || key === 'HPCRATE') return 'HPC';
+  // The joining form's and Salary Increment's own words for a type ("HPC Rate (Govt daily wage)", "HPC (Daily rate)",
+  // "Non-HPC (Fixed monthly salary)") are that type (owner, 23 Dec 2026: a joined Non-HPC employee's row showed the
+  // words and no Non-HPC Fixed Salary).
+  if (['HPC','HPCRATE','HPCRATEGOVTDAILYWAGE','HPCDAILYRATE'].includes(key)) return 'HPC';
   if (key.startsWith('SITESTAFF')) return 'FIX';
-  return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY'].includes(key) ? 'FIX' : '';
+  return ['NON','NONHPC','FIX','FIXED','FIXEDSALARY','NONHPCFIXEDSALARY','NONHPCFIXEDMONTHLYSALARY'].includes(key) ? 'FIX' : '';
 }
 
 export function salaryAmount(value) {

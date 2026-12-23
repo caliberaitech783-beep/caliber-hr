@@ -671,3 +671,25 @@ CREATE TABLE IF NOT EXISTS hr_talent_rules(
  id smallint PRIMARY KEY CHECK(id=1), weights jsonb NOT NULL, version integer NOT NULL DEFAULT 1,
  updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Payroll Management › Gratuity (gratuity.mjs, owner 23 Dec 2026): one claim per person, Office HR → RHR → Director;
+-- the nomination (Form F) of each employee number. Never in the purge.
+CREATE SEQUENCE IF NOT EXISTS hr_gratuity_claim_no;
+CREATE TABLE IF NOT EXISTS hr_gratuity_claims(
+ id uuid PRIMARY KEY, claim_no integer NOT NULL DEFAULT nextval('hr_gratuity_claim_no'), employee_number text NOT NULL, employee_id text NOT NULL,
+ name text NOT NULL DEFAULT '', site_id uuid, site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '',
+ scheme text NOT NULL DEFAULT '', joining_date date NOT NULL, last_day date NOT NULL, reason text NOT NULL, break_days integer NOT NULL DEFAULT 0,
+ basic numeric(12,2) NOT NULL CHECK(basic>0), basic_worked numeric(12,2) NOT NULL DEFAULT 0, basic_note text NOT NULL DEFAULT '', basic_reason text NOT NULL DEFAULT '',
+ years integer NOT NULL, service text NOT NULL, worked numeric(12,2) NOT NULL, amount numeric(12,2) NOT NULL CHECK(amount>=0),
+ to_check boolean NOT NULL DEFAULT false, forfeited boolean NOT NULL DEFAULT false, payee text NOT NULL, remarks text NOT NULL DEFAULT '',
+ status text NOT NULL, approval jsonb, added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz,
+ paid_at timestamptz, paid_on date, paid_ref text, paid_by text, cancelled_by text, cancelled_at timestamptz, cancel_reason text, reminded_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_gratuity_claims_open ON hr_gratuity_claims(employee_number) WHERE status NOT IN ('REJECTED','CANCELLED');
+CREATE INDEX IF NOT EXISTS hr_gratuity_claims_person ON hr_gratuity_claims(employee_number,added_at);
+CREATE INDEX IF NOT EXISTS hr_gratuity_claims_site ON hr_gratuity_claims(site_id,status);
+CREATE TABLE IF NOT EXISTS hr_gratuity_nominations(
+ employee_number text PRIMARY KEY, employee_id text NOT NULL DEFAULT '', name text NOT NULL DEFAULT '', site_id uuid, site text NOT NULL DEFAULT '',
+ nominees jsonb NOT NULL, witness1 text NOT NULL DEFAULT '', witness2 text NOT NULL DEFAULT '', nominated_on date,
+ saved_by text NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(), version integer NOT NULL DEFAULT 1
+);

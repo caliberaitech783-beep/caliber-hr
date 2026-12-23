@@ -1,4 +1,5 @@
 import {usesProjectManagerRoute,siteApprovalSteps} from './out-duty.mjs';
+import {PERSON_FORM_RHR,PERSON_FORM_SITE_HR} from './person-form-approvers.mjs';
 import {buildPdf} from './pdf.mjs';
 import {trialJoiningStatuses} from './trial-joining-status.mjs';
 import {SALARY_HOLD_URL} from './salary-hold.mjs';
@@ -551,7 +552,7 @@ Waiting for the Directors' final approval. If no Director can approve in HRMS or
 /* recruitmentTap(actor,data) → {text,markup?}: ✅ / ❌ under a recruitment requisition or offer (recruitment.mjs, 15 Dec 2026). */
 /* loanTap(actor,data) → {text,markup?}: ✅ / ❌ under a loan / advance approval step (loans.mjs, 15 Dec 2026). */
 /* bioLiveTap(actor,data) → {text,markup?}: 👍 I am on it under a Biometric Live alert (biometric-live.mjs, 21 Dec 2026). */
-export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loanTap=null,bioLiveTap=null,closeMessages=closeTelegramMessages}={}){
+export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loanTap=null,gratuityTap=null,bioLiveTap=null,closeMessages=closeTelegramMessages}={}){
  /* Closing sent Telegram messages happens after the commit and is never waited for (it calls Telegram). */
  const closeLater=input=>{void Promise.resolve().then(()=>closeMessages(pool,input)).catch(error=>console.error('Closing Telegram messages failed',error instanceof Error?error.message:error));};
  const closeTrialGroups=closing=>{for(const item of closing||[])for(const code of item.codes||[])closeLater({markupLike:`%ta:${code}:%`,note:item.note});};
@@ -598,6 +599,9 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    for(const p of trial)add(p.actor,`Trial · ${p.site} · ${p.role}`);
    for(const p of leaveRequestRoster({employees:employees.rows,flows:flows.rows}))for(const role of p.roles)add(p.actor,'Leave · '+role);
    for(const p of extraTrial)add(recipientActor(p),'Trial final result · '+(p.scope||'All sites'));
+   // The employee form's OTPs (person-form-approvers.mjs, owner 23 Dec 2026): the Site HRs (1st OTP) and the RHRs.
+   for(const p of PERSON_FORM_SITE_HR)add(p.username,`Employee form OTP · ${p.site} · Site HR`);
+   for(const p of Object.values(PERSON_FORM_RHR))add(p.username,'Employee form OTP · RHR');
    for(const {name,data} of flows.rows){
     const od=data?.od;
     if(!od?.enabled)continue;
@@ -1442,7 +1446,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     }
     /* Recruitment (15 Dec 2026): decided by recruitment.mjs after this transaction, in its own. */
     /* Loan / advance approval (15 Dec 2026): the same, decided by loans.mjs. */
-    if(action.startsWith('rc:')||action.startsWith('ln:')||action.startsWith('bl:')){
+    if(action.startsWith('rc:')||action.startsWith('ln:')||action.startsWith('gr:')||action.startsWith('bl:')){
      const actor=(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rows[0]?.actor||'';
      recruitTap={actor,data:action,id:cb.id,chat:cb.message?.chat?.id,message:cb.message?.message_id};return;
     }
@@ -1563,8 +1567,8 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(result.done)await editTelegramMarkup('mt',salaryTap.chat,salaryTap.message,{inline_keyboard:[[{text:'Open Salary Hold',url:SALARY_HOLD_URL}]]});
   }
   if(recruitTap){
-   const handler=recruitTap.data.startsWith('bl:')?bioLiveTap:recruitTap.data.startsWith('ln:')?loanTap:recruitmentTap;
-   const result=handler?await handler(recruitTap.actor,recruitTap.data).catch(()=>({text:'Could not be saved. Try again in Caliber HR.'})):{text:recruitTap.data.startsWith('bl:')?'Biometric Live is not available.':recruitTap.data.startsWith('ln:')?'Loan approval is not available.':'Recruitment is not available.'};
+   const handler=recruitTap.data.startsWith('bl:')?bioLiveTap:recruitTap.data.startsWith('ln:')?loanTap:recruitTap.data.startsWith('gr:')?gratuityTap:recruitmentTap;
+   const result=handler?await handler(recruitTap.actor,recruitTap.data).catch(()=>({text:'Could not be saved. Try again in Caliber HR.'})):{text:recruitTap.data.startsWith('bl:')?'Biometric Live is not available.':recruitTap.data.startsWith('ln:')?'Loan approval is not available.':recruitTap.data.startsWith('gr:')?'Gratuity approval is not available.':'Recruitment is not available.'};
    await answerCallback('mt',recruitTap.id,result.text);
    if(result.markup)await editTelegramMarkup('mt',recruitTap.chat,recruitTap.message,result.markup);
   }

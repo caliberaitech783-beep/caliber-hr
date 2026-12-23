@@ -8,6 +8,7 @@ import {SITE_HR_LABEL} from './site-staff-routing.mjs';
 import {queueTelegram} from './telegram.mjs';
 import {readLoanRecovery,recordPayrollRecovery} from './loans.mjs';
 import {readIncrementArrear,recordPayrollArrear} from './salary-increments.mjs';
+import {readSettlementGratuity,settlementGratuity,recordSettlementGratuity} from './gratuity.mjs';
 import {messFor} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {loadHeads,loadActiveEntries,headsFor,personSkill} from './salary-heads.mjs';
@@ -521,7 +522,9 @@ export async function payroll(db,profile,method,params,input) {
   }
   if(method==='GET'){
     const {office,joining_date,site_id,...shown}=employee;
-    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,incrementArrear:arrears,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null};
+    return {employee:shown,history,inputs,preview,attendance,paidTraining:training,loanRecovery:loans,incrementArrear:arrears,mess,salaryHeads:headsRead,version:period?.version??0,slip:period?.slip??null,settlement:period?.settlement??null,exitMonth:exit?.month??null,
+      // Gratuity (gratuity.mjs): the claim that decides the Gratuity box of Full & final settlement; it is never typed.
+      gratuityClaim:await readSettlementGratuity(db,employee.code)};
   }
   if(exit && (month>=exit.month || !period?.slip)) throw fail('Full and final settlement has closed this employee’s payroll.',409);
   const {action}=input;
@@ -562,6 +565,10 @@ export async function payroll(db,profile,method,params,input) {
       const later=await db.query('SELECT 1 FROM hr_payroll_period WHERE employee_id=$1 AND month>$2 AND slip IS NOT NULL LIMIT 1',[employeeId,month]);
       if(later.rowCount) throw fail('Use the last finalized payroll month.');
       const values=numbers(input,groups.settlement);
+      // Gratuity is the approved claim's amount (Payroll Management › Gratuity), never a typed figure; the claim is then paid.
+      const gratuityClaim=await readSettlementGratuity(db,employee.code,{lock:true});
+      values.gratuity=settlementGratuity(gratuityClaim,values.gratuity);
+      await recordSettlementGratuity(db,gratuityClaim,month,profile.actor);
       settlement={...values,net:round(period.slip.net+values.leaveEncashment+values.gratuity+values.otherDues-values.recovery-values.alreadyPaid)};
     } else if(action==='days'){
       calculatePayroll(structure?.amounts??null,{...inputs,paidDays:numbers(input,['paidDays']).paidDays},month,training?.amount??0,loans?.amount??0,mess,heads,messPhOff,arrears?.amount??0);
