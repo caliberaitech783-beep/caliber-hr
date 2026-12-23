@@ -261,14 +261,19 @@ function reversedKeyDays(ordered, duties, alone, wh) {
     // within SINGLE_PRESS_SECONDS of it, before or after (13 Dec: 07:52 PM In, Out), is the same press as that In.
     const again = day.findIndex(p => !isOut(p.key) || pm(p) || seconds(p.at) - seconds(morning.at) > SINGLE_PRESS_SECONDS);
     const first = again < 0 ? day : day.slice(0, again), rest = again < 0 ? [] : day.slice(again);
-    if (!rest.some(p => isIn(p.key))) continue;
+    // Evening pressed Out only (23 Dec 2026, CMLL22402: 07:50 AM Out, 08:21 PM Out after a night closed by that morning
+    // Out, the next morning's Out being the next day's own day pair): the evening Out is stranded. The date is then the
+    // same-key AM → PM day of Rule 5e, its morning Out shared with last night's duty (sharedMorning), not "keys reversed".
+    const outOnly = rest.length > 0 && rest.every(p => isOut(p.key));
+    if (!rest.length) continue;
     if (!rest.every(p => pm(p) && alone.some(a => a.punch === p)
-      && (isIn(p.key) || rest.some(q => isIn(q.key) && Math.abs(seconds(q.at) - seconds(p.at)) <= SINGLE_PRESS_SECONDS)))) continue;
+      && (outOnly || isIn(p.key) || rest.some(q => isIn(q.key) && Math.abs(seconds(q.at) - seconds(p.at)) <= SINGLE_PRESS_SECONDS)))) continue;
     if (!duties.some(d => first.includes(d.out) && d.date < date) || duties.some(d => d.date === date)) continue;
     const minutes = Math.floor((seconds(last.at) - seconds(morning.at)) / 60);
     if (minutes > MAX_DUTY_MINUTES || rateMinutes(minutes, wh).status !== 'P') continue;
     for (const p of rest) alone.splice(alone.findIndex(a => a.punch === p), 1);
-    duties.push({date, in: morning, out: last, minutes, extra: [...first.slice(1), ...rest.slice(0, -1)], firstLast: true, reversedKeys: true});
+    duties.push({date, in: morning, out: last, minutes, extra: [...first.slice(1), ...rest.slice(0, -1)], firstLast: true,
+      ...(outOnly ? {wrongKey: 'Out', sameKeyAmPm: true, sharedMorning: true} : {reversedKeys: true})});
     changed = true;
   }
   if (changed) duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
@@ -457,7 +462,7 @@ export function rateDays({punches, dates, wh, machineDays}) {
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}, same-key AM → PM below the P limit → MP`]};
       // Rule 12 (owner, 15 Dec 2026): night shift ended this morning, day shift In by 01:00 PM → P, light purple dashed.
       // Rule 13: a keys-reversed day shift starts with last night's Out; it is not a roster change.
-      const change = hard && !dayDuties.some(d => d.reversedKeys) ? rosterChangeOf(date, duties, dayDuties) : null;
+      const change = hard && !dayDuties.some(d => d.reversedKeys || d.sharedMorning) ? rosterChangeOf(date, duties, dayDuties) : null;
       if (change?.within) return {...base, status: 'P', tone: 'roster', ...mark, ...byRule, rosterChange: true,
         calc: [...lines, ...sum, `= ${hm(minutes)}, WH ${whText(hours)}`, `Roster change: night duty ended ${dayLabel(date)} ${clock(change.night.out.at)}, day shift In ${clock(change.day.in.at)}, by 01:00 PM (4 h concession) → P`]};
       if (change) lines.push(`Roster change day, but the day shift In ${clock(change.day.in.at)} is after 01:00 PM: no concession`);
