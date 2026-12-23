@@ -10,10 +10,12 @@ const open=async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard']}};
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.endsWith('validate')?{profile}:url.endsWith('config')?{profile,modules:{}}:{counts:[],sites:[]})));
- const view=render(<App/>);await waitFor(()=>expect(screen.getByRole('button',{name:/^(Day|Night)$/})).not.toBeNull(),{timeout:5000});return view;
+ const view=render(<App/>);await waitFor(()=>expect(screen.getByRole('button',{name:/^(Day|Night)$/})).not.toBeNull(),{timeout:15000});return view;
 };
-it('turns the whole page to Night from <html>, remembers it, and gives Day back',async()=>{
+// 20 s: the workspace is a large lazy module, and the first load on a busy machine can take longer than the default 5 s.
+it('turns the whole page to Night from <html>, remembers it, and gives Day back',{timeout:20000},async()=>{
  const view=await open(),root=document.documentElement;
+ await waitFor(()=>expect(localStorage.getItem('hrPulse.night')).toBe('0'));   // the workspace's effect has run
  expect(root.classList.contains('hr-night')).toBe(false);
  fireEvent.click(screen.getByRole('button',{name:'Day'}));
  expect(root.classList.contains('hr-night')).toBe(true);expect(localStorage.getItem('hrPulse.night')).toBe('1');
@@ -21,10 +23,12 @@ it('turns the whole page to Night from <html>, remembers it, and gives Day back'
  fireEvent.click(screen.getByRole('button',{name:'Night'}));
  expect(root.classList.contains('hr-night')).toBe(false);expect(localStorage.getItem('hrPulse.night')).toBe('0');
 });
-it('opens in Night when Night was chosen before, and leaves the sign-in page alone once the workspace closes',async()=>{
+it('opens in Night when Night was chosen before, and leaves the sign-in page alone once the workspace closes',{timeout:20000},async()=>{
  localStorage.setItem('hrPulse.night','1');
  const view=await open();
- expect(document.documentElement.classList.contains('hr-night')).toBe(true);
+ // The workspace is loaded lazily and puts the class on <html> in an effect, which can run a moment after its button is
+ // drawn: wait for it (on a busy build machine a plain check here failed at random).
+ await waitFor(()=>expect(document.documentElement.classList.contains('hr-night')).toBe(true));
  view.unmount();expect(document.documentElement.classList.contains('hr-night')).toBe(false);
 });
 it('keeps the side menu, top bar, banners, photos and paper as by day',()=>{
