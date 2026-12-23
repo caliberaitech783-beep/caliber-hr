@@ -46,7 +46,7 @@ import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.
 import {siteDisplayName} from './site-names.mjs';
 import {queueTelegram, hierarchyRecipients} from './telegram.mjs';
 import {loadPeople, licenceOnRecord, needsLicence} from './dashboard-data.mjs';
-import {createLicenceCheck, checkLine, CHECK_MAX, PARIVAHAN_CLASSES, PARIVAHAN_STATUSES, PARIVAHAN_URL, PARIVAHAN_DAYS, needsTransport, isProblem} from './licence-verify.mjs';
+import {createLicenceCheck, checkLine, CHECK_MAX, PARIVAHAN_CLASSES, PARIVAHAN_STATUSES, PARIVAHAN_URL, PARIVAHAN_DAYS, needsTransport, isProblem, shotOf} from './licence-verify.mjs';
 import {trialSite} from './trial-access.mjs';
 import {hrSiteCode} from './mis-site-move.mjs';
 
@@ -146,6 +146,8 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     access(profile);
     if (params.get('shot')) return checker.shotFile(String(params.get('shot')), await siteIds(pool, profile));
     if (params.get('parivahan')) return parivahanList(profile);
+    if (params.get('consents')) return consentList(profile);
+    if (params.get('consent')) return consentFile(profile, String(params.get('consent')));
     const id = String(params.get('person') || '');
     if (!id) {
       const ids = await siteIds(pool, profile), live = await liveBatches(pool);
@@ -405,6 +407,7 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     const all = await base(), ids = await siteIds(pool, profile), today = indiaDay(now());
     const soon = new Date(new Date(today + 'T00:00:00Z').getTime() + 183 * 86_400_000).toISOString().slice(0, 10);
     const marks = await checker.marks(all, ids).catch(() => ({}));
+    const consents = await consentsOf(all.people.filter(person => !person.gone && needsLicence(person) && (ids === null || ids.map(String).includes(String(person.siteId))))).catch(() => ({}));
     const siteName = new Map(all.sites.map(site => [site.id, siteDisplayName(site.name, site.code)]));
     const rows = [];
     for (const person of all.people) {
@@ -413,7 +416,7 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
       const due = !last || last.source !== 'PARIVAHAN' || !last.due || last.due <= today;
       const expiring = Boolean(person.dlTill) && person.dlTill <= soon;
       rows.push({id: person.id, code: person.code || '', name: person.name || '', site: siteName.get(person.siteId) || person.site || 'Unassigned', designation: person.designation || '',
-        dlNo: person.dlNo || '', dlTill: person.dlTill || '', dlTillLabel: showDay(person.dlTill), heavy, expiring, dob, due,
+        dlNo: person.dlNo || '', dlTill: person.dlTill || '', dlTillLabel: showDay(person.dlTill), heavy, expiring, dob, due, consent: Boolean(consents[person.id]),
         why: [heavy ? 'Heavy vehicle' : person.group === 'Operators' ? 'Operator' : 'Other driver', person.dlTill && person.dlTill < today ? 'expired' : expiring ? 'expires within 6 months' : ''].filter(Boolean).join(' · '),
         last: last ? {word: last.word, tone: last.tone, by: last.by, at: last.at, source: last.source, sourceLabel: last.sourceLabel, due: last.due, dueLabel: showDay(last.due), shot: last.shot, notes: last.notes} : null,
         rank: [due ? 0 : 1, !dob || !person.dlNo ? 1 : 0, heavy ? 0 : 1, expiring ? 0 : 1, last ? 1 : 0, last ? last.at : '', person.name || '']});
@@ -422,6 +425,57 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     const count = {all: rows.length, toCheck: rows.filter(row => row.due && row.dob && row.dlNo).length, verified: rows.filter(row => !row.due && row.last?.tone === 'good').length,
       differs: rows.filter(row => !row.due && row.last && row.last.tone === 'warn' && !isProblem(row.last)).length, problem: rows.filter(row => !row.due && row.last && isProblem(row.last)).length, noDob: rows.filter(row => !row.dob).length, noDl: rows.filter(row => !row.dlNo).length};
     return {today, url: PARIVAHAN_URL, days: PARIVAHAN_DAYS, count, rows: rows.map(({rank, ...row}) => row)};
+  }
+
+  /* The signed consent for the licence check (owner, 23 Dec 2026: "add consent upload for existing drivers in Employee Master").
+     A new joiner's consent is on the joining form ('Driving licence check consent' of officeData); a person already in Employee
+     Master gets it here. Kept by employee number, so it stays with the person when the line changes. */
+  const CONSENT_KEY = 'Driving licence check consent';
+  /** The consents of the people given: {person id: {at, by, signed, source}}. */
+  async function consentsOf(list) {
+    const out = {}, byKey = new Map();
+    for (const person of list) { const key = keyOf(person); byKey.set(key, [...(byKey.get(key) || []), person]); }
+    if (byKey.size) {
+      const {rows} = await pool.query(`SELECT person_key,signed_on::text AS signed,uploaded_name,uploaded_by,uploaded_at FROM hr_licence_consents WHERE status='ACTIVE' AND person_key=ANY($1)`, [[...byKey.keys()]]);
+      for (const row of rows) for (const person of byKey.get(row.person_key) || []) out[person.id] = {source: 'UPLOAD', signed: row.signed, signedLabel: showDay(row.signed), by: row.uploaded_name || row.uploaded_by, at: new Date(row.uploaded_at).toISOString()};
+    }
+    const joined = list.filter(person => !out[person.id] && (person.joinedId || person.source === 'joining'));
+    if (joined.length) {
+      const ids = joined.map(person => person.joinedId || person.id);
+      const {rows} = await pool.query(`SELECT id::text AS id FROM hr_records WHERE kind='employees' AND id::text=ANY($1) AND COALESCE(data->'officeData'->>$2,'')<>''`, [ids, CONSENT_KEY]);
+      const has = new Set(rows.map(row => row.id));
+      for (const person of joined) if (has.has(person.joinedId || person.id)) out[person.id] = {source: 'JOINING', signed: '', signedLabel: '', by: '', at: ''};
+    }
+    return out;
+  }
+  /** The drivers and operators of the login's sites, and the consent of each. */
+  async function consentList(profile) {
+    const all = await base(), ids = await siteIds(pool, profile);
+    const drivers = all.people.filter(person => !person.gone && needsLicence(person) && (ids === null || ids.map(String).includes(String(person.siteId))));
+    return {drivers: drivers.map(person => person.id), consents: await consentsOf(drivers)};
+  }
+  async function consentFile(profile, id) {
+    const {person} = await personOf(profile, id);
+    const row = (await pool.query(`SELECT mime,name,data FROM hr_licence_consents WHERE status='ACTIVE' AND person_key=$1 ORDER BY uploaded_at DESC LIMIT 1`, [keyOf(person)])).rows[0];
+    if (!row) fail(person.joinedId || person.source === 'joining' ? 'This consent was uploaded with the joining form: open it from the joining form\'s Document Checklist.' : 'No signed consent is on record for this employee.', 404);
+    return {mime: row.mime, name: row.name, data: Buffer.from(row.data).toString('base64')};
+  }
+  /** Keeps the signed consent of a driver or operator; an earlier one is kept as REPLACED. */
+  async function consent(profile, input) {
+    const {person, siteName} = await personOf(profile, input?.person);
+    if (!needsLicence(person)) fail('The licence check consent is asked of drivers and operators only.');
+    const signed = String(input?.signed || ''), today = indiaDay(now());
+    if (!ISO.test(signed)) fail('Enter the date the employee signed the consent.');
+    if (signed > today) fail('The date signed cannot be after today.');
+    const file = shotOf(input?.file, {missing: 'Add the signed consent form (a photo or a scan).', big: 'The signed consent form is larger than 2 MB. Take the photo again at a lower size.', kind: 'The signed consent form', fallback: 'licence-check-consent'});
+    const id = randomUUID(), key = keyOf(person);
+    await tx(async db => {
+      await db.query(`UPDATE hr_licence_consents SET status='REPLACED' WHERE person_key=$1 AND status='ACTIVE'`, [key]);
+      await db.query(`INSERT INTO hr_licence_consents(id,person_key,person_id,site_id,employee_code,employee_name,signed_on,mime,name,size,data,uploaded_by,uploaded_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [id, key, person.id, String(person.siteId || ''), person.code || '', person.name || '', signed, file.mime, file.name, file.data.length, file.data, actorOf(profile), nameOf(profile)]);
+      await audit(db, actorOf(profile), 'LICENCE_CONSENT', person.id, {employeeCode: person.code, name: person.name, site: siteName, signedOn: signed, file: file.name, size: file.data.length});
+    });
+    return {person: person.id, consent: {source: 'UPLOAD', signed, signedLabel: showDay(signed), by: nameOf(profile), at: new Date(now()).toISOString()}};
   }
 
   /** One check made on Parivahan by hand; a problem is told to the site's PM and the RHR. Reads only. */
@@ -455,6 +509,7 @@ export function createLicenceUpdate(pool, {now = () => Date.now(), people = () =
     if (action === 'check') return check(profile, input);
     if (action === 'checkMany') return checkMany(profile, input);
     if (action === 'parivahan') return parivahan(profile, input);
+    if (action === 'consent') return consent(profile, input);
     return fail('This action is not known.');
   }
   return {licenceUpdates, licenceUpdateAction};

@@ -171,6 +171,15 @@ ALTER TABLE hr_licence_checks ADD COLUMN IF NOT EXISTS shot_id uuid;
 CREATE TABLE IF NOT EXISTS hr_licence_check_files(
  id uuid PRIMARY KEY, check_id uuid NOT NULL, mime text NOT NULL, name text NOT NULL DEFAULT '', size integer NOT NULL, data bytea NOT NULL, uploaded_at timestamptz NOT NULL DEFAULT now()
 );
+-- The signed consent for the licence check of a driver or operator already in Employee Master (owner, 23 Dec 2026: "add consent
+-- upload for existing drivers in Employee Master"). One ACTIVE line a person (by employee number); a new upload makes the old one
+-- REPLACED. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_licence_consents(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, site_id text NOT NULL DEFAULT '', employee_code text NOT NULL DEFAULT '',
+ employee_name text NOT NULL DEFAULT '', signed_on date NOT NULL, mime text NOT NULL, name text NOT NULL DEFAULT '', size integer NOT NULL, data bytea NOT NULL,
+ status text NOT NULL DEFAULT 'ACTIVE', uploaded_by text NOT NULL, uploaded_name text NOT NULL DEFAULT '', uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hr_licence_consents_person ON hr_licence_consents(person_key) WHERE status='ACTIVE';
 -- A licence change waits (WAITING) until the RHR's OTP; one OTP (a batch) saves many (licence-update.mjs). Never in a purge.
 ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS batch_id uuid;
 ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS site_code text NOT NULL DEFAULT '';

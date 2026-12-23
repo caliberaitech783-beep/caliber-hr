@@ -361,6 +361,21 @@ export async function licenceUpdateScenario(pool){
   const handRows=(await pool.query("SELECT * FROM hr_licence_checks WHERE source='PARIVAHAN'")).rows;
   assert.equal(handRows.length,3);
   assert.ok(handRows.every(row=>row.shot_id)&&!JSON.stringify(handRows).includes('1990'));
+  // The signed consent of a driver already in Employee Master (owner, 23 Dec 2026): kept by employee number, the old one REPLACED.
+  const before=await hview(majriHr,{consents:'1'});
+  assert.ok(before.drivers.includes(pawan)&&!before.consents[pawan]);
+  await assert.rejects(hact(majriHr,{action:'consent',person:pawan,signed:addDays(today,1),file:png}),/cannot be after today/);
+  await assert.rejects(hact(majriHr,{action:'consent',person:pawan,signed:today}),/Add the signed consent form/);
+  await assert.rejects(hact(majriHr,{action:'consent',person:pawan,signed:today,file:{name:'x.txt',data:Buffer.from('hello').toString('base64')}}),/must be a PNG, JPEG or PDF/);
+  await hact(majriHr,{action:'consent',person:pawan,signed:addDays(today,-3),file:{...png,name:'old.png'}});
+  const given=await hact(majriHr,{action:'consent',person:pawan,signed:today,file:{...png,name:'consent.png'}});
+  assert.deepEqual([given.consent.source,given.consent.signed,given.consent.by],['UPLOAD',today,'Majri HR']);
+  const after=await hview(majriHr,{consents:'1'});
+  assert.equal(after.consents[pawan].signed,today);
+  assert.equal((await hview(majriHr,{consent:pawan})).name,'consent.png');
+  assert.deepEqual((await pool.query("SELECT status FROM hr_licence_consents ORDER BY uploaded_at,status")).rows.map(row=>row.status).sort(),['ACTIVE','REPLACED']);
+  assert.ok((await hview(majriHr,{parivahan:'1'})).rows.find(row=>row.id===pawan).consent);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE action='LICENCE_CONSENT'")).rows[0].n,2);
   // Checked on Parivahan within 6 months: the paid service is not asked for that licence.
   const paidAsked=[],paidNow=createDashboard(pool,{now,licenceCheck:{config:verifyConfig({DL_VERIFY_URL:'https://stand.in/dl',DL_VERIFY_KEY:'k'}),ask:async(url,init)=>{paidAsked.push(init.body);return Response.json({});}}});
   const paid=await paidNow.licenceUpdateAction(majriHr,{action:'check',person:pawan});

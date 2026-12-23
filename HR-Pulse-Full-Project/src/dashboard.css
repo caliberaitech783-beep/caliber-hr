@@ -258,3 +258,4 @@
 .pv-chip.good{background:#e3f6ea;color:#0a7a45}.pv-chip.warn{background:#ffedd1;color:#8a4b00}.pv-chip.bad{background:#fde4e1;color:#a8231c}
 .pv-shotlink{justify-self:start;border:0;background:none;padding:0;color:#522e90;text-decoration:underline;cursor:pointer;font-size:12px}
 .pv-more{justify-self:start}
+.pv-table td small.pv-consent{color:#a8231c}.pv-table td small.pv-consent.on{color:#0a7a45}
