@@ -125,3 +125,20 @@ test('a reminder says what waits, since when, and what to do', async () => {
   assert.match(probationNotice('back', ev, '', '', {since: '22-12-2026 10:15', days: 1}), /SENT BACK – NOT SUBMITTED AGAIN[\s\S]*\(1 day\)[\s\S]*Sent back by HOD: Rate again\nCorrect it and submit it again/);
   assert.match(probationNotice('ready', ev, '', '', {since: '23-12-2026 10:15', days: 0}), /WAITING – HR VERIFICATION\n.*\nWaiting since 23-12-2026 10:15\nScore/);
 });
+
+test('after 3 days the Regional HR of the region is told; a site of no region, both', async () => {
+  const {probationNotice, probationRhr, ESCALATE_DAYS} = await import('./probation.mjs');
+  assert.equal(ESCALATE_DAYS, 3);
+  assert.deepEqual([probationRhr('WCL-MAJRI'), probationRhr('NCL-JAYANT'), probationRhr('CMLL-CO')], [['viratsingh'], ['vinodpinjarkar'], ['vinodpinjarkar', 'viratsingh']]);
+  const ev = {no: 'PE/26-27/0001', name: 'Ramesh', employeeId: 'CMLL1', site: 'Majri OB', finalStatus: 'Pending HOD approval', fields: base()};
+  assert.match(probationNotice('hod', ev, '', '', {since: '20-12-2026 10:15', days: 3, escalated: ['majripm']}),
+    /^⚠️ PROBATION EVALUATION WAITING 3 DAYS – FOR THE REGIONAL HR\nPE\/26-27\/0001 · Ramesh \(CMLL1\) · Majri OB\nWaiting for the HOD’s approval, with majripm\nWaiting since 20-12-2026 10:15 \(3 days\)\nScore 19 \/ 24 · appraiser recommends: Confirm\nDue for confirmation: 24-11-2026\nThey are reminded every day\. Please follow it up\.$/);
+});
+
+test('after 7 days the Directors are told, with what it waits for', async () => {
+  const {probationNotice, DIRECTOR_ESCALATE_DAYS} = await import('./probation.mjs');
+  assert.equal(DIRECTOR_ESCALATE_DAYS, 7);
+  const ev = {no: 'PE/26-27/0001', name: 'Ramesh', employeeId: 'CMLL1', site: 'Majri OB', finalStatus: 'Ready for HR', fields: base()};
+  assert.match(probationNotice('ready', ev, '', '', {since: '16-12-2026 10:15', days: 7, escalated: ['sitehr'], level: 'directors'}),
+    /^⚠️ PROBATION EVALUATION WAITING 7 DAYS – FOR THE DIRECTORS\nPE\/26-27\/0001 · Ramesh \(CMLL1\) · Majri OB\nWaiting for HR’s verification, with sitehr\nWaiting since 16-12-2026 10:15 \(7 days\)[\s\S]*They are reminded every day, and the Regional HR was told after 3 days\. Please follow it up\.$/);
+});

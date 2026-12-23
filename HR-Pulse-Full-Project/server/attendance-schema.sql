@@ -715,3 +715,7 @@ ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS site_code text NOT
 -- Reminders (owner 23 Dec 2026): when the last reminder of a waiting evaluation went, and how many.
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS reminded_at timestamptz;
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS reminders integer NOT NULL DEFAULT 0;
+-- Escalation (owner 23 Dec 2026): when the Regional HR was told that the evaluation has waited 3 days.
+ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
+-- Escalation to the Directors (owner 23 Dec 2026): when they were told that the evaluation has waited 7 days.
+ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS escalated_directors_at timestamptz;
