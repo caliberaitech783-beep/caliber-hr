@@ -1,0 +1,13 @@
+export type MergedColumn={key:string;label:string;tab:string;keys:readonly string[];kind?:'id'|'date';join?:boolean;field?:'contact'|'email'};
+export const TABS:Readonly<Record<'personal'|'job'|'salary'|'bank'|'statutory'|'family'|'other',string>>;
+export const STATUTORY_TAB:string;
+export const OTHER_TAB:string;
+export const MERGED_COLUMNS:readonly MergedColumn[];
+export function columnKey(label:unknown):string;
+export function mergedColumnOf(label:unknown):MergedColumn|undefined;
+export function mergeSourceValues(sourceValues?:Record<string,string>,overrides?:Record<string,unknown>,dateText?:(value:string)=>string):{values:Record<string,string>;multi:Record<string,number>;fallback:{contact?:string;email?:string}};
+export function mergeSourceColumns(columns?:{key:string;label:string}[]):{key:string;label:string;tab?:string}[];
+export const STATUS_GROUPS:Readonly<Record<string,{label:string;words:string[]}>>;
+export function statusGroup(status:unknown):string;
+export function statusGroupSql(data:string):string;
+export function statusGroupLabel(key:string,word?:string):string;

@@ -16,6 +16,7 @@ import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} f
 import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS,
   JOINED_WRITES,joinedLocks,joinedMatches,mergedData} from './employee-master-register.mjs';
 import {UPDATE_FIELDS,sectionFields} from './employee-master-update-sheet.mjs';
+import {mergeSourceValues} from './employee-master-columns.mjs';
 import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
 import {hrSiteCode,SITE_NAMES} from './mis-site-move.mjs';
 import {accommodationValue,messPlanValue} from './mess-rule.mjs';
@@ -27,7 +28,7 @@ import {siteIds} from './scope.mjs';
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
 const labels = Object.fromEntries(UPDATE_FIELDS);
-const LICENCE_KEYS = {'source:DLNUMBER':['DLNUMBER','DLNO','DRIVINGLICENCENO'],'source:DLVALIDUPTO':['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY']};
+const LICENCE_KEYS = {'source:DLNUMBER':['DLNUMBER','DLNO','DRIVINGLICENCENO','LICENCENUMBER'],'source:DLVALIDUPTO':['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY']};
 const SECTIONS = new Set(['','salary','bank']);
 const SOURCES = {'':'Update Employee Master from Excel',salary:'Import Salary Details from Excel',bank:'Import Bank Details from Excel'};
 const digits = value => value.replace(/[\s-]/g,'');
@@ -182,9 +183,11 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
           if (row.values.name && !samePerson(shownName,row.values.name) && !samePerson(target.name,row.values.name)) { held.otherName.push(line(row,`Employee Master: ${shownName}`)); continue; }
           // Compared with what Employee Master shows.
           const saved = {...data,sources:target.sources}, shown = employeeSourceFields(saved);
+          // A merged column (employee-master-columns.mjs) is compared as the tab shows it, whichever heading holds the value.
+          const mergedShown = mergeSourceValues(shown.sourceValues,saved.sourceOverrides,joiningDateText).values;
           const current = {...data,name:shownName,...reportBankDetails(saved),salaryScheme:shown.salaryScheme,skill:shown.skill,
             monthlyGrossSalary:shown.monthlyGrossSalary,fixedSalary:shown.fixedSalary,joiningDate:shown.sourceValues[JOINING_DATE_KEY]||'',
-            ...Object.fromEntries(Object.keys(row.values).filter(field=>field.startsWith('source:')).map(field=>[field,shown.sourceValues[field.slice(7)]||''])),
+            ...Object.fromEntries(Object.keys(row.values).filter(field=>field.startsWith('source:')).map(field=>[field,mergedShown[field.slice(7)]??shown.sourceValues[field.slice(7)]??''])),
             // The licence on record, under whichever column the workbook or the joining form holds it (as dashboard-data.mjs reads it).
             ...Object.fromEntries(Object.entries(LICENCE_KEYS).filter(([field])=>field in row.values).map(([field,keys])=>[field,keys.map(key=>shown.sourceValues[key]).find(Boolean)||'']))};
           // A salary or bank file's Name only checks the person (above); it is never written.

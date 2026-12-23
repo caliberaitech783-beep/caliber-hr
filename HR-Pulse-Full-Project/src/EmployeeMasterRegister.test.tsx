@@ -110,8 +110,10 @@ it('shows populated Employee Master fields and exports every source column for t
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
   const sections=within(screen.getByLabelText('Employee Master detail sections'));
-  // The eight sections of Update Existing Employee, then Assets (owner, 15 Dec 2026).
-  expect(sections.getAllByRole('button')).toHaveLength(9);
+  // The eight sections of Update Existing Employee with Statutory & Licence after Bank Details, then Assets and Other
+  // imported columns (owner, 23 Dec 2026).
+  expect(sections.getAllByRole('button').map(button=>button.textContent?.replace(/^\d+/,''))).toEqual(['Joining & Personal Details','Job & Posting Details','Salary Details','Bank Details',
+    'Statutory & Licence','Educational Details','Family Details','Previous Work Experience','Document Checklist','Assets','Other imported columns']);
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
   expect(screen.queryByRole('columnheader',{name:'NOMINEE NAME'})).toBeNull();
@@ -129,7 +131,7 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
   for(const heading of ['BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE'])expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   for(const value of ['SBI','SBIN0001234','00123','BANK'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
-  for(const section of sections.getAllByRole('button').slice(4,8)){
+  for(const section of sections.getAllByRole('button').slice(4,9)){
     fireEvent.click(section);
     expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();
     expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
@@ -138,14 +140,14 @@ it('shows populated Employee Master fields and exports every source column for t
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'employee'}});
   fireEvent.click(screen.getByRole('button',{name:'Search'}));
   // Pulse's Print/Export menu (owner, 1 Dec 2026), over every line of the site and search; it prints the open section
-  // (owner, 3 Dec 2026), and "Download all sections (Excel)" keeps every column.
+  // (owner, 3 Dec 2026), and "All details (Excel)" keeps every column.
   fireEvent.click(sections.getByRole('button',{name:/Joining & Personal Details/}));
   const download = screen.getByRole('button',{name:'Print/Export'});
   await waitFor(()=>expect(download).toBeEnabled());
   expect(screen.getByRole('button',{name:'Actions'})).toBeEnabled();
   fireEvent.click(download);
   const formats = screen.getByRole('menu',{name:'Employee Master – Joining & Personal Details export options'});
-  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','Download all sections (Excel)','Smart Print']);
+  expect(within(formats).getAllByRole('menuitem').map(button=>button.textContent)).toEqual(['Download as PDF','Download as Excel','All details (Excel)','Smart Print']);
   fireEvent.keyDown(document,{key:'Escape'});
   expect(download).toHaveFocus();
   expect(download).toHaveAttribute('aria-expanded','false');
@@ -172,7 +174,7 @@ it('shows populated Employee Master fields and exports every source column for t
   const salarySheet=salaryBook.getWorksheet('Salary Details')!;
   expect((salarySheet.getRow(1).values as unknown[]).filter(Boolean)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY']);
   fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
-  fireEvent.click(screen.getByRole('menuitem',{name:'Download all sections (Excel)'}));
+  fireEvent.click(screen.getByRole('menuitem',{name:'All details (Excel)'}));
   await waitFor(()=>expect(files).toHaveLength(3),{timeout:5000});
   const book=new ExcelJS.Workbook();
   await book.xlsx.load(await files[2].arrayBuffer());
@@ -239,29 +241,53 @@ it('imports with filter: shows the file first, lists lines it cannot place, and 
   expect(posts[0].rows.map(({siteCode,employeeId})=>[siteCode,employeeId])).toEqual([['WCL-GAURI','0002']]);
 });
 
-it('shows site in Bank Details, imports its Excel form, and has no Delete all',async()=>{
-  const {utils,write}=await import('xlsx');const posts:unknown[]=[];
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if(options?.method==='POST'){posts.push(JSON.parse(String(options.body)));return Response.json(url.endsWith('/delete-all')?{removed:8849}:{updated:1});}
-    return Response.json({rows:[{id:'1',employeeId:'CMLL123',aFormNo:'AF-009',name:'Test Employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Nagpur'}],total:1,pageSize:50,sites:[],canImport:true});
-  }));
+// Owner, 23 Dec 2026 ("there are two bank details option also"): one Bank Details, the tab; the switch beside
+// "Employee Master" and its own import are gone.
+it('has one Bank Details, the tab, with the A-Form No., and no switch, bank import or Delete all',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({rows:[{id:'1',employeeId:'CMLL123',aFormNo:'AF-009',name:'Test Employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Nagpur'}],total:1,pageSize:50,sites:[],canImport:true})));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);await screen.findByText('Test Employee');
-  fireEvent.click(screen.getByRole('button',{name:'Bank Details'}));
-  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toEqual(['Serial No','EMPLOYEE ID','A-FORM NO','NAME','SITE / OFFICE','BANK NAME','IFSC CODE','ACCOUNT NO','BRANCH']);
-  expect(screen.getByText('Sasti OB')).toBeVisible();
-  expect(screen.queryByRole('columnheader',{name:'DETAILS'})).toBeNull();
-  const book=utils.book_new();utils.book_append_sheet(book,utils.aoa_to_sheet([
-    ['Serial No','EMPLOYEE ID','A-FORM NO','NAME','BANK NAME','IFSC CODE','ACCOUNT NO','BRANCH'],[1,'CMLL123','AF-009','Test Employee','SBI','SBIN0001234','00123','Nagpur'],
-  ]),'Bank Details');
-  const file=Object.assign(new File([],'bank-details.xlsx'),{arrayBuffer:async()=>write(book,{type:'array',bookType:'xlsx'})});
-  fireEvent.change(screen.getByLabelText('Import Bank Details Excel'),{target:{files:[file]}});
-  const preview=await screen.findByRole('dialog',{name:'Import with filter: Bank Details'});
-  expect(posts).toHaveLength(0);
-  fireEvent.click(within(preview).getByRole('button',{name:'Import 1 line'}));
-  expect(await screen.findByText('1 employee bank detail updated.')).toBeVisible();
-  expect(posts).toEqual([{rows:[{employeeId:'CMLL123',aFormNo:'AF-009',name:'Test Employee',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Nagpur'}]}]);
+  expect(screen.queryByLabelText('Employee Master reports')).toBeNull();
+  expect(screen.getAllByRole('button',{name:/Bank Details/})).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:/Bank Details/}));
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toEqual(['Serial No','EMPLOYEE ID','A-FORM NO','NAME','BANK ACCOUNT NO','BANK NAME','IFSC CODE','BRANCH','ACTIONS']);
+  for(const value of ['AF-009','SBI','SBIN0001234','00123','Nagpur'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
+  expect(screen.queryByLabelText('Import Bank Details Excel')).toBeNull();
+  expect(screen.queryByLabelText('Import Bank Details from Excel')).toBeNull();
   // Delete all erased every employee without any OTP: gone (owner, 21 Dec 2026).
   expect(screen.queryByRole('button',{name:'Delete all'})).toBeNull();
+});
+
+/* Owner, 23 Dec 2026 ("most of the columns are duplicate … most of the data after importing from excel also has been
+   not fetched"): a merged column sits on the tab the server names, a line with two values for it is marked, every
+   other imported column is on Other imported columns, and Count filled lists where a column is blank. */
+it('puts a merged column on its tab with the "2 values" mark, every other column on Other, and counts what is filled',async()=>{
+  const sourceColumns=[{key:'UAN',label:'UAN',tab:'Statutory & Licence'},{key:'DLNUMBER',label:'DL Number',tab:'Statutory & Licence'},{key:'REMARK',label:'REMARK'}];
+  const rows=[{id:'1',employeeId:'CMLL1',name:'Ram Sahu',site:'Sasti OB',sourceValues:{UAN:'101 · 202',REMARK:'Shifted'},sourceMulti:{UAN:2}},
+    {id:'2',employeeId:'CMLL2',name:'Shyam Yadav',site:'Sasti OB',sourceValues:{UAN:'303'}}];
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(new URL(url).searchParams.has('export')?{complete:true,rows,sourceColumns}
+    :{rows,sourceColumns,total:2,pageSize:50,sites:[],canImport:false})));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);await screen.findByText('Ram Sahu');
+  const sections=within(screen.getByLabelText('Employee Master detail sections'));
+  expect(screen.queryByRole('columnheader',{name:'UAN'})).toBeNull();
+  fireEvent.click(sections.getByRole('button',{name:/Statutory & Licence/}));
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toEqual(['Serial No','EMPLOYEE ID','NAME','UAN','DL NUMBER','ACTIONS']);
+  expect(screen.getByText('2 values').closest('td')).toHaveTextContent('101 · 202');
+  expect(screen.getAllByText(/values$/)).toHaveLength(1);
+  expect(screen.queryByRole('columnheader',{name:'REMARK'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Count filled'}));
+  const filled=within(await screen.findByRole('group',{name:'Filled of the lines found'}));
+  expect(filled.getByRole('button',{name:'UAN 2'})).toBeDisabled();
+  expect(filled.getByRole('button',{name:'DL Number 0'})).toBeEnabled();
+  // The empty column can be folded away; a click on a column lists the lines where it is blank.
+  fireEvent.click(filled.getByLabelText(/Hide 1 empty column/));
+  expect(screen.queryByRole('columnheader',{name:'DL NUMBER'})).toBeNull();
+  fireEvent.click(filled.getByLabelText(/Hide 1 empty column/));
+  fireEvent.click(screen.getByRole('button',{name:'DL Number 0'}));
+  expect(await screen.findByRole('status',{name:'Column filters'})).toHaveTextContent('2 found');
+  fireEvent.click(screen.getByRole('button',{name:'Clear column filters'}));
+  fireEvent.click(sections.getByRole('button',{name:/Other imported columns/}));
+  expect(screen.getByRole('columnheader',{name:'REMARK'})).toBeVisible();
+  expect(screen.getByRole('cell',{name:'Shifted'})).toBeVisible();
 });
 
 it('gives an Edit action to employees who joined through HR Pulse',async()=>{
@@ -374,13 +400,14 @@ it('shows Mess Plan as a column and edits it from the Mess Master plans',async()
 
 it('the redesign: status chips filter the page and Print/Export, Import ▾ opens each import, and pages are numbered',async()=>{
   const sites=[{code:'WCL-SASTI',label:'Sasti OB'}];
-  const statuses=[{key:'ACTIVE',label:'ACTIVE',count:120},{key:'AUTHORISED',label:'AUTHORISED',count:30},{key:'-',label:'No status',count:2}];
+  // The chips are groups (owner, 23 Dec 2026): Working, Left, Trial, Status not set.
+  const statuses=[{key:'WORKING',label:'Working',count:120},{key:'LEFT',label:'Left',count:30},{key:'NOTSET',label:'Status not set',count:2}];
   const fetchMock=vi.fn(async(url:string)=>{
     const params=new URL(url).searchParams;
-    if(params.has('export'))return Response.json({complete:true,rows:[{id:'e1',name:'Asha Verma',employeeId:'CMLL7',site:'Sasti OB',status:'AUTHORISED'}]});
+    if(params.has('export'))return Response.json({complete:true,rows:[{id:'e1',name:'Asha Verma',employeeId:'CMLL7',site:'Sasti OB',status:'LEFT'}]});
     const page=Number(params.get('page'));
-    return Response.json({rows:[{id:`e${page}`,name:page===4?'Page Four':'Asha Verma',employeeId:'CMLL7',designation:'Fitter',site:'Sasti OB',status:params.get('status')==='AUTHORISED'?'AUTHORISED':'ACTIVE'}],
-      total:params.get('status')==='AUTHORISED'?30:152,pageSize:50,sites,canImport:true,statuses});
+    return Response.json({rows:[{id:`e${page}`,name:page===4?'Page Four':'Asha Verma',employeeId:'CMLL7',designation:'Fitter',site:'Sasti OB',status:params.get('status')==='LEFT'?'LEFT':'ACTIVE'}],
+      total:params.get('status')==='LEFT'?30:152,pageSize:50,sites,canImport:true,statuses});
   });
   vi.stubGlobal('fetch',fetchMock);
   const files: Blob[] = [];
@@ -406,28 +433,28 @@ it('the redesign: status chips filter the page and Print/Export, Import ▾ open
   await waitFor(()=>expect(fetchMock.mock.calls.some(([url])=>new URL(String(url)).searchParams.get('page')==='4')).toBe(true));
   // Chips: each status with its count; one chosen filters the page and is sent with Print/Export.
   const chips=within(await screen.findByRole('group',{name:'Filter by status'}));
-  expect(chips.getAllByRole('button').map(button=>button.textContent)).toEqual(['All','ACTIVE120','AUTHORISED30','No status2']);
-  fireEvent.click(chips.getByRole('button',{name:/AUTHORISED/}));
+  expect(chips.getAllByRole('button').map(button=>button.textContent)).toEqual(['All','Working120','Left30','Status not set2']);
+  fireEvent.click(chips.getByRole('button',{name:/Left/}));
   await waitFor(()=>expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 1–30 of 30'));
   const pageRead=fetchMock.mock.calls.map(([url])=>new URL(String(url))).at(-1)!;
-  expect(pageRead.searchParams.get('status')).toBe('AUTHORISED');
+  expect(pageRead.searchParams.get('status')).toBe('LEFT');
   expect(pageRead.searchParams.get('page')).toBe('1');
-  expect(chips.getByRole('button',{name:/AUTHORISED/})).toHaveAttribute('aria-pressed','true');
+  expect(chips.getByRole('button',{name:/Left/})).toHaveAttribute('aria-pressed','true');
   fireEvent.click(screen.getByRole('button',{name:'Print/Export'}));
   fireEvent.click(screen.getByRole('menuitem',{name:'Download as PDF'}));
   await waitFor(()=>expect(files).toHaveLength(1));
   const exportRead=fetchMock.mock.calls.map(([url])=>new URL(String(url))).find(url=>url.searchParams.has('export'))!;
-  expect(exportRead.searchParams.toString()).toBe('site=&search=&export=1&status=AUTHORISED');
+  expect(exportRead.searchParams.toString()).toBe('site=&search=&export=1&status=LEFT');
   const pdf=await pdfWords(files[0]);
-  expect(pdf).toContain('Status AUTHORISED');
+  expect(pdf).toContain('Status Left');
   expect(pdf).toContain('0.322 0.180 0.565 rg');
   // Import ▾ lists the imports and opens the chosen one's file picker; the file boxes are no longer on the page.
-  const picker=screen.getByLabelText('Update Working Hours from Excel') as HTMLInputElement;
+  const picker=screen.getByLabelText('Update Employee Master from Excel') as HTMLInputElement;
   const opened=vi.spyOn(picker,'click').mockImplementation(()=>undefined);
   fireEvent.click(screen.getByRole('button',{name:'Import'}));
   const menu=within(screen.getByRole('menu',{name:'Import from Excel'}));
-  expect(menu.getAllByRole('menuitem').map(item=>item.querySelector('b')?.textContent)).toEqual(['Add employees from Excel','Update working hours','Update details from Excel']);
-  fireEvent.click(menu.getByRole('menuitem',{name:/Update working hours/}));
+  expect(menu.getAllByRole('menuitem').map(item=>item.querySelector('b')?.textContent)).toEqual(['Add new employees','Update existing employees','Working hours (hour-wise sheet)']);
+  fireEvent.click(menu.getByRole('menuitem',{name:/Update existing employees/}));
   expect(opened).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('menu',{name:'Import from Excel'})).toBeNull();
   // Clear puts the chips, site and search back.

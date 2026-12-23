@@ -46,8 +46,8 @@ export const needsLicence=person=>person?.group==='Drivers'||person?.group==='Op
 // The raw workbook columns of an imported line that hold these details, named as the Employee Master names them:
 // upper case with spaces and punctuation taken out. A joining form holds the same details under its own labels.
 const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO','ESINO','ESICNUMBER'],aadhaar:['AADHARNO','AADHAARNO','AADHARNUMBER','AADHAARNUMBER','AADHARCARDNO'],
-  pan:['PANCARDNUMBER','PANNO','PAN','PANNUMBER','PANCARDNO'],dlNo:['DLNUMBER','DLNO','DRIVINGLICENCENO'],dlTill:['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY'],
-  vtcNo:['VTCNO','VTCERTIFICATENO'],vtcTill:['VTCDATETO','VTCEXPREDDATE','VTCEXPIREDDATE','VTCVALIDUPTO'],medTill:['IMEEXPIREDDATE','IMEEXPREDDATE','MEDICALFITNESSVALIDUPTO'],
+  pan:['PANCARDNUMBER','PANNO','PAN','PANNUMBER','PANCARDNO','PANCRD'],dlNo:['DLNUMBER','DLNO','DRIVINGLICENCENO','LICENCENUMBER'],dlTill:['DLVALIDUPTO','LICENCEVALIDITY','DLVALIDITY'],
+  vtcNo:['VTCNO','VTCERTIFICATENO','VTCNUMBER'],vtcTill:['VTCDATETO','VTCEXPREDDATE','VTCEXPIREDDATE','VTCVALIDUPTO'],medTill:['IMEEXPIREDDATE','IMEEXPREDDATE','MEDICALFITNESSVALIDUPTO'],
   dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE'],ref:['REFERENCENAME','REFERENCEBY','REFERREDBY','REFERENCE'],refType:['REFERENCETYPE'],
   // Why the person left, for the Talent Pool's "Director needed" warning (talent-pool.mjs).
   exit:['REASONFORLEAVING','REASONOFLEAVING','REASONFOREXIT','EXITREASON','LEAVINGREASON']};

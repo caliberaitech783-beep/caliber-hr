@@ -63,7 +63,7 @@ export const PERSON_FORM_FIELDS = Object.freeze({
   workingHours: {label: 'Working hours', office: ['Working Hours *'], line: 'workingHours'},
   resident: {label: 'Resident', office: ['Resident'], source: ['RESIDENT', 'RESIDENTTYPE', 'RESIDENTCATEGORY']},
   uan: {label: 'UAN', office: ['UAN', 'UAN No.'], source: ['UAN', 'UANNO', 'UANNUMBER']},
-  pan: {label: 'PAN', office: ['PAN No.'], source: ['PANNO', 'PANCARDNUMBER', 'PAN', 'PANNUMBER', 'PANCARDNO']},
+  pan: {label: 'PAN', office: ['PAN No.'], source: ['PANNO', 'PANCARDNUMBER', 'PAN', 'PANNUMBER', 'PANCARDNO', 'PANCRD']},
   bankName: {label: 'Bank name', office: ['Bank Name'], line: 'bankName'},
   ifscCode: {label: 'IFSC code', office: ['IFSC Code'], line: 'ifscCode'},
   branch: {label: 'Branch', office: ['Branch Name'], line: 'branch'},

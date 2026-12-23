@@ -22,7 +22,7 @@ type Result = {
   held:Record<HeldKey,number>;lists:Record<HeldKey,Held[]>;ignored:number;ignoredList:Held[];
   notInFile:number;notInFileList:{employeeId:string;name:string;status:string}[];siteOptions:{code:string;label:string}[];listLimit:number;
 };
-type Sheet = {sheet:string;rows:number;read:number;used:string[];ignored:string[];note?:string};
+type Sheet = {sheet:string;rows:number;read:number;used:string[];ignored:string[];mapping?:{heading:string;to:string;filled:number}[];note?:string};
 type Preview = {siteCode:string;file:string;all:EmployeeMasterUpdateEntry[];entries:EmployeeMasterUpdateEntry[];problems:EmployeeMasterUpdateProblem[];sheets:Sheet[];result:Result};
 
 /** CMPL123 = CMLL123 = 123, as employeeNumber in server/employee-number.mjs. */
@@ -33,7 +33,7 @@ const fieldLabel = Object.fromEntries(UPDATE_FIELDS) as Record<string,string>;
 const TITLES:Record<UpdateSection,string> = {'':'Update Employee Master from Excel',salary:'Import Salary Details from Excel',bank:'Import Bank Details from Excel'};
 const BUTTONS:Record<UpdateSection,string> = {'':'Update from Excel',salary:'Import Salary Details',bank:'Import Bank Details'};
 const HINTS:Record<UpdateSection,string> = {
-  '':'One Excel file for Joining & Personal, Job & Posting, Salary and Bank Details, matched by Employee ID',
+  '':'One Excel file for every tab (personal, job, salary, bank, statutory and licence), matched by Employee ID',
   salary:'Download Salary Details as Excel, correct it, then choose it here: matched by Employee ID, only the salary columns change',
   bank:'Change bank details only: matched by Employee ID, only the bank columns change',
 };
@@ -205,6 +205,16 @@ export default function EmployeeMasterUpdateImport({grant,disabled,onDone,siteCo
         <p>These are kept exactly as they are. If someone has left, set Status LEFT and the leaving date on Edit.</p>
         <ul>{result.notInFileList.map(line=><li key={line.employeeId+line.name}>{line.employeeId} · {line.name}{line.status?` · ${line.status}`:''}</li>)}</ul>
         {more(result.notInFileList.length,result.notInFile)}
+      </details>}
+      {/* Where each column of the file goes (owner, 23 Dec 2026, the one Import): every spelling of a detail is read
+          into its one column; a heading HR Pulse does not know is named as not read. */}
+      {preview.sheets.some(sheet=>sheet.mapping?.length)&&<details open>
+        <summary>Columns found in your file</summary>
+        {preview.sheets.filter(sheet=>sheet.mapping?.length).map(sheet=><div key={sheet.sheet} className="stp-preview stp-preview-scroll"><table data-smart-print="print" aria-label={`Columns of ${sheet.sheet}`}>
+          <thead><tr><th>Heading in {sheet.sheet}</th><th>Goes to</th><th>Lines with a value</th></tr></thead>
+          <tbody>{sheet.mapping!.map((column,index)=><tr key={index}><td>{column.heading}</td>
+            <td>{column.to||<em>Not read (no column for it)</em>}</td><td>{count(column.filled)}</td></tr>)}</tbody>
+        </table></div>)}
       </details>}
       <details>
         <summary>Sheets read</summary>

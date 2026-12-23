@@ -1,7 +1,9 @@
 import {smartSearchSql} from './smart-search.mjs';
+import {statusGroupSql} from './employee-master-columns.mjs';
 
-// A line's Status as the chips of Employee Master group it: upper case, blank as '-' (owner, 16 Dec 2026, the redesign).
-export const statusKeySql = data => `COALESCE(NULLIF(upper(btrim(${data}->>'status')),''),'-')`;
+// A line's Status as the chips of Employee Master group it (owner, 23 Dec 2026): Working, Left, Trial, Status not set,
+// or the Status itself in capitals when it is in none of the four (employee-master-columns.mjs).
+export const statusKeySql = statusGroupSql;
 
 // Smart Search of Employee Master: number (CMPL and CMLL alike), name, department, designation and site.
 // The parameter is normalizeSearchText of what was typed.

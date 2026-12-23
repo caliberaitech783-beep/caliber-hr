@@ -71,8 +71,10 @@ it('previews the changes field by field, lets lines be left out, and applies exa
 },20000);
 
 // Owner, 3 Dec 2026: "specific import button for specific salary details".
-it('shows Import Salary Details on the Salary Details tab only, and sends only the salary columns',async()=>{
-  const posts:{apply:boolean;section?:string;rows:{employeeId:string;values:Record<string,string>}[]}[] = [];
+// Owner, 23 Dec 2026 ("there are to may import buttons"): the Salary Details file is read by Update existing employees;
+// the tab has no import of its own.
+it('reads a Salary Details file under Update existing employees, and has no import of its own on the Salary or Bank tab',async()=>{
+  const posts:{apply:boolean;section?:string;siteCode?:string;rows:{employeeId:string;values:Record<string,string>}[]}[] = [];
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
     if (url.endsWith('/employee-master-update')) {
       const input = JSON.parse(String(options?.body));
@@ -84,26 +86,30 @@ it('shows Import Salary Details on the Salary Details tab only, and sends only t
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByLabelText('Update Employee Master from Excel');
-  expect(screen.queryByLabelText('Import Salary Details from Excel')).toBeNull();
-  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Salary Details/}));
+  for(const tab of [/Salary Details/,/Bank Details/]){
+    fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:tab}));
+    expect(screen.queryByLabelText('Import Salary Details from Excel')).toBeNull();
+    expect(screen.queryByLabelText('Import Bank Details from Excel')).toBeNull();
+  }
   const workbook = utils.book_new();
   utils.book_append_sheet(workbook,utils.aoa_to_sheet([
-    ['SERIAL NO','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MESS PLAN','SALARY SCHEME','SKILL','MONTHLY GROSS SALARY','NON-HPC FIXED SALARY','DESIGNATION'],
-    [1,'CMLL17239','AAKASH DWIVEDI','Majri OB','Camp','','NON-HPC','','18500','','TYRE HELPER'],
+    ['SERIAL NO','EMPLOYEE ID','NAME','SITE / OFFICE','CAMP / NON-CAMP','MONTHLY GROSS SALARY','AADHAR NUMBER','GATE PASS NO'],
+    [1,'CMLL17239','AAKASH DWIVEDI','Majri OB','Camp','18500','452188301234','G-7'],
   ]),'Salary Details');
   const bytes = write(workbook,{type:'array',bookType:'xlsx'}) as ArrayBuffer;
   const file = new File([bytes],'hr-employee-master-salary-details.xlsx');
   Object.defineProperty(file,'arrayBuffer',{value:async()=>bytes});
-  fireEvent.change(screen.getByLabelText('Import Salary Details from Excel'),{target:{files:[file]}});
-  const dialog = await screen.findByRole('dialog',{name:'Import Salary Details from Excel'},{timeout:10000});
-  expect(posts[0]).toMatchObject({apply:false,section:'salary',siteCode:'WCL-MAJRI'});
-  expect(posts[0].rows[0].values).toEqual({name:'AAKASH DWIVEDI',salaryScheme:'NON-HPC',skill:'',monthlyGrossSalary:'18500',fixedSalary:'',accommodation:'Camp',messPlan:''});
-  expect(dialog).toHaveTextContent('Monthly Gross Salary: 18000 → 18500');
-  expect(dialog).toHaveTextContent('Not used: SERIAL NO, DESIGNATION.');
-  fireEvent.click(within(dialog).getByRole('button',{name:'Apply 1 update'}));
-  await waitFor(()=>expect(posts).toHaveLength(2));
-  expect(posts[1]).toMatchObject({apply:true,section:'salary'});
-  expect(await screen.findByText(/Salary Details updated: 1 employee changed/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Update Employee Master from Excel'),{target:{files:[file]}});
+  const dialog = await screen.findByRole('dialog',{name:'Update Employee Master from Excel'},{timeout:10000});
+  expect(posts[0]).toMatchObject({apply:false,siteCode:'WCL-MAJRI'});
+  expect(posts[0].section).toBeUndefined();
+  // AADHAR NUMBER, as a site writes it, goes to the one Aadhaar No. column.
+  expect(posts[0].rows[0].values).toMatchObject({name:'AAKASH DWIVEDI',monthlyGrossSalary:'18500',accommodation:'Camp','source:AADHAARNO':'452188301234'});
+  // Where each column of the file goes, before anything is saved.
+  const columns=within(dialog).getByRole('table',{name:'Columns of Salary Details'});
+  expect(within(columns).getAllByRole('row').slice(1).map(row=>within(row).getAllByRole('cell').map(cell=>cell.textContent))).toEqual([
+    ['SERIAL NO','Not read (no column for it)','1'],['EMPLOYEE ID','Employee ID','1'],['NAME','Name','1'],['SITE / OFFICE','Site / Office','1'],
+    ['CAMP / NON-CAMP','Camp / Non-Camp','1'],['MONTHLY GROSS SALARY','Monthly Gross Salary','1'],['AADHAR NUMBER','Aadhaar No.','1'],['GATE PASS NO','Not read (no column for it)','1']]);
 },20000);
 
 // Owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once".
@@ -124,13 +130,4 @@ it('keeps the tab columns the upload knows the same as those of Update Existing 
   const known=new Set([...PERSONAL_LABELS,...POSTING_LABELS,...PAY_LABELS,...BANK_LABELS].map(key));
   const onTabs=employeeUpdateSections.slice(0,4).flatMap(section=>section.columns.map(key));
   for(const label of known)expect(onTabs).toContain(label);
-});
-
-it('shows Import Bank Details on the Bank Details tab only',async()=>{
-  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({rows:[],total:0,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true})));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  await screen.findByLabelText('Update Employee Master from Excel');
-  expect(screen.queryByLabelText('Import Bank Details from Excel')).toBeNull();
-  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Bank Details/}));
-  expect(screen.getByLabelText('Import Bank Details from Excel')).toBeInTheDocument();
 });

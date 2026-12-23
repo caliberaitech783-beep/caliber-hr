@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Employee Master rebuild – preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:#221a33;background:#f6f3fa}
+.wrap{max-width:1500px;margin:0 auto;padding:18px}
+.note{background:#fff8e1;border:1px solid #f0d58a;border-radius:10px;padding:10px 14px;margin-bottom:16px}
+h2{font-size:19px;margin:30px 0 10px;color:#3d1f7a}
+h3{font-size:15px;margin:0 0 6px}
+.card{background:#fff;border:1px solid #e4dcf0;border-radius:14px;overflow:hidden}
+.pad{padding:14px 18px}
+.head{background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d);color:#fff;padding:20px 26px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.head small{opacity:.85}
+.head h1{margin:2px 0 8px;font-size:27px}
+.pill{display:inline-block;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:4px 12px;font-weight:600}
+.btns{display:flex;gap:10px;position:relative}
+.btn{border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.14);color:#fff;border-radius:10px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+.btn.w{background:#fff;color:#522e90}
+.menu{position:absolute;top:46px;right:0;background:#fff;color:#221a33;border:1px solid #d9cfea;border-radius:12px;box-shadow:0 12px 30px rgba(50,20,90,.2);width:330px;z-index:5;display:none;padding:6px}
+.menu.open{display:block}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 12px;border-radius:8px;font:inherit;cursor:pointer}
+.menu button:hover{background:#f3edfb}
+.menu b{display:block}.menu span{color:#6b6280;font-size:12.5px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid #ece6f5}
+.chip{border:1px solid #ddd3ec;background:#fff;border-radius:99px;padding:6px 13px;font:inherit;cursor:pointer}
+.chip.on{background:#522e90;color:#fff;border-color:#522e90}
+.chip i{font-style:normal;color:#8a80a0;margin-left:6px}.chip.on i{color:#e0d4f5}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+.tabs{display:flex;gap:4px;padding:0 18px;border-bottom:1px solid #ece6f5;overflow:auto}
+.tab{border:0;background:none;padding:13px 12px;font:inherit;color:#5d5472;cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent}
+.tab.on{color:#522e90;font-weight:700;border-color:#522e90}
+.tab em{font-style:normal;display:inline-grid;place-items:center;width:21px;height:21px;border-radius:50%;background:#efe9f7;font-size:12px;margin-right:6px}
+.tab.on em{background:#522e90;color:#fff}
+.bar{display:flex;gap:10px;padding:12px 18px;align-items:center;flex-wrap:wrap}
+.bar select,.bar input{border:1px solid #d9cfea;border-radius:9px;padding:9px 11px;font:inherit}
+.bar input{flex:1;min-width:220px}
+.tw{overflow:auto;max-height:420px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #eee8f6;white-space:nowrap}
+th{background:#f4effa;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:#4a3d66;position:sticky;top:0}
+th small{display:block;text-transform:none;letter-spacing:0;font-weight:400;color:#8a80a0}
+td.id{color:#522e90;font-weight:700}
+td.miss{color:#c0392b}
+.two{color:#b35c00;background:#fff3e0;border-radius:6px;padding:1px 6px;font-size:12px;margin-left:6px}
+.bdg{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:600}
+.g{background:#e3f6ea;color:#17703a}.r{background:#fde7e7;color:#a12626}.o{background:#fff1dc;color:#9a5a00}.v{background:#ece4fa;color:#522e90}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.was{border-left:5px solid #d9534f}.now{border-left:5px solid #2e9e5b}
+ul{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
+.q{border-top:1px solid #ece6f5;padding:12px 18px}.q:first-child{border-top:0}
+.q b{color:#3d1f7a}.sug{color:#17703a;font-weight:600}
+.dlg{border:2px dashed #b9a6dc;border-radius:14px;padding:16px;background:#fff}
+.opt{border:1px solid #d9cfea;border-radius:12px;padding:12px 14px;margin-top:10px}
+.opt.sel{border-color:#522e90;background:#f6f1fd}
+code{background:#f0eaf8;padding:1px 5px;border-radius:5px;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="note"><b>Preview only.</b> Sample people and sample figures. Nothing here is live and nothing in HR Pulse has changed. Click the status chips, the tabs, Import and Print/Export to see how the new page works; the points to decide are at the bottom.</div>
+
+<h2>What is wrong today (found in the code)</h2>
+<div class="grid2">
+ <div class="card pad was"><h3>Today</h3><ul>
+  <li><b>About 150 headings</b> are kept exactly as each site's Excel wrote them. The same detail is 3 or 4 separate columns: <code>AADHAR NO</code>, <code>AADHAR NUMBER</code>, <code>AADHAAR NO. *</code>; <code>FATHER'S NAME</code>, <code>FATHER NAME</code>, <code>FATHER / SPOUSE NAME *</code>; <code>DOB</code>, <code>DATE OF BIRTH</code>; <code>UAN</code>, <code>UAN NO</code>, <code>UAN NUMBER</code>…</li>
+  <li><b>Imported data looks "not fetched"</b>: a tab shows only a heading spelt exactly as the joining form spells it. A site that wrote <code>AADHAR NUMBER</code> has its values saved, but the tab shows the empty <code>AADHAAR NO. *</code> column. They are only in Edit and in "Download all sections".</li>
+  <li><b>VTC, medical (IME), driving licence, PF and ESIC numbers are in no tab at all.</b></li>
+  <li><b>Bank Details twice</b>: a switch beside "Employee Master" and tab 4.</li>
+  <li><b>Six imports</b>: Add employees, Update working hours, Update details, Import Salary Details, Import Bank Details, and Bank Details from Excel on the other view.</li>
+  <li><b>Four downloads</b>: PDF, Excel, Smart Print, Download all sections; a different set on the Bank view.</li>
+  <li><b>Eleven status chips</b> for four real states: Active, ACTIV, PRESENT, AUTHORISED are all a working employee.</li>
+ </ul></div>
+ <div class="card pad now"><h3>New page</h3><ul>
+  <li><b>One column for one detail.</b> Every Excel spelling is read into it (table below). Nothing saved is deleted or rewritten.</li>
+  <li><b>Every imported value shows in its tab.</b> A heading HR Pulse cannot place goes to an "Other imported columns" tab, never hidden.</li>
+  <li>A new tab <b>Statutory &amp; Licence</b>: UAN, PF, ESIC, driving licence, VTC, medical.</li>
+  <li><b>One Bank Details</b>: tab 4 (with A-Form No.). The switch is gone.</li>
+  <li><b>One Import</b>: two choices, Add new or Update existing. One file, any columns.</li>
+  <li><b>One Print/Export</b>: this tab, or everything.</li>
+  <li><b>Four status chips</b>, and "Status not set" as a list to fix.</li>
+  <li>Each column says <b>how many employees have it filled</b>, so missing data is seen at once.</li>
+ </ul></div>
+</div>
+
+<h2>The new page</h2>
+<div class="card">
+ <div class="head">
+  <div><small>HRMS › Employee Master</small><h1>Employee Master</h1><span class="pill">● 9,849 employees · All sites</span></div>
+  <div class="btns">
+   <button class="btn" onclick="tog('mi')">⬆ Import ▾</button>
+   <button class="btn">Actions ▾</button>
+   <button class="btn w" onclick="tog('me')">⬇ Print/Export ▾</button>
+   <div class="menu" id="mi">
+    <button><b>Add new employees</b><span>People not in Employee Master yet. Checked and ticked before saving.</span></button>
+    <button><b>Update existing employees</b><span>Matched by Employee ID. Any columns: personal, job, salary, bank, working hours, licence. A blank cell changes nothing.</span></button>
+    <button><b>Download blank format</b><span>The one Excel layout both imports read.</span></button>
+   </div>
+   <div class="menu" id="me">
+    <button><b>This tab – PDF</b><span>A3, the lines as filtered.</span></button>
+    <button><b>This tab – Excel</b><span>The same columns as on screen.</span></button>
+    <button><b>All details – Excel</b><span>Every tab in one file; Import reads it back.</span></button>
+    <button><b>Smart Print…</b><span>Choose columns, sort, page size.</span></button>
+   </div>
+  </div>
+ </div>
+ <div class="chips" id="chips"></div>
+ <div class="tabs" id="tabs"></div>
+ <div class="bar"><select><option>All sites</option><option>Jayant OB</option><option>Majri OB</option></select><input placeholder="Search name, employee ID, department or designation"><span>Showing <b>1–50</b> of <b id="cnt">9,849</b></span></div>
+ <div class="tw"><table id="tbl"></table></div>
+ <div class="pad" id="tabnote" style="color:#5d5472;border-top:1px solid #ece6f5"></div>
+</div>
+
+<h2>Which Excel headings become one column</h2>
+<div class="card"><div class="tw" style="max-height:none"><table>
+<tr><th>One column on the new page</th><th>Tab</th><th>Excel headings read into it (today each is its own column)</th></tr>
+<tr><td><b>Aadhaar No.</b></td><td>Personal</td><td>AADHAR NO · AADHAR NUMBER · AADHAAR NO. *</td></tr>
+<tr><td><b>Name as per Aadhaar</b></td><td>Personal</td><td>EMPLOYEE AADHAR NAME · FULL NAME AS PER AADHAR</td></tr>
+<tr><td><b>Father / Spouse name</b></td><td>Personal</td><td>FATHER'S NAME · FATHER NAME · FATHER / SPOUSE NAME *</td></tr>
+<tr><td><b>Date of birth</b></td><td>Personal</td><td>DATE OF BIRTH · DOB</td></tr>
+<tr><td><b>Mobile</b></td><td>Personal</td><td>MOBILE * · MOBILE NUMBER · PERSONAL MOBILE NO · Contact</td></tr>
+<tr><td><b>PAN No.</b></td><td>Personal</td><td>PAN NO. · PANCARD NUMBER · PANCRD</td></tr>
+<tr><td><b>Marital status</b></td><td>Personal</td><td>MARITAL STATUS · MARRIED / UNMARRIED</td></tr>
+<tr><td><b>Address</b></td><td>Personal</td><td>PERMANENT ADDRESS · VILLAGE/ADDRES · VILL · CITY · PS · POLICE STATION · DIST · STATE · PINCODE (joined in this order)</td></tr>
+<tr><td><b>Joining date</b></td><td>Job</td><td>JOINING DATE * · DATE OF JOINING · DOJ (already one since 4 Dec)</td></tr>
+<tr><td><b>Employee category</b></td><td>Job</td><td>EMPLOYEE CATEGORY · CATEGORY OF EMPLOYEE · STAFF CATEGORY (…) · Category</td></tr>
+<tr><td><b>Employment type</b></td><td>Job</td><td>EMPLOYMENT TYPE · EMPLOYEE TYPE(PERMANENT/CONTRACTUAL)</td></tr>
+<tr><td><b>Shift</b></td><td>Job</td><td>SHIFT * · SHIFT CODE · RELAY</td></tr>
+<tr><td><b>Working hours</b></td><td>Job</td><td>Working Hours · DUTY HRS.</td></tr>
+<tr><td><b>Resident / Camp</b></td><td>Job</td><td>RESIDENT · CAMP / LOCAL · LOCAL/NON-LOCAL · ACCOMMONDATION TYPE</td></tr>
+<tr><td><b>Account no.</b></td><td>Bank</td><td>Bank Account No · ACCOUNT · ACCOUNT NO · A/C NO · New Account No</td></tr>
+<tr><td><b>UAN</b></td><td>Statutory</td><td>UAN · UAN NO · UAN NUMBER</td></tr>
+<tr><td><b>PF no.</b> / <b>ESIC no.</b></td><td>Statutory</td><td>PF ACCOUNT NO · ESIC NO · ESIC ACCOUNT NO</td></tr>
+<tr><td><b>DL number</b> / <b>DL valid upto</b></td><td>Statutory</td><td>DRIVING LICENCE NO · LICENCE NUMBER · DL NUMBER / LICENCE VALIDITY · DL VALID UPTO · EXPIRED</td></tr>
+<tr><td><b>VTC no.</b> / <b>VTC valid upto</b></td><td>Statutory</td><td>VTC NO · VTC NUMBER · VT CERTIFICATE NO. · VTC / VTC DATE TO · VTC EXPRED DATE · VALID UPTO</td></tr>
+<tr><td><b>Medical (IME) date</b> / <b>valid upto</b></td><td>Statutory</td><td>IME DATE · MEDICAL EXAMINATION DATE * / IME EXPIRED DATE</td></tr>
+<tr><td><b>Status</b></td><td>all</td><td>Status · EMP STATUS · EMPLOYMENT STATUS · AUTHORISED/ UNAUTHORISED · NOC OR LEFT</td></tr>
+<tr><td><b>Leaving date</b></td><td>Job</td><td>Leaving date · LAST WORKING DATE · RESIGNATION DATE</td></tr>
+<tr><td><i>Other imported columns</i></td><td>Other</td><td>REMARK · MONTH · COLUMN 34 · COLUMN 44 · COLUMN 68 · DEF · HELPER · SECTION ABSTRACT · DATA SOURCE … shown as written, nothing dropped</td></tr>
+</table></div></div>
+<p style="color:#5d5472">When one employee's line holds two different values for one detail (say two Aadhaar numbers from two workbooks), the cell shows the first with a <span class="two">2 values</span> mark; HR opens Edit and keeps the right one. HR Pulse never picks by itself.</p>
+
+<h2>The one Import</h2>
+<div class="dlg">
+ <h3>Import from Excel</h3>
+ <div class="opt"><b>① Add new employees</b><br>For people who are not in Employee Master. An Employee ID already there is left out and counted.</div>
+ <div class="opt sel"><b>② Update existing employees</b><br>Matched by Employee ID. The file may hold any columns of any tab; only the cells that are filled and different change. Bank, salary, working hours and licence updates are all this one choice. Joined employees are written on their joining form, as today.</div>
+ <div class="opt"><b>Step 2 – Columns found in your file</b> (new)<br>
+  <table style="margin-top:8px"><tr><th>Heading in your Excel</th><th>Goes to</th><th>Lines with a value</th></tr>
+  <tr><td>EMP CODE</td><td>Employee ID</td><td>336</td></tr>
+  <tr><td>AADHAR NUMBER</td><td>Aadhaar No.</td><td>329</td></tr>
+  <tr><td>A/C NO</td><td>Account no.</td><td>331</td></tr>
+  <tr><td>VTC EXPRED DATE</td><td>VTC valid upto</td><td>214</td></tr>
+  <tr><td>GATE PASS NO</td><td><select><option>Other imported columns</option><option>Do not import</option><option>Choose a column…</option></select></td><td>336</td></tr></table>
+  <span style="color:#5d5472">HR sees where every column of the file will go before anything is saved. A heading HR Pulse does not know can be pointed to a column by hand, and HR Pulse remembers it for the next file.</span></div>
+ <div class="opt"><b>Step 3 – Check the lines</b>: old → new for each change, filter and untick, then Save. As today.</div>
+ <div class="opt"><b>After saving</b> (new): "336 lines read · 301 employees updated · 1,912 cells changed · 22 unchanged · 13 held (reason beside each)", with the held lines as an Excel to correct and import again.</div>
+</div>
+
+<h2>Points to decide</h2>
+<div class="card">
+<div class="q"><b>1. Merge the duplicate columns as in the table above?</b><br><span class="sug">Suggested: Yes.</span> Only what the page shows and what Import reads changes; the saved Excel values stay as they are, so it can be undone.</div>
+<div class="q"><b>2. Tabs.</b> Personal · Job &amp; Posting · Salary · Bank · <u>Statutory &amp; Licence (new)</u> · Education · Family · Experience · Documents · Assets · <u>Other imported columns (new)</u>.<br><span class="sug">Suggested: Yes.</span> The driving licence stays read-only here and is changed through Update licence (RHR's OTP), as now.</div>
+<div class="q"><b>3. Remove the "Employee Master / Bank Details" switch</b> and keep Bank Details as tab 4 only (with A-Form No.).<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>4. One Import with two choices</b> (Add new, Update existing) in place of the six.<br><span class="sug">Suggested: Yes.</span> The separate Working Hours, Salary and Bank imports go; the same files still work under Update existing.</div>
+<div class="q"><b>5. One Print/Export</b>: This tab (PDF / Excel), All details (Excel), Smart Print.<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>6. Status chips.</b> Working = Active, ACTIV, PRESENT, AUTHORISED, LEAVE · Left = LEFT · Trial = both trial states · Status not set = blank, APPROVAL, PREPARED.<br><span class="sug">Suggested: Yes, shown this way only;</span> the word saved on each line is not changed. <b>Please confirm what AUTHORISED, APPROVAL and PREPARED mean at your sites</b> – I have guessed.</div>
+<div class="q"><b>7. "Filled N of M" under every heading</b>, and a click on it lists the employees where it is blank.<br><span class="sug">Suggested: Yes.</span></div>
+<div class="q"><b>8. Address.</b> Join village, PS, district, state and pincode into one Address column, or keep District, State and Pincode as their own columns?<br><span class="sug">Suggested: one Address + District + State + Pincode</span> (four columns), so lists can be filtered by district.</div>
+<div class="q"><b>9. Not changed:</b> Edit, View, Delete with OTP, the column filter, Smart Search, the Assets tab, the RHR's OTP on the person form, and what Pulse-II receives. Aadhaar, PAN and account numbers show in full on this page as they do today (only to logins that open Employee Master).</div>
+</div>
+<p style="color:#5d5472">Not known yet: how many live values will fall under "2 values", and how many headings land in "Other imported columns" – I could not read the live data from here. The build would count both on the live data before release and show you the list.</p>
+</div>
+
+<script>
+const chips=[['All','9,849',''],['Working','6,495','#2e9e5b'],['Left','180','#888'],['Trial','93','#d08a00'],['Status not set','3,081','#c0392b']];
+const P=[
+ ['CMLL3228','Ramesh Kumar Sahu','Tipper Driver','Jayant OB','Working'],
+ ['CMLL20611','Suresh Yadav','Excavator Operator','Majri OB','Working'],
+ ['CMLL18653','Anil Prajapati','Helper','Sasti OB','Working'],
+ ['CMLL17239','Mahesh Patel','Dozer Operator','Dhoptala OB 2nd','Left'],
+ ['CMLL19971','Dinesh Vishwakarma','Electrician','Gauri Pauni OB 2nd','Working'],
+ ['TF/2026-27/041','Vikas Singh','Tipper Driver','Dudhichua OB East','Trial'],
+ ['CMLL22832','Pooja Deshmukh','Client Billing','Nagpur Corporate Office','Status not set']];
+const T={
+ 'Personal':{f:['A-Form No.|6,102','Father / Spouse name|9,410','Date of birth|9,655','Gender|8,870','Mobile|9,702','Aadhaar No.|9,688','PAN No.|7,214','Address|9,120','District|8,940','Blood group|3,310'],
+  r:[['738','Shyam Sahu','14-06-1988','Male','98260 11XXX','4521 8830 1XXX','BQSPS41XXK','Vill. Barwani, PS Morwa','Singrauli','B+'],['','Ramji Yadav','02-01-1991','Male','97524 30XXX','7712 0045 9XXX*2','','Ward 4, Majri','Chandrapur',''],['','Gopal Prajapati','19-09-1995','Male','90981 77XXX','3345 9912 0XXX','','Sasti Colony','Chandrapur','O+'],['1204','Kanti Patel','23-03-1984','Male','88170 62XXX','9087 1123 4XXX','AHXPP90XXL','Dhoptala','Chandrapur',''],['','Ram Vishwakarma','11-11-1990','Male','70003 18XXX','6621 4470 8XXX','','Gauri','Chandrapur','A+'],['','Harendra Singh','05-05-1997','Male','96440 09XXX','2210 5567 3XXX','','Jayant','Singrauli',''],['','Arun Deshmukh','30-08-1993','Female','98900 45XXX','5543 2218 7XXX','CKTPD22XXM','Dharampeth','Nagpur','AB+']],
+  n:'Today these ten details are spread over 27 columns, most of them empty on any one site.'},
+ 'Job & Posting':{f:['Site|9,849','Department|9,512','Designation|9,790','Employee category|8,204','Joining date|9,102','Employment type|6,330','Shift|5,870','Working hours|9,455','Weekly off|2,140','Resident / Camp|5,960','Reporting to|4,410'],
+  r:[['Jayant OB','Driver','Tipper Driver','Skilled','12-04-2019','Contractual','A','8 hours','','Camp','—'],['Majri OB','Operator','Excavator Operator','Highly skilled','01-08-2021','Contractual','B','12 hours','','Local','—'],['Sasti OB','Maintenance','Helper','Unskilled','17-02-2023','Contractual','General','12 hours','Sunday','Local','R. Tiwari'],['Dhoptala OB 2nd','Operator','Dozer Operator','Skilled','09-10-2018','Contractual','C','8 hours','','Camp','—'],['Gauri Pauni OB 2nd','Electrical','Electrician','Skilled','22-06-2022','Contractual','General','12 hours','','Non-local','S. Meshram'],['Dudhichua OB East','Driver','Tipper Driver','—','—','Trial','—','—','','—','—'],['Nagpur Corporate Office','Accounts','Client Billing','Staff','03-11-2025','Permanent','G','9 hours','Sunday','—','A. Joshi']],
+  n:'Grade, Probation period, Cost centre, Sub-department and Trial result (the empty columns in your picture) come only from the joining form. Suggested: they show only when a site filter has at least one value for them, otherwise they are folded under "More columns".'},
+ 'Salary':{f:['Salary scheme|7,940','Skill|6,120','Monthly gross|2,310','Camp / Non-Camp|5,960','Mess plan|1,870'],r:[['HPC','C','—','Camp','D113'],['HPC','D','—','Non-Camp','—'],['Non-HPC','A','₹18,500','Non-Camp','—'],['HPC','C','—','Camp','—'],['Non-HPC','C','₹24,000','Camp','—'],['—','—','—','—','—'],['Standard','—','₹32,000','—','—']],n:'Same columns as today. "Non-HPC fixed salary" and "Monthly gross" are one amount for a joined employee; suggested: one column "Monthly gross / fixed".'},
+ 'Bank':{f:['A-Form No.|6,102','Bank name|9,240','Account no.|9,310','IFSC code|9,288','Branch|8,760','Payment mode|4,105'],r:[['738','State Bank of India','3412 0098 7XXX','SBIN0004XXX','Jayant','Bank transfer'],['','Bank of Maharashtra','6019 2234 1XXX','MAHB0001XXX','Majri','Bank transfer'],['','—','—','—','—','—'],['1204','Union Bank','5540 1187 2XXX','UBIN0553XXX','Ballarpur','Bank transfer'],['','Bank of India','9601 4432 0XXX','BKID0009XXX','Rajura',''],['','—','—','—','—','—'],['','HDFC Bank','5010 0234 8XXX','HDFC0000XXX','Dharampeth','Bank transfer']],n:'The only Bank Details. Blank account or IFSC is red, as "No bank details" in salary.'},
+ 'Statutory & Licence':{f:['UAN|8,105','PF no.|3,220','ESIC no.|2,940','DL number|5,610','DL valid upto|5,402','VTC no.|6,870','VTC valid upto|6,655','Medical (IME) date|5,930','Medical valid upto|5,120'],r:[['1011 2233 4XXX','—','—','MP66 2015 00XXXXX','18-03-2031','VTC/JYT/4412','11-07-2027','04-02-2025','03-02-2030'],['1009 8877 6XXX','—','—','MH34 2018 00XXXXX','02-12-2026','VTC/MJR/1180','29-01-2027','—','—'],['—','—','31 0045 67XXX','not needed','','—','—','15-06-2024','14-06-2029'],['1010 4455 2XXX','MH/CHD/55XXX','—','MH34 2011 00XXXXX','30-09-2025','VTC/DHP/0931','05-05-2026','—','—'],['1012 7766 9XXX','—','—','not needed','','VTC/GP/2207','19-08-2028','22-01-2026','21-01-2031'],['—','—','—','MP66 2020 00XXXXX','14-04-2040','—','—','—','—'],['1013 0099 1XXX','—','—','not needed','','not needed','','—','—']],n:'New tab. Today none of these columns is on any tab. An expired date is red, one ending in 30 days orange. The licence is changed with Update licence (RHR OTP), not here.'},
+ 'Other imported':{f:['REMARK|412','MONTH|1,065','SECTION ABSTRACT|2,073','HELPER|88','COLUMN 34|19'],r:[['Shifted from EX-12','','','',''],['','Nov-26','','',''],['','','Workshop','Yes',''],['NOC given','','','',''],['','','','',''],['','','','',''],['','','','','']],n:'Everything the site Excel files hold that HR Pulse has no column for. Shown as written, so HR can see nothing was lost, and can point a heading to a real column from here.'}
+};
+let tab='Personal',st='All';
+function tog(id){for(const m of ['mi','me'])document.getElementById(m).classList.toggle('open',m===id&&!document.getElementById(m).classList.contains('open'))}
+function draw(){
+ document.getElementById('chips').innerHTML=chips.map(([n,c,col])=>`<button class="chip ${n===st?'on':''}" onclick="st='${n}';draw()">${col?`<span class="dot" style="background:${col}"></span>`:''}${n}<i>${c}</i></button>`).join('');
+ const names=[...Object.keys(T).slice(0,5),'Education','Family','Experience','Documents','Assets','Other imported'];
+ document.getElementById('tabs').innerHTML=names.map((n,i)=>`<button class="tab ${n===tab?'on':''}" onclick="if(T['${n}']){tab='${n}';draw()}" ${T[n]?'':'title="As today (not drawn in this preview)" style="opacity:.55"'}><em>${i+1}</em>${n}</button>`).join('');
+ const t=T[tab],rows=P.map((p,i)=>[p,t.r[i]]).filter(([p])=>st==='All'||p[4]===st);
+ const tone={Working:'g',Left:'r',Trial:'o','Status not set':'v'};
+ document.getElementById('cnt').textContent=(chips.find(c=>c[0]===st)||chips[0])[1];
+ document.getElementById('tbl').innerHTML='<tr><th>Employee ID</th><th>Name</th>'+t.f.map(f=>{const[a,b]=f.split('|');return `<th>${a}<small>filled ${b}</small></th>`}).join('')+'<th>Status</th><th>Actions</th></tr>'+
+  rows.map(([p,r])=>`<tr><td class="id">${p[0]}</td><td><b>${p[1]}</b><br><small style="color:#7a7090">${p[2]} · ${p[3]}</small></td>`+r.map(v=>{const two=String(v).endsWith('*2');v=String(v).replace('*2','');return v===''||v==='—'?'<td class="miss">—</td>':`<td>${v}${two?'<span class="two">2 values</span>':''}</td>`}).join('')+`<td><span class="bdg ${tone[p[4]]}">${p[4]}</span></td><td>View · Edit</td></tr>`).join('');
+ document.getElementById('tabnote').textContent=t.n;
+}
+draw();
+</script>
+</body>
+</html>
