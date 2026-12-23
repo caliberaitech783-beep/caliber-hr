@@ -1,7 +1,7 @@
 /* Employee Master's own look (owner, 16 Dec 2026: the redesign, from the clickable preview). em- classes only; the
    Assets section inside keeps its ea- look. */
 .em-page{--em-brand:#522e90;--em-brand-soft:#f3eefb;--em-brand-line:#e4dcf1;--em-ink:#1f1830;--em-ink-2:#5f5873;--em-ink-3:#8c859c;
-  --em-line:#e9e5f0;--em-bg:#f7f5fb;--em-id-width:132px;
+  --em-line:#e9e5f0;--em-bg:#f7f5fb;
   padding:0!important;overflow:hidden;color:var(--em-ink)}
 /* Edge to edge (owner, 16 Dec 2026: "full streched from start to end"): no 1600 px cap, thin gutters, and the table
    runs down to the bottom of the screen once the banner is scrolled past. */
@@ -116,14 +116,18 @@
 .em-page .em-empty{color:#c4bfcf}
 /* Keep each employee's ID and actions visible while the details scroll between them. */
 .em-page .em-table-wrap{container-type:inline-size}
-.em-page .em-table .em-pin-end{right:0;box-shadow:-6px 0 8px -6px #1f183024}
+.em-page .em-table :is(th,td):has(+.em-pin-id){width:1%;padding-inline:5px;white-space:normal;text-align:center}
+.em-page .em-table .em-pin-end{right:0;width:1%;min-width:0;padding-inline:5px;text-align:center;box-shadow:-6px 0 8px -6px #1f183024}
 @container (max-width:520px){
   .em-page .em-table .em-pin-end{min-width:0;padding:4px}
-  .em-page .em-table .em-pin-end button{display:block;margin:3px auto;width:100%}
+  .em-page .em-table td.em-pin-end button{display:block;margin:3px auto;width:100%}
 }
 .em-page .em-table .em-pin{position:sticky;z-index:2}
 .em-page .em-table thead .em-pin{z-index:5}
-.em-page .em-table .em-pin-id{left:0;width:var(--em-id-width);min-width:var(--em-id-width);max-width:var(--em-id-width);overflow:hidden;text-overflow:ellipsis;box-shadow:6px 0 8px -6px #1f183024}
+.em-page .em-table .em-pin-id{left:0;width:1%;padding-inline:5px;box-shadow:6px 0 8px -6px #1f183024}
+.em-page .em-table thead .em-pin-id .sort-header{gap:2px;vertical-align:middle}
+.em-page .em-table .em-pin-id .sort-header span{max-width:66px;white-space:normal;letter-spacing:0}
+.em-page .em-table .em-pin-id button.col-filter{margin-left:1px}
 .em-page .em-who{display:flex;align-items:center;gap:10px;min-width:210px}
 .em-page .em-avatar{display:grid;flex:none;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--em-brand-soft);color:var(--em-brand);font-weight:700;font-size:11.5px}
 .em-page .em-who b{display:block;font-weight:600}
@@ -136,7 +140,7 @@
 .em-page .em-status.tone-off{background:#efedf2;color:#6b6578}
 .em-page .em-status.tone-other{background:#f1ebfb;color:#6a3fb5}
 .em-page .em-table td.row-actions{display:table-cell}
-.em-page .em-table .row-actions button{min-height:30px;margin-left:6px;padding:0 11px;border:1px solid var(--em-line);border-radius:8px;background:#fff;color:var(--em-ink-2);font-size:12.5px;font-weight:700}
+.em-page .em-table .row-actions button{min-height:30px;margin:0 2px;padding:0 7px;border:1px solid var(--em-line);border-radius:8px;background:#fff;color:var(--em-ink-2);font-size:12.5px;font-weight:700}
 .em-page .em-table .row-actions button:hover{border-color:var(--em-brand);color:var(--em-brand)}
 .em-page .em-table .row-actions .em-edit{border-color:var(--em-brand-line);color:var(--em-brand)}
 .em-page .em-tag{display:inline-block;margin-left:6px;padding:3px 8px;border:1px dashed #d6d0e0;border-radius:6px;color:var(--em-ink-3);font-size:11.5px}
