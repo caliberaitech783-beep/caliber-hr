@@ -29,7 +29,7 @@ it('shows a PM only the approval menus, even with Employee Master assigned and a
  // Task Management too, once the server lets the PM in (it is in Pulse C-Directory, owner 17 Dec 2026).
  await waitFor(()=>expect(within(nav).getAllByRole('button').filter(b=>b.getAttribute('title')).map(b=>b.getAttribute('title'))).toEqual(['Approval Management','Task Management']));
  void top;
- expect(within(nav).getAllByRole('button').filter(b=>!b.getAttribute('title')).map(b=>b.textContent)).toEqual(['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','All Approvals']);
+ expect(within(nav).getAllByRole('button').filter(b=>!b.getAttribute('title')).map(b=>b.textContent)).toEqual(['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','Probation Approvals','All Approvals']);
  for(const hidden of ['Employee Master','Dashboard','Payroll Management','Approval Master','Employee Management','Leave / OD / Gatepass','Leave / OD / Gatepass / VTC','VTC Module'])expect(within(nav).queryByRole('button',{name:hidden})).toBeNull();
  expect(screen.queryByText('Add Temp. Employee')).toBeNull();
  fireEvent.click(within(nav).getByRole('button',{name:'Employee Verify'}));
