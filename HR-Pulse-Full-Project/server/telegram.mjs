@@ -1,4 +1,5 @@
 import {usesProjectManagerRoute,siteApprovalSteps} from './out-duty.mjs';
+import {PERSON_FORM_RHR,PERSON_FORM_SITE_HR} from './person-form-approvers.mjs';
 import {buildPdf} from './pdf.mjs';
 import {trialJoiningStatuses} from './trial-joining-status.mjs';
 import {SALARY_HOLD_URL} from './salary-hold.mjs';
@@ -598,6 +599,9 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    for(const p of trial)add(p.actor,`Trial · ${p.site} · ${p.role}`);
    for(const p of leaveRequestRoster({employees:employees.rows,flows:flows.rows}))for(const role of p.roles)add(p.actor,'Leave · '+role);
    for(const p of extraTrial)add(recipientActor(p),'Trial final result · '+(p.scope||'All sites'));
+   // The employee form's OTPs (person-form-approvers.mjs, owner 23 Dec 2026): the Site HRs (1st OTP) and the RHRs.
+   for(const p of PERSON_FORM_SITE_HR)add(p.username,`Employee form OTP · ${p.site} · Site HR`);
+   for(const p of Object.values(PERSON_FORM_RHR))add(p.username,'Employee form OTP · RHR');
    for(const {name,data} of flows.rows){
     const od=data?.od;
     if(!od?.enabled)continue;

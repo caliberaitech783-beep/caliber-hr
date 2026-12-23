@@ -200,7 +200,9 @@ export async function licenceUpdateScenario(pool){
   await pool.query(`UPDATE hr_employee_master_register SET data=data-'sourceOverrides' WHERE id=$1`,[id(103)]);
 
   /* The employee form (person-form.mjs) on the same database: a change waits, one OTP saves a list, nothing is written before it. */
-  const EDIT=[...MENUS,'Master Configuration'],editor={...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},viratEdit={...rhr,permissions:{...rhr.permissions,hrDesktopAccess:EDIT}};
+  /* The Majri Site HR fills it here, so it goes straight to the RHR (owner, 23 Dec 2026: "if site hr fills then he can take direct otp
+     from rhr"); a junior's change, which needs the Site HR's OTP first, is checked after. */
+  const EDIT=[...MENUS,'Master Configuration'],editor={...admin,actor:'manoharsheshraodeoke',name:'Manohar Sheshrao Deoke',permissions:{...admin.permissions,hrDesktopAccess:EDIT}},viratEdit={...rhr,permissions:{...rhr.permissions,hrDesktopAccess:EDIT}};
   const pform=person=>service.personForm(editor,new URLSearchParams({person})),psave=(profile,input)=>service.personFormSave(profile,input);
   const formOtp=async batch=>(await pool.query('SELECT message FROM hr_telegram_outbox WHERE event_key LIKE $1 ORDER BY event_key',['person-form-otp:'+batch+'%'])).rows.map(row=>row.message).join('\n');
   const uanOf=async n=>(await pool.query("SELECT data->'sourceOverrides'->>'UAN' AS uan FROM hr_employee_master_register WHERE id=$1",[id(n)])).rows[0].uan;
@@ -242,6 +244,34 @@ export async function licenceUpdateScenario(pool){
   await assert.rejects(service.personForm(majriHr,new URLSearchParams({waiting:'1'})),/Edit on Employee Master/);
   const formAudit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='personForm' GROUP BY 1")).rows;
   assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1});
+  /* A junior's change (owner, 22–23 Dec 2026): the Site HR's OTP first, the Site HR can send it back with a reason, then the RHR's OTP saves it. */
+  const junior={...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},stageOf=async rid=>(await pool.query('SELECT stage,status,note FROM hr_person_form_requests WHERE id=$1',[rid])).rows[0];
+  clock+=61_000;
+  const jForm=await service.personForm(junior,new URLSearchParams({person:naresh}));
+  assert.equal(jForm.siteHr,'Manohar Sheshrao Deoke');
+  const keptJ=await psave(junior,{person:naresh,line:jForm.line,form:jForm.form,send:true,fields:{refName:'Self, walk-in'}});
+  assert.deepEqual([keptJ.stage,keptJ.batch.step,keptJ.batch.sentTo],['SITE','SITE',['Manohar Sheshrao Deoke']]);
+  assert.match(await formOtp(keptJ.batch.id),/as Site HR is needed \(1st OTP\)/);
+  await assert.rejects(psave(viratEdit,{action:'reject',ids:[keptJ.id],reason:'Not complete'}),/Only the Site HR of the site/);
+  assert.equal((await psave(editor,{action:'reject',ids:[keptJ.id],reason:'Reference is not complete'})).sentBack.length,1);
+  const back=await stageOf(keptJ.id);assert.equal(back.stage,'BACK');assert.match(back.note,/Sent back by Manohar Sheshrao Deoke on .*: Reference is not complete/);
+  await assert.rejects(psave(junior,{action:'send',ids:[keptJ.id]}),/was sent back/);
+  clock+=61_000;
+  const jAgain=await service.personForm(junior,new URLSearchParams({person:naresh}));
+  const keptJ2=await psave(junior,{person:naresh,line:jAgain.line,form:jAgain.form,send:true,fields:{refName:'Self, walk-in (Majri gate)'}});
+  assert.equal((await stageOf(keptJ.id)).status,'REPLACED');
+  const siteOk=await psave(editor,{action:'verify',batch:keptJ2.batch.id,otp:(await formOtp(keptJ2.batch.id)).match(/OTP: (\d{6})/)[1]});
+  assert.deepEqual(siteOk.forwarded,[{code:'CMPL104',name:'Naresh Uike',rhr:['Virat Singh']}]);
+  assert.equal((await stageOf(keptJ2.id)).stage,'RHR');assert.equal((await pform(naresh)).values.refName,'Self','nothing is saved at the Site HR\'s OTP');
+  clock+=61_000;
+  const toRhr=(await psave(junior,{action:'send',ids:[keptJ2.id]})).batches[0];
+  assert.deepEqual([toRhr.step,toRhr.sentTo],['RHR',['Virat Singh']]);
+  assert.deepEqual((await psave(viratEdit,{action:'verify',batch:toRhr.id,otp:(await formOtp(toRhr.id)).match(/OTP: (\d{6})/)[1]})).saved,[{code:'CMPL104',name:'Naresh Uike'}]);
+  assert.equal((await pform(naresh)).values.refName,'Self, walk-in (Majri gate)');
+  // The Site HR set-up check reads the real tables (owner, 23 Dec 2026: "check how many are not connected").
+  const setup=await service.personForm({...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},new URLSearchParams({check:'1'}));
+  assert.equal(setup.rows.length,9);assert.equal(setup.notConnected,9,'nobody of the test database is on CMLLHRBOT');
+  assert.ok(setup.rows.find(row=>row.username==='viratsingh').site.includes(majri.name.split(' ')[0]),'the RHR\'s region holds Majri');
 
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
   assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_KEPT:11,LICENCE_UPDATE_OTP_REQUEST:9,LICENCE_UPDATED:5,LICENCE_UPDATE_OTP_ACCEPTED:4,LICENCE_UPDATE_CANCELLED:3,LICENCE_UPDATE_REMOVED:5});

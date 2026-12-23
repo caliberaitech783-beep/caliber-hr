@@ -18,6 +18,17 @@ Owner, 23 December 2026: "have we created any form for GRATUITY" (there was none
 - Checked by tests, the server scenario also on a local PostgreSQL engine (PGlite); not opened on the live data, and the screen was not opened in a browser.
 - `server/gratuity.test.mjs`, `server/gratuity-postgres.test.mjs` (both in the API deploy lists) and `src/Gratuity.test.tsx` check it.
 
+# Site HR set-up check on the employee form's waiting list (23 December 2026)
+
+Owner, 23 December 2026, on the open points (CMLLHRBOT, logins, User Access, mobiles): "p-1 check how many are not connected. p-2 check p-3 check p-4 check with their user id linked. plz go ahead and merge and make it livr".
+
+- **Site HR set-up check** (`server/person-form.mjs` `setupCheck`, GET `/api/person-form?check=1`; `src/PersonFormWaiting.tsx` `SetupCheck`, at the foot of "Waiting for OTP: Site HR and RHR"): for the 7 Site HRs and the 2 RHRs of `person-form-approvers.mjs`, read live: the login known to HR Pulse (`hr_task_people`, last seen and its sites; when not, logins with the same name are named as "maybe"), connected to CMLLHRBOT (`mainBotConnected`), Edit on Employee Master by its User Access role (none set = Pulse's menus decide, shown as such), the person's sites linked to the login (User Access locations, else Pulse's), and a mobile on the Employee Master for the Caliber ID. Counts on top: ready, not connected, not signed in, no Edit, site not linked, no mobile.
+- **Who may run it**: a login of every site, or one of the two RHRs; a site's own login is refused (403).
+- **CMLLHRBOT connections** (`server/telegram.mjs`, Approval Management › Telegram): the Site HRs ("Employee form OTP · <site> · Site HR") and the RHRs are now on its list, so their connect link can be sent from there.
+- Pulse's own menus are not kept by HR Pulse; they are checked at sign-in. Nothing is changed by the check.
+- Tests: `server/person-form.test.mjs` (stand-in database), `server/licence-update-postgres.test.mjs` (real tables), `src/SetupCheck.test.tsx`.
+
+
 # Employee Master rebuilt: one column for one detail, one Bank Details, one Import (23 December 2026)
 
 Owner, 23 December 2026, with Job & Posting Details on his screen: "i want to redevlope this employee master because most of the columns are duplicate here also there are two bank details option also and there are to may import buttons as well as export which i am not able to undrstand also most of the data after importing from excel also has been not fetched so plz discuss and build a new preview". Shown `HR-Pulse-Full-Project/docs/Employee-Master-Rebuild-Preview.html` (sample people) with nine points and a suggested answer each, he said "Yes, build it": the suggestions are the rules below. Change them only on his word. He was asked what AUTHORISED, APPROVAL and PREPARED mean and whether the address is one column, and did not say: the status groups and the address are the preview's guesses. This replaces "Bank Details" as a second view (the switch), Import Salary Details and Import Bank Details on their tabs, "Download all sections (Excel)" (now "All details (Excel)"), "show only columns explicitly defined for the active section" and the eleven status chips.

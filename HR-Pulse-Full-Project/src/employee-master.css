@@ -114,7 +114,13 @@
 .em-page .em-serial{color:var(--em-ink-3);text-align:right!important;font-variant-numeric:tabular-nums}
 .em-page .em-id{color:var(--em-brand);font-weight:700}
 .em-page .em-empty{color:#c4bfcf}
-/* Employee ID is the only frozen column. Serial No, Name, Actions and all details move together. */
+/* Keep each employee's ID and actions visible while the details scroll between them. */
+.em-page .em-table-wrap{container-type:inline-size}
+.em-page .em-table .em-pin-end{right:0;box-shadow:-6px 0 8px -6px #1f183024}
+@container (max-width:520px){
+  .em-page .em-table .em-pin-end{min-width:0;padding:4px}
+  .em-page .em-table .em-pin-end button{display:block;margin:3px auto;width:100%}
+}
 .em-page .em-table .em-pin{position:sticky;z-index:2}
 .em-page .em-table thead .em-pin{z-index:5}
 .em-page .em-table .em-pin-id{left:0;width:var(--em-id-width);min-width:var(--em-id-width);max-width:var(--em-id-width);overflow:hidden;text-overflow:ellipsis;box-shadow:6px 0 8px -6px #1f183024}

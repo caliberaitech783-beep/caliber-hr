@@ -373,3 +373,38 @@ test('sent back with a reason: the Site HR one at a time at the 1st OTP, the RHR
   assert.equal(updates.length,0,'nothing is written by sending back');
   assert.deepEqual((await list(service)).rows.map(one=>one.stage),['BACK','BACK']);
 });
+
+/* Owner, 23 Dec 2026: "check how many are not connected … check with their user id linked". The set-up check, on a stand-in database. */
+test('the Site HR set-up check says who is not connected, not signed in, without Edit, site or mobile',async()=>{
+  const everyone={actor:'head.office',name:'Head Office',permissions:{adminLevel:'Super Admin',hrDesktopAccess:['Dashboard','Employee Master','Master Configuration']}};
+  const query=async(sql,params)=>{
+    const q=sql.replace(/\s+/g,' ').trim();
+    if(q.startsWith('SELECT actor,name,role,scope,sites,seen_at FROM hr_task_people'))return {rows:[
+      {actor:'manoharsheshraodeoke',name:'Manohar Sheshrao Deoke',role:'HR',scope:'site',sites:['WCL-MAJRI'],seen_at:'2026-12-22T05:00:00Z'},
+      {actor:'deepaknoriya',name:'Deepak Noriya',role:'HR',scope:'site',sites:['WCL-MAJRI'],seen_at:'2026-12-22T05:00:00Z'},
+      {actor:'ankit.tiwari',name:'Ankit Tiwari',role:'HR',scope:'site',sites:['NCL-DUDE'],seen_at:'2026-12-22T05:00:00Z'},
+      {actor:'viratsingh',name:'Virat Singh',role:'HR',scope:'all',sites:[],seen_at:'2026-12-22T05:00:00Z'}]};
+    if(q.startsWith('SELECT actor,role,access,sites,menus FROM hr_user_access'))return {rows:[{actor:'deepaknoriya',role:'Viewer',access:{},sites:null,menus:true}]};
+    if(q.startsWith('SELECT name,access FROM hr_user_access_roles'))return {rows:[{name:'Viewer',access:{}}]};
+    if(q.includes('FROM hr_telegram_accounts'))return {rows:params[0].filter(actor=>['manoharsheshraodeoke','ankit.tiwari'].includes(actor)).map(actor=>({actor}))};
+    return {rows:[]};
+  };
+  const service=createPersonForm({query},{now:()=>Date.parse('2026-12-23T06:00:00Z'),people:async()=>({people:[{code:'CMLL8151',mobile:'9000000001'}],
+    sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s2',code:'WCL-SASTI',name:'Sasti OC'},{id:'s3',code:'NCL-DUDE',name:'Dudhichua OB East'}],byId:new Map()})});
+  const check=await service.personForm(everyone,new URLSearchParams({check:'1'}));
+  assert.equal(check.rows.length,PERSON_FORM_SITE_HR.length+2);
+  const of=login=>check.rows.find(row=>row.username===login);
+  const majri=of('manoharsheshraodeoke');
+  assert.deepEqual([majri.telegram,majri.sitesOk,majri.mobile,majri.edit.ok,majri.problems],[true,true,'9000000001',null,[]]);
+  const sasti=of('deepaknoriya');
+  assert.equal(sasti.telegram,false);assert.equal(sasti.edit.ok,false);assert.deepEqual(sasti.missing,['Sasti OB']);
+  assert.match(sasti.problems.join(' | '),/Not connected to CMLLHRBOT.*No Edit on Employee Master.*Site not linked to the login: Sasti OB.*No mobile on the Employee Master for CMLL9600/);
+  // Signed in under another login: named, with its Telegram link.
+  const dude=of('ankittiwari');
+  assert.equal(dude.login,null);assert.deepEqual(dude.others,[{login:'ankit.tiwari',name:'Ankit Tiwari',telegram:true}]);
+  assert.match(dude.problems[0],/has not signed in to HR Pulse; maybe ankit\.tiwari/);
+  assert.equal(of('viratsingh').login.sites,'All sites');
+  assert.deepEqual([check.ready,check.notConnected,check.noEdit,check.noSite],[1,PERSON_FORM_SITE_HR.length+2-1,1,1]);
+  // A site's own login does not get it.
+  await assert.rejects(service.personForm(hr,new URLSearchParams({check:'1'})),/RHRs and logins of every site/);
+});
