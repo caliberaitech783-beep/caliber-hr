@@ -41,8 +41,8 @@ test('the candidates of an ID are read the way matchIds compares it (employee nu
   const db = {query: async (sql, params) => { seen.push([sql, params]); return {rows: [{id: ANKIT.registerId, site_name: ANKIT.site, name: ANKIT.name, code: ANKIT.code, designation: 'HELPER', department: 'HSD', working_hours: '12', status: 'ACTIVE'}]}; }};
   const found = await idCandidates(db, GAURI, 'CMLL016242');
   assert.equal(found.key, '16242');
-  assert.deepEqual(seen[0][1], ['16242']);
-  assert.match(seen[0][0], /hr_employee_number\(e.data->>'employeeId'\)=\$1/);
+  assert.deepEqual(seen[0][1], [['16242'], ['16242']]);
+  assert.match(seen[0][0], /hr_employee_number\(e.data->>'employeeId'\)=ANY\(\$2/);
   assert.deepEqual(found.lines, [ANKIT]);
 });
 

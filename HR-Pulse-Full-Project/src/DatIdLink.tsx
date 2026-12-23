@@ -22,7 +22,8 @@ export default function DatIdLink({grant,site,biometricId,onClose,onLinked}:{gra
   let live=true;setBusy('load');setProblem('');setView(null);setPending(null);setOtp('');
   api<LinkView>(grant,'attendance/dat/rectification/link?'+new URLSearchParams({site,id:biometricId})).then(out=>{
    if(!live)return;
-   setView(out);setPending(out.approval.pending);setChosen(out.approval.pending?.registerId||out.link?.registerId||'');
+   const selected=out.approval.pending?.registerId||out.link?.registerId;
+   setView(out);setPending(out.approval.pending);setChosen(out.lines.find(l=>l.registerId===selected)?.registerId||'');
    setDirectors(new Set(out.approval.directors.map(d=>d.username)));
   }).catch(e=>{if(live)setProblem((e as Error).message);}).finally(()=>{if(live)setBusy('');});
   return ()=>{live=false;};
@@ -58,12 +59,14 @@ export default function DatIdLink({grant,site,biometricId,onClose,onLinked}:{gra
  return <section className="rect-otp dat-link" aria-label={`Link machine ID ${biometricId} to an employee`}>
   <h3><Link2/>Link machine ID {biometricId} to an employee<button type="button" className="link-button dat-link-close" aria-label="Close" onClick={onClose}><X/></button></h3>
   {busy==='load'&&<p className="roster-hint">Reading the Employee Master lines of {biometricId}…</p>}
-  {view&&<>
+  {view&&view.lines.length===0&&<p role="status" className="roster-warn">No Employee Master record matches ID {biometricId} for {site}. Check the ID in Employee Master. If the employee now uses a different ID, use Old ID → New ID.</p>}
+  {view&&view.lines.length===1&&<p role="status" className="roster-hint">ID {biometricId} now matches only {view.lines[0].code} {view.lines[0].name}. No link OTP is needed. Reload attendance to see the latest result.</p>}
+  {view&&view.lines.length>1&&<>
    <p className="help-text">ID {biometricId} is on {view.lines.length} Employee Master lines, so its punches have no status. Choose the person who really punches with this ID. After a Director's OTP, every punch of this ID on {site}'s machines counts for that person by the DAT rules. Locked days do not change.</p>
    {view.link&&<p className="roster-saved" role="status">Linked now to <b>{view.link.code} {view.link.name}</b> by {view.link.by}. A new OTP replaces it.</p>}
    <div className="attendance-table"><table aria-label={`Employee Master lines of ${biometricId}`}><thead><tr><th>Link</th><th>Employee ID</th><th>Name</th><th>Site</th><th>Department</th><th>Designation</th><th>Working hours</th><th>Status</th></tr></thead>
     <tbody>{view.lines.map(l=><tr key={l.registerId} className={chosen===l.registerId?'rect-otp-on':undefined}>
-     <td><input type="radio" name={`dat-link-${biometricId}`} aria-label={`Link to ${l.code} ${l.name} at ${l.site}`} checked={chosen===l.registerId} disabled={!approval?.canRequest} onChange={()=>setChosen(l.registerId)}/></td>
+     <td><input type="radio" name={`dat-link-${biometricId}`} aria-label={`Link to ${l.code} ${l.name} at ${l.site}`} checked={chosen===l.registerId} disabled={!approval?.canRequest} onChange={()=>{setChosen(l.registerId);setProblem('');}}/></td>
      <td>{l.code||'—'}</td><td>{l.name||'—'}</td><td>{l.site||'—'}</td><td>{l.department||'—'}</td><td>{l.designation||'—'}</td><td>{l.workingHours||'Blank'}</td><td>{l.status||'—'}</td></tr>)}</tbody></table></div>
    {!approval?.canRequest?<p className="roster-warn rect-otp-note" role="status">Only the Office HR of {site}{approval?.officeHr.length?` (${approval.officeHr.join(', ')})`:''} or an HR administrator can link this ID.</p>:<>
     <div className="rect-otp-send">
