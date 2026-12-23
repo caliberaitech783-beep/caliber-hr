@@ -1,3 +1,34 @@
+# Employee Master › View details, block wise (23 December 2026)
+
+Owner, 23 December 2026, with View of CMLL22921 (a joined employee) showing nine lines: "why only a few details are showing, it should show the block wise data. So please discuss and give a proper preview". Shown `HR-Pulse-Full-Project/docs/Employee-View-Blocks-Preview.html` (sample people) with nine points and a suggested answer each, he said "Yes, build it": the suggestions are the rules below. Change them only on his word. This replaces the "work details" View of 28 Nov 2026 and its line "The full record is under … Update Existing Employee".
+
+- **The cause**: View showed nine work details only, and for a joined employee the server takes the joining form out of View's answer.
+- **1. The blocks are the tabs** (`employeeMasterTabs`), same names and order. `src/EmployeeView.tsx`, `src/employee-view.css` (`ev-` classes).
+- **Every detail is the list's own value of that line**: the page hands View the row it already holds (`viewBlocks` in `src/EmployeeMasterRegister.tsx`: a tab's fixed columns, then its workbook columns by `tabOf`). So View can never differ from the list, one window serves joined, Excel and both, and **the server is not changed**: `employee-master-register/:id` still sends no `officeData`; View asks it only for the Excel rows as imported. Never give View a reading of its own for a detail.
+- **2. Layout**: blocks on the left with "filled 13 / 17", the pressed block on the right in two columns; on a narrow screen the blocks are a row that scrolls sideways.
+- **3. A blank** is "— not filled" in orange; All details / Only filled / Only missing, kept from block to block.
+- **4 / 5. Aadhaar, PAN, UAN, bank and salary are shown in full**, as the list's columns show them to the same login (the browser already holds them).
+- **6. Two values** of one detail: both, with the "N values" mark.
+- **7. Other imported columns** shows only the columns the line holds (another site's headings are not "missing"), then **As imported from Excel**, each workbook row folded.
+- **8. Assets**: what the person holds (`asset-management/person`, read only when the block is opened), with Open Assets. **Document Checklist shows what its tab shows**, not Uploaded / Not uploaded as the preview said: what the joining form saves under a document's name was not checked. Told to the owner.
+- **9. Buttons**: Edit (the Edit window of the same person), Actions and Print/Export (Block · Detail · Entry, every block; list `employee-master-view`), Close details. Escape and a press outside close it.
+- A `<div role="dialog">`, never a `<dialog>`: Smart Print's menus are drawn on the page's layer and would sit under a modal dialog. `.ev-shade` and `.ev-head` are in `night.css`.
+- Checked by tests and on a local page with sample people; not opened on the live data, and not on a phone.
+- `src/EmployeeMasterRegister.test.tsx` and `src/App.test.tsx` check it.
+
+# Employee Master: the gross salary is read alike by the row, the downloads and Edit (23 December 2026)
+
+Owner, 23 December 2026, with CMLL22921 (a joining-form-only employee) showing "—" under Monthly Gross Salary in the row and 25000 in Edit: "why it is been not shown in P1 ... there are many cases in which this type of things are happening". Told the cause and three points, he said "Yes, build it".
+
+- **The cause**: the page, the download and Edit each read a person's salary their own way. The page read the joining form's gross only for an Excel line listed with a joined employee (`joining_pay` in `employee-register-page.mjs`), the download not at all, Edit only for a joining-form-only person.
+- **One read** (`employeeSourceFields` in `server/employee-master-register.mjs`): the line's own Monthly Gross Salary, else the one workbook amount, else the joining form's (`joining_pay`, else `officeData['Monthly Gross Salary']`, which every read of a joined employee carries and never sends to the browser). The order is the one Pulse-II's salary feed uses (`mis-salary-details.mjs`, 7 Dec 2026): never change one without the other.
+- **Downloads** (Print/Export, All details, Count filled, the column filter over every page) show a Non-HPC Fixed Salary only on a Non-HPC line, as the page does.
+- **Edit of an Excel line** shows the gross (and, on a Non-HPC line, the fixed salary) the row shows where the line holds none of its own. The page sends only changed boxes, so opening and saving writes nothing.
+- **Saving the gross on a line listed with a joined employee**: on the line as before, and on the joining form too when the form holds a gross (as a Salary Increment writes both). A form with no gross is not given one.
+- **The form's own words for a salary type** (owner, the same day, told that a joined Non-HPC employee's row showed "Non-HPC (Fixed monthly salary)" and no Non-HPC Fixed Salary: "Yes, build it"): `salarySchemeCode` (`server/salary-classification.mjs`) reads "HPC Rate (Govt daily wage)" and "HPC (Daily rate)" as HPC and "Non-HPC (Fixed monthly salary)" as Non-HPC, so the row shows HPC / NON-HPC and the fixed salary. Every reader of a scheme uses it: an Employee Master line whose own Salary Scheme holds those words is now also sent to Pulse-II (`mis-salary-details.mjs`) and read by Salary Head Master with that scheme, where it was sent with none. The Standard office schemes and Without Compliance are still no scheme.
+- **Not changed, told to the owner**: a joining-form-only person's form columns (Aadhaar, PAN…) are still not in Edit; Salary Scheme / Skill that the page fills in from Pulse-II are not in the downloads.
+- Checked by `server/employee-master-joined-edit.test.mjs` only; not opened on the live data, and how many lines hold those words in their own Salary Scheme is not known.
+
 # Payroll Management › Gratuity: nomination, claim, approval, register (23 December 2026)
 
 Owner, 23 December 2026: "have we created any form for GRATUITY" (there was none: only a typed Gratuity box in Full & final settlement, "Gratuity 4.81%" in the payslip's employer cost and a "completing 5 years" card in Compliance), then "Prepare the preview". Shown `HR-Pulse-Full-Project/docs/Gratuity-Form-Preview.html` (sample people) with ten points and a suggested answer each, he said "Yes, build it": the ten suggestions are the rules below. Change them only on his word.

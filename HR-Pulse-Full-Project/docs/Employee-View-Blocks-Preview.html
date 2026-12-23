@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Employee Master › View details, block wise – preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:#221a33;background:#f6f3fa}
+.wrap{max-width:1280px;margin:0 auto;padding:18px}
+.note{background:#fff8e1;border:1px solid #f0d58a;border-radius:10px;padding:10px 14px;margin-bottom:16px}
+h1{font-size:23px;margin:0 0 4px;color:#3d1f7a}
+h2{font-size:18px;margin:28px 0 10px;color:#3d1f7a}
+.card{background:#fff;border:1px solid #e4dcf0;border-radius:14px}
+.pad{padding:14px 18px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.was{border-left:5px solid #d9534f}.now{border-left:5px solid #2e9e5b}
+ul{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
+.q{border-top:1px solid #ece6f5;padding:12px 18px}.q:first-child{border-top:0}
+.q b{color:#3d1f7a}.sug{color:#17703a;font-weight:600}
+
+/* the window */
+.dlg{background:#fff;border:2px solid #1d1530;border-radius:18px;box-shadow:0 18px 50px rgba(40,20,80,.25);overflow:hidden}
+.dh{background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d);color:#fff;padding:16px 22px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.av{width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.45);display:grid;place-items:center;font-size:20px;font-weight:800}
+.dh h3{margin:0;font-size:21px}
+.dh p{margin:2px 0 0;opacity:.92}
+.sp{flex:1}
+.hb{border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.14);color:#fff;border-radius:10px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer}
+.hb.w{background:#fff;color:#522e90}
+.bdg{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;background:#e3f6ea;color:#17703a;margin-left:8px;vertical-align:middle}
+.who{display:flex;gap:8px;padding:10px 22px;border-bottom:1px solid #ece6f5;align-items:center;flex-wrap:wrap;background:#faf8fd}
+.who button,.sw button{border:1px solid #ddd3ec;background:#fff;border-radius:99px;padding:5px 12px;font:inherit;cursor:pointer}
+.who button.on,.sw button.on{background:#522e90;color:#fff;border-color:#522e90}
+.body{display:grid;grid-template-columns:270px 1fr;min-height:470px}
+.side{border-right:1px solid #ece6f5;padding:10px;background:#fbf9fe}
+.side button{display:flex;width:100%;gap:9px;align-items:center;text-align:left;border:0;background:none;padding:9px 10px;border-radius:10px;font:inherit;cursor:pointer;color:#3a3150}
+.side button:hover{background:#f1eafa}
+.side button.on{background:#522e90;color:#fff;font-weight:700}
+.side em{font-style:normal;display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:50%;background:#efe9f7;color:#3a3150;font-size:12px}
+.side button.on em{background:#fff;color:#522e90}
+.side span{flex:1}
+.side small{font-size:11.5px;color:#7a7090;white-space:nowrap}
+.side button.on small{color:#e6dcf7}
+.side small.none{color:#b9772a}
+.main{padding:16px 22px;min-width:0}
+.mh{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.mh h4{margin:0;font-size:17px;color:#3d1f7a}
+.meter{flex:1;min-width:120px;max-width:260px;height:8px;border-radius:9px;background:#ece6f5;overflow:hidden}
+.meter i{display:block;height:100%;background:#2e9e5b}
+.sw{display:flex;gap:6px}
+dl{margin:0;display:grid;grid-template-columns:1fr 1fr;column-gap:26px}
+dl div{display:grid;grid-template-columns:44% 56%;padding:8px 0;border-bottom:1px solid #f0ebf7;align-items:baseline}
+dt{color:#6b6280;font-size:12.5px;font-weight:600}
+dd{margin:0;overflow-wrap:anywhere}
+dd.blank{color:#b9772a}
+.two{color:#b35c00;background:#fff3e0;border-radius:6px;padding:1px 6px;font-size:12px;margin-left:6px;white-space:nowrap}
+.from{color:#8a80a0;font-size:11.5px;margin-left:6px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #eee8f6}
+th{background:#f4effa;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:#4a3d66}
+.foot{border-top:1px solid #ece6f5;padding:10px 22px;color:#6b6280;font-size:12.5px;background:#faf8fd}
+details.raw{margin-top:14px;border:1px solid #e4dcf0;border-radius:10px;padding:8px 12px}
+details.raw summary{cursor:pointer;font-weight:600;color:#522e90}
+@media(max-width:860px){.grid2,.body,dl{grid-template-columns:1fr}.side{border-right:0;border-bottom:1px solid #ece6f5;display:flex;overflow:auto;gap:4px}.side button{width:auto;white-space:nowrap}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="note"><b>Preview only, with sample people.</b> Nothing here is real data and nothing is saved. Press the blocks on the left of the window, and the buttons above it, to try it.</div>
+
+<h1>Employee Master › View details, block wise</h1>
+<p>Why View shows only nine details today, how it would look, and nine points to decide.</p>
+
+<h2>1. Why only a few details show today</h2>
+<div class="grid2">
+  <div class="card pad was">
+    <b>Today</b>
+    <ul>
+      <li>View was built on 28 Nov 2026 as a small "work details" window: Employee ID, Name, Department, Designation, Category, Reporting to, Contact, Email, Status.</li>
+      <li>For a person who joined through HR Pulse (your picture, CMLL22921) the server takes the rest of the joining form <b>out</b> before sending it, and the window says "The full record is under … Update Existing Employee".</li>
+      <li>For an Excel line the rest is under folded "workbook rows", with each site's own headings, not in blocks.</li>
+      <li>So the list shows eleven tabs of details, and View of the same person shows nine lines.</li>
+    </ul>
+  </div>
+  <div class="card pad now">
+    <b>Proposed</b>
+    <ul>
+      <li>View shows the <b>same blocks as the tabs</b> of Employee Master, in the same order.</li>
+      <li>Each detail once, under the same name and with the same value as its column in the list.</li>
+      <li>The same window for everyone: joined through HR Pulse, imported from Excel, or both.</li>
+      <li>Each block says how many of its details are filled, so a missing one is seen at once.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>2. The new View window (try it)</h2>
+<div class="dlg">
+  <div class="who">
+    <b>Sample person:</b>
+    <button class="on" data-p="0">Joined through HR Pulse (office)</button>
+    <button data-p="1">Imported from Excel (driver, site)</button>
+  </div>
+  <div class="dh">
+    <div class="av" id="av"></div>
+    <div>
+      <h3><span id="nm"></span><span class="bdg" id="st"></span></h3>
+      <p id="sub"></p>
+    </div>
+    <div class="sp"></div>
+    <button class="hb">Edit</button>
+    <button class="hb">Print/Export ▾</button>
+    <button class="hb w">Close details</button>
+  </div>
+  <div class="body">
+    <div class="side" id="side"></div>
+    <div class="main">
+      <div class="mh">
+        <h4 id="bt"></h4>
+        <div class="meter"><i id="mt"></i></div>
+        <span id="cnt" style="color:#6b6280"></span>
+        <div class="sp"></div>
+        <div class="sw"><button class="on" data-v="all">All details</button><button data-v="filled">Only filled</button><button data-v="blank">Only missing</button></div>
+      </div>
+      <div id="blk"></div>
+    </div>
+  </div>
+  <div class="foot" id="foot"></div>
+</div>
+
+<h2>3. Points to decide (a suggested answer with each)</h2>
+<div class="card">
+  <div class="q"><b>1. Which blocks?</b> The tabs of Employee Master, same names and order: Joining &amp; Personal, Job &amp; Posting, Salary, Bank, Statutory &amp; Licence, Educational, Family, Previous Work Experience, Document Checklist, Assets, Other imported columns.<br><span class="sug">Suggested: yes, exactly the tabs.</span></div>
+  <div class="q"><b>2. Layout.</b> A wide window: the blocks listed on the left with "filled 14 / 26", the pressed block on the right in two columns. Or one long page with every block open one under the other.<br><span class="sug">Suggested: blocks on the left (as shown). Print/Export gives the long page with every block.</span></div>
+  <div class="q"><b>3. Blank details.</b> Shown as "— not filled" in orange, with the switch All details / Only filled / Only missing.<br><span class="sug">Suggested: as shown, opening on All details.</span></div>
+  <div class="q"><b>4. Aadhaar, PAN, UAN and bank account numbers.</b> The list already shows them in full in its columns. View can show them in full too, or only the last 4 figures (XXXX XXXX 1234). Today's rule is that View never receives the joining form's Aadhaar, PAN and salary; showing them changes that rule.<br><span class="sug">Suggested: in full, as the list shows them, to the same logins that see the list.</span></div>
+  <div class="q"><b>5. Salary block.</b> Salary scheme, skill, gross, mess. The Salary Details tab of the list already shows these to every login that opens Employee Master.<br><span class="sug">Suggested: shown, as the tab shows it.</span></div>
+  <div class="q"><b>6. Two different values for one detail</b> (two workbooks, two Aadhaar numbers).<br><span class="sug">Suggested: both shown with the "2 values" mark, as in the list; HR keeps one in Edit.</span></div>
+  <div class="q"><b>7. The Excel rows as they were imported</b> (each site's own headings). Today they are the main part of View for an Excel line.<br><span class="sug">Suggested: kept, folded at the bottom of "Other imported columns" as "As imported from Excel", for checking only.</span></div>
+  <div class="q"><b>8. Assets and Documents.</b> Assets block: what the person holds now (tag, type, serial, since), read only, with "Open Assets". Document Checklist: each document Uploaded / Not uploaded; the file itself is opened under Update Existing Employee as today.<br><span class="sug">Suggested: as described.</span></div>
+  <div class="q"><b>9. Buttons.</b> Edit (opens the Edit window of the same person), Print/Export (PDF, Excel, Smart Print: Block · Detail · Entry), Close details.<br><span class="sug">Suggested: all three.</span></div>
+</div>
+<p style="color:#6b6280">Not changed by this: Edit, the list, the tabs, imports, and who may open Employee Master. View stays read only.</p>
+</div>
+
+<script>
+const P=[
+ {name:'Sample Employee One',id:'CMLL99001',site:'Nagpur Corporate Office',desig:'Executive',status:'ACTIVE',src:'Joined through HR Pulse · joining form CMLL99001',
+  blocks:[
+  ['Joining & Personal Details',[['Joining Category','Corporate / HO'],['A-Form No.',''],['Full Name as per Aadhaar','SAMPLE EMPLOYEE ONE'],['Marital Status','Married'],['Father / Spouse Name','Sample Father'],['Date of Birth','14-06-1988'],['Gender','Male'],['Caste / category','General'],['Identification mark',''],['Blood Group','B+'],['Mobile','90000 00001'],['Alternate Mobile',''],['Candidate E-mail','sample.one@example.com'],['Aadhaar No.','1234 5678 9012'],['PAN No.','ABCPX1234K'],['Present Address','12 Sample Road, Nagpur'],['Permanent Address','Village Sample, Tahsil Sample'],['District','Nagpur'],['State','Maharashtra'],['Pincode','440001'],['Reference Type','Employee'],['Reference Name','Sample Referrer'],['Emergency Contact Name','Sample Spouse'],['Emergency Contact Number','90000 00002']]],
+  ['Job & Posting Details',[['Site','Nagpur Corporate Office'],['Department','Commercial'],['Sub-department','General'],['Designation','Executive'],['Grade',''],['Employee Category','Staff'],['Reporting To','Sample Manager / Vice President'],['Joining Date','01-12-2026'],['Shift','General'],['Working Hours','9 hours'],['Weekly Off','Sunday'],['Resident','LOCAL'],['Employment Type','Permanent'],['Probation Period','6 months'],['Confirmation Status','On probation'],['Status','ACTIVE']]],
+  ['Salary Details',[['Salary Scheme','Standard'],['Skill',''],['Monthly Gross Salary','₹45,000'],['Non-HPC Fixed Salary',''],['Camp / Non-Camp',''],['Mess Plan','']]],
+  ['Bank Details',[['Bank Name','State Bank of India'],['Bank Account No','30012345678'],['IFSC Code','SBIN0001234'],['Branch','Sample Branch, Nagpur'],['Payment Mode','Bank transfer']]],
+  ['Statutory & Licence',[['UAN','100200300400'],['PF Account No',''],['ESIC Applicable','No'],['ESIC Account No',''],['Driving Licence No.',''],['DL Valid Upto',''],['VT Certificate No.',''],['VTC Valid Upto',''],['Medical Examination Date','']]],
+  ['Educational Details',[['Qualification','B.Com'],['Board / University','Sample University'],['Institute / College','Sample College'],['Year of Passing','2010'],['Percentage / CGPA','62%']]],
+  ['Family Details',{table:['Name','Relationship','Date of Birth','Dependent'],rows:[['Sample Spouse','Wife','02-03-1990','Yes'],['Sample Child','Son','11-08-2016','Yes']]}],
+  ['Previous Work Experience',{table:['Employer','Designation','From','To','Reason for leaving'],rows:[['Sample Traders Pvt Ltd','Accounts Assistant','04-2012','10-2026','Better opportunity']]}],
+  ['Document Checklist',[['Aadhaar card','Uploaded'],['PAN card','Uploaded'],['Bank passbook / cheque','Uploaded'],['Photo','Uploaded'],['Education certificates','Uploaded'],['Experience letter',''],['Police verification','']]],
+  ['Assets',{table:['Tag','Type','Make / model','Serial','Since'],rows:[['AST-0412','Laptop','Sample Book 14','SN-SAMPLE-01','01-12-2026']]}],
+  ['Other imported columns',[]]]},
+ {name:'Sample Driver Two',id:'CMLL88002',site:'Dudhichua OB East',desig:'Tipper Driver',status:'ACTIVE',src:'Imported from Excel · 2 workbooks',
+  blocks:[
+  ['Joining & Personal Details',[['A-Form No.','738'],['Father / Spouse Name','Sample Father Two'],['Date of Birth','03-01-1991'],['Gender','Male'],['Blood Group',''],['Mobile','90000 00011','filled from the site Excel'],['Candidate E-mail',''],['Aadhaar No.','2222 3333 4444 · 2222 3333 4445','2 values'],['PAN No.',''],['Permanent Address','Village Sample, PS Sample, City Sample'],['District','Singrauli'],['State','Madhya Pradesh'],['Pincode','486889'],['Reference Type',''],['Reference Name','']]],
+  ['Job & Posting Details',[['Site','Dudhichua OB East'],['Department','Driver'],['Designation','Tipper Driver'],['Category','SKILLED'],['Employee Category (site Excel)','Driver'],['Reporting To',''],['Joining Date','15-03-2022'],['Working Hours','12 hours'],['Duty hours (site Excel)','12'],['Weekly Off',''],['Resident','CAMP'],['Status','ACTIVE'],['Status (site Excel)','AUTHORISED']]],
+  ['Salary Details',[['Salary Scheme','HPC'],['Skill','C'],['Monthly Gross Salary',''],['Camp / Non-Camp','Camp'],['Mess Plan','D113 · ₹113 per day']]],
+  ['Bank Details',[['Bank Name','Sample Bank'],['Bank Account No','500012345678'],['IFSC Code','SMPL0000123'],['Branch',''],['Account (site Excel)','SB']]],
+  ['Statutory & Licence',[['UAN','100900800700'],['PF Account No','MP/SMP/00001/123'],['ESIC Account No',''],['Driving Licence No.','MP66 20150001234'],['DL Valid Upto','14-02-2027'],['VT Certificate No.','VT/2024/0456'],['VTC Valid Upto','30-06-2027'],['Medical Examination Date','']]],
+  ['Educational Details',[]],
+  ['Family Details',[]],
+  ['Previous Work Experience',[]],
+  ['Document Checklist',[]],
+  ['Assets',{table:['Tag','Type','Make / model','Serial','Since'],rows:[]}],
+  ['Other imported columns',[['VTC','YES'],['VALID UPTO','30/06/2027'],['EXPIRED','NO'],['RELAY','B'],['REMARK','Sample remark']],
+    [['SL NO','214'],['EMP CODE','CMPL88002'],['NAME OF EMPLOYEE','SAMPLE DRIVER TWO'],['AADHAR NO','2222 3333 4444'],['MOB NO','9000000011'],['CATEGORY','SKILLED']]]]}
+];
+let p=0,b=0,v='all';
+const $=id=>document.getElementById(id);
+const filled=x=>Array.isArray(x)?x.filter(r=>r[1]).length:x.rows.length;
+const total=x=>Array.isArray(x)?x.length:x.rows.length;
+function draw(){
+  const e=P[p];
+  $('av').textContent=e.name.split(' ').map(w=>w[0]).slice(0,2).join('');
+  $('nm').textContent=e.name;$('st').textContent=e.status;
+  $('sub').textContent=[e.id,e.desig,e.site].join(' · ');
+  $('foot').textContent=e.src+'. View is read only; press Edit to change a detail.';
+  $('side').innerHTML=e.blocks.map(([n,x],i)=>{
+    const f=filled(x),t=total(x);
+    const s=Array.isArray(x)?(t?`${f} / ${t}`:'nothing'):(f?`${f} line${f>1?'s':''}`:'nothing');
+    return `<button class="${i===b?'on':''}" data-b="${i}"><em>${i+1}</em><span>${n}</span><small class="${f?'':'none'}">${s}</small></button>`;}).join('');
+  const [n,x,raw]=e.blocks[b];
+  $('bt').textContent=n;
+  const f=filled(x),t=total(x);
+  $('mt').style.width=(t?Math.round(f/t*100):0)+'%';
+  $('cnt').textContent=Array.isArray(x)?(t?`${f} of ${t} filled`:''):'';
+  let h='';
+  if(!Array.isArray(x)){
+    h=x.rows.length?`<table><tr>${x.table.map(c=>`<th>${c}</th>`).join('')}</tr>${x.rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
+      :`<p style="color:#b9772a">Nothing on record in this block.</p>`;
+  }else if(!t){h=`<p style="color:#b9772a">Nothing on record in this block.</p>`;}
+  else{
+    const rows=x.filter(r=>v==='all'||(v==='filled')===!!r[1]);
+    h=rows.length?`<dl>${rows.map(([k,val,mark])=>`<div><dt>${k}</dt><dd class="${val?'':'blank'}">${val||'— not filled'}${mark==='2 values'?'<span class="two">2 values</span>':mark?`<span class="from">${mark}</span>`:''}</dd></div>`).join('')}</dl>`
+      :`<p style="color:#6b6280">No detail of this kind in this block.</p>`;
+  }
+  if(raw)h+=`<details class="raw"><summary>As imported from Excel · Site workbook 1, row 214</summary><dl style="margin-top:8px">${raw.map(([k,val])=>`<div><dt>${k}</dt><dd>${val}</dd></div>`).join('')}</dl></details>`;
+  $('blk').innerHTML=h;
+}
+document.addEventListener('click',ev=>{
+  const t=ev.target.closest('button');if(!t)return;
+  if(t.dataset.p!==undefined){p=+t.dataset.p;b=0;document.querySelectorAll('.who button').forEach(x=>x.classList.toggle('on',x===t));}
+  else if(t.dataset.b!==undefined)b=+t.dataset.b;
+  else if(t.dataset.v){v=t.dataset.v;document.querySelectorAll('.sw button').forEach(x=>x.classList.toggle('on',x===t));}
+  else return;
+  draw();
+});
+draw();
+</script>
+</body>
+</html>
