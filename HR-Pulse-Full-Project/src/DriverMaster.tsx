@@ -11,7 +11,10 @@ import './driver-master.css';
    be as it is"). Closed until it is clicked; nothing is read before that. Two reports, one below the other, each site-wise,
    a click on a site showing its categories (Volvo Driver, Tipper Driver, Excavator Operator …), a click on a number the
    names: A, where the data came from; B, employees left and added, month on month, from the saved salary sheets.
-   The server (server/driver-master.mjs) sends small counted lines, site × category; this file adds them up. */
+   The server (server/driver-master.mjs) sends small counted lines, site × category; this file adds them up.
+   22–23 Dec 2026, the owner on the mockup: "MIS HR enrolled + Excel import in HR + Excel to MIS HR updated = Total
+   employees", and no Drivers / Not drivers split (a click on a site shows its categories, Volvo Driver, Dozer …). An
+   Excel person moves to Excel to MIS HR updated only by the employee form with the RHR's OTP, from 22-12-2026. */
 export type Cell={site:string;group:string;category:string;[figure:string]:string|number};
 type Master={asOf:string;cells:Cell[];updatedRead?:boolean};
 type Change={asOf:string;month:string;months:{key:string;label:string}[];beforeLabel:string;afterLabel:string;payroll:boolean;sites:{site:string;state:string;before:boolean}[];cells:Cell[]};
@@ -20,7 +23,7 @@ type Open=(spec:ListSpec)=>void;
 
 const ALL=['software','excel','updated'];
 const GROUPS=['Drivers','Operators','Helpers','Other staff'];
-const SHOW=[['','All employees'],['yes','Drivers'],['no','Not drivers']] as const;
+export const NAMES={software:'MIS HR enrolled',excel:'Excel import in HR',updated:'Excel to MIS HR updated'} as const;
 export const say=(value:number)=>value.toLocaleString('en-IN');
 export const add=(cells:Cell[],...keys:string[])=>cells.reduce((total,cell)=>total+keys.reduce((sum,key)=>sum+(Number(cell[key])||0),0),0);
 const isList=(value:unknown)=>Boolean(value)&&(Array.isArray((value as {cells?:unknown}).cells)||Array.isArray((value as {sites?:unknown}).sites));
@@ -63,29 +66,25 @@ export function useReport<T>(grant:string,path:string,refresh:number){
 
 /** A · Employees and where their data came from. */
 function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Open;again:()=>void}){
-  const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[drivers,setDrivers]=useState(''),[progress,setProgress]=useState<ListSpec|null>(null);
-  // An Imported from Excel figure opens Update progress here on the page (who has updated, and what); every other figure opens its names.
+  const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[progress,setProgress]=useState<ListSpec|null>(null);
+  // An Excel import in HR figure opens Update progress here on the page (who has updated, and what); every other figure opens its names.
   const openHere:Open=one=>one.k==='driverMaster'&&one.from==='excel'?setProgress(one):open(one);
-  const all=data?.cells||[],mine=(cells:Cell[],which:string)=>cells.filter(cell=>!which||(which==='yes')===(cell.group==='Drivers'));
-  const cells=mine(all,drivers),spec:ListSpec={k:'driverMaster',...(drivers?{drivers}:{})};
-  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false,word=drivers==='yes'?'drivers':drivers==='no'?'not drivers':'employees';
-  const split:Figure[]=drivers||place?[]:[{key:'drivers',label:'Drivers',of:rows=>add(mine(rows,'yes'),...ALL),spec:{k:'driverMaster',drivers:'yes'}},{key:'others',label:'Not drivers',of:rows=>add(mine(rows,'no'),...ALL),spec:{k:'driverMaster',drivers:'no'}}];
+  const cells=data?.cells||[],spec:ListSpec={k:'driverMaster'};
+  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false;
   return <section className="dm-report" aria-label="Employees and where their data came from">
     <h3><b data-smart-print-skip="">A</b>Employees and where their data came from<small role="status">{busy?'Reading…':data?`as of ${data.asOf}`:''}</small></h3>
     {error&&<p role="alert" className="error">{error}</p>}
     {data&&<>
-      <div className="dm-cards">{([['','Total employees'],['yes','Total drivers'],['no','Total not drivers']] as const).map(([which,label])=><div key={label}><strong>{say(add(mine(all,which),...ALL))}</strong>{label}</div>)}</div>
-      <div className="dm-sum"><div><strong>{say(total)}</strong>Total {word}</div><i>−</i><div><strong>{say(software)}</strong>Joined from software</div><i>−</i><div className="dm-new"><strong>{read?say(updated):'not read'}</strong>Updated in software</div><i>=</i><div><strong>{say(total-software-updated)}</strong>Imported from Excel</div></div>
-      <div className="dm-pick" role="group" aria-label="Whom to show">{SHOW.map(([value,label])=><button key={label} type="button" aria-pressed={drivers===value} onClick={()=>setDrivers(value)}>{label}</button>)}</div>
-      <Counted cells={cells} sites={[...new Set(all.map(cell=>cell.site))].sort()} place={place} setPlace={setPlace} open={openHere} empty="Nobody of this kind is at this site." figures={[
-        {key:'total',label:<>Total {word}</>,of:rows=>add(rows,...ALL),spec},...split,
-        {key:'software',label:'Joined from software',of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},
-        {key:'updated',label:'Updated in software',tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}},
-        {key:'excel',label:'Imported from Excel',hint:'Click for the update progress: who has updated, and what',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}}]}/>
+      <div className="dm-sum"><div><strong>{say(software)}</strong>{NAMES.software}</div><i>+</i><div><strong>{say(total-software-updated)}</strong>{NAMES.excel}</div><i>+</i><div className="dm-new"><strong>{read?say(updated):'not read'}</strong>{NAMES.updated}</div><i>=</i><div><strong>{say(total)}</strong>Total employees</div></div>
+      <Counted cells={cells} sites={[...new Set(cells.map(cell=>cell.site))].sort()} place={place} setPlace={setPlace} open={openHere} empty="Nobody of this kind is at this site." figures={[
+        {key:'software',label:NAMES.software,of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},
+        {key:'excel',label:NAMES.excel,hint:'Click for the update progress: who has updated, and what',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}},
+        {key:'updated',label:NAMES.updated,tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}},
+        {key:'total',label:'Total employees',of:rows=>add(rows,...ALL),spec}]}/>
       <PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/>
       {progress&&<UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={()=>setProgress(null)}/>}
-      {!read&&<p className="dash-not-read">Who was updated in the software could not be read just now, so those people are still counted under Imported from Excel. Press Refresh in a minute.</p>}
-      <p className="dash-note">Active employees of the Employee Master, each counted once. A person with a joining form of HR Pulse counts as joined from software, also when an Excel line has the same number. A driver is anyone with "driver" in the designation or category; operators are not drivers. Each employee is in one column only: Joined from software + Updated in software + Imported from Excel = Total. Updated in software: imported from Excel, every detail of the form on the person's card is now on record (Designation, UAN, PAN, Bank name, IFSC, Branch, Account no., Reference type and name, and for drivers, operators and helpers the VT certificate no. and VTC valid upto), and it was saved on a screen of HR Pulse from 21-12-2026, 16:00 (that form after the RHR's OTP, Employee Master › Edit, Update licence); an Excel upload alone does not count. A change of the form that still waits for the RHR's OTP is not saved yet: the person stays under Imported from Excel. Imported from Excel: everybody else imported; its figure opens the update progress: who has updated at each site, what was updated and what is still missing.</p>
+      {!read&&<p className="dash-not-read">Who was moved by the form could not be read just now, so those people are still counted under {NAMES.excel}. Press Refresh in a minute.</p>}
+      <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}: imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories.</p>
     </>}
   </section>;
 }

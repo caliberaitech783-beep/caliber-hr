@@ -65,3 +65,8 @@
 .dash .dm-wait-bar button:disabled{opacity:.55;cursor:not-allowed}
 .dm-wait .dash-chip.bad{white-space:normal;border-radius:10px}
 .dm-wait input[type=checkbox]{width:18px;height:18px}
+/* Serial No. 2, Excel to MIS HR day-wise (ExcelMoved.tsx): the day's total in purple (owner, 22 Dec 2026: "the total done in a day should be marked in a different color"). */
+.dash .em-table th.em-day,.dash .em-table td.em-day{background:#efe6fd;color:#5b21b6;font-weight:800}
+.dash .em-table td.em-day .dash-num{color:#5b21b6}
+.dash .em-table th .dash-link{white-space:normal;text-align:right}
+.em-table tfoot tr.em-left td{color:var(--dash-ink2);font-weight:500;font-size:12.5px}

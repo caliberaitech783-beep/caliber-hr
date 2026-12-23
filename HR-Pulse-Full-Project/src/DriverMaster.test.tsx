@@ -20,37 +20,37 @@ it('is closed and reads nothing until serial number 1 is clicked',()=>{
   expect(screen.getByRole('button',{name:/Driver Master Details/})).toHaveAttribute('aria-expanded','false');
 });
 
-it('A shows total, software and Excel for each site; a site opens its categories; a number opens the names',async()=>{
+/* Owner, 22–23 Dec 2026: MIS HR enrolled + Excel import in HR + Excel to MIS HR updated = Total employees; no Drivers / Not drivers split. */
+it('A shows MIS HR enrolled, Excel import in HR, Excel to MIS HR updated and the total for each site; a site opens its categories; a number opens the names',async()=>{
   const {open,a}=await start();
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','130','100','30','20','7','103']);
-  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent)).toEqual(['','Total','145','115','30','25','7','113']);
-  fireEvent.click(within(a).getByRole('button',{name:'Drivers'}));
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','100','20','7','73']);
-  fireEvent.click(within(a).getByRole('button',{name:'All employees'}));
+  expect([...a.querySelectorAll('thead th')].map(cell=>cell.textContent)).toEqual(['Sr.','Site','MIS HR enrolled','Excel import in HR','Excel to MIS HR updated','Total employees']);
+  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','20','103','7','130']);
+  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent)).toEqual(['','Total','25','113','7','145']);
+  expect(within(a).queryByRole('button',{name:'Drivers'})).toBeNull();
+  expect(within(a).queryByRole('button',{name:'Not drivers'})).toBeNull();
   fireEvent.click(within(a).getByRole('button',{name:'Jayant OB'}));
-  expect(row(a,'Volvo Driver')).toEqual(['Volvo Driver','100','20','7','73']);
-  expect(row(a,'Dozer Operator')).toEqual(['Dozer Operator','30','0','0','30']);
+  expect(row(a,'Volvo Driver')).toEqual(['Volvo Driver','20','73','7','100']);
+  expect(row(a,'Dozer Operator')).toEqual(['Dozer Operator','0','30','0','30']);
   fireEvent.click(within(within(a).getByText('Volvo Driver').closest('tr')!).getByRole('button',{name:'20'}));
   expect(open).toHaveBeenCalledWith({k:'driverMaster',from:'software',place:'Jayant OB',group:'Drivers',category:'Volvo Driver'});
   fireEvent.click(within(a).getByRole('button',{name:'All sites'}));
   expect(within(a).getByText('Sasti OB')).toBeTruthy();
 });
 
-it('A counts the Excel people updated in software, opens their names, and says so when it could not be read',async()=>{
+it('A adds up as the owner wrote it and opens the names of Excel to MIS HR updated',async()=>{
   const {open,a}=await start();
-  expect([...a.querySelectorAll('.dm-sum strong')].map(one=>one.textContent)).toEqual(['145','25','7','113']);
+  expect([...a.querySelectorAll('.dm-sum strong')].map(one=>one.textContent)).toEqual(['25','113','7','145']);
+  expect([...a.querySelectorAll('.dm-sum i')].map(one=>one.textContent)).toEqual(['+','+','=']);
   fireEvent.click(within(within(a).getByText('Jayant OB').closest('tr')!).getByRole('button',{name:'7'}));
   expect(open).toHaveBeenCalledWith({k:'driverMaster',from:'updated',place:'Jayant OB'});
-  fireEvent.click(within(a).getByRole('button',{name:'Not drivers'}));
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','30','0','0','30']);
 });
 
 it('A never shows the updated column as noughts when the Audit Trail was not read',async()=>{
   vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('left-added')?change:{...master,updatedRead:false}) as never);
   const {a}=await start();
-  expect(row(a,'Jayant OB').slice(-2)).toEqual(['not read','103']);
+  expect(row(a,'Jayant OB').slice(-2)).toEqual(['not read','130']);
   expect(a.querySelector('.dm-new strong')!.textContent).toBe('not read');
-  expect(within(a).getByText(/still counted under Imported from Excel/)).toBeTruthy();
+  expect(within(a).getByText(/still counted under Excel import in HR/)).toBeTruthy();
 });
 
 it('B compares the months, and a site whose sheets are not saved is waiting, never "not paid"',async()=>{

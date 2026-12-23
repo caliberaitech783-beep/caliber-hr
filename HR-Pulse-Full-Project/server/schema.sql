@@ -200,3 +200,8 @@ CREATE TABLE IF NOT EXISTS hr_person_form_requests(
 CREATE INDEX IF NOT EXISTS hr_person_form_requests_person ON hr_person_form_requests(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_person_form_requests_waiting ON hr_person_form_requests(requested_at) WHERE status='WAITING';
 CREATE INDEX IF NOT EXISTS hr_person_form_requests_batch ON hr_person_form_requests(batch_id) WHERE batch_id IS NOT NULL;
+-- Owner, 22-23 Dec 2026: a junior HR's change waits for the Site HR's OTP (stage SITE) before the RHR's (stage RHR); the Site HR or the RHR can send it back with a reason (stage BACK).
+ALTER TABLE hr_person_form_requests ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'RHR';
+ALTER TABLE hr_person_form_requests ADD COLUMN IF NOT EXISTS site_hr_ok jsonb;
+ALTER TABLE hr_person_form_requests ADD COLUMN IF NOT EXISTS rejected jsonb;
+ALTER TABLE hr_person_form_batches ADD COLUMN IF NOT EXISTS step text NOT NULL DEFAULT 'RHR';
