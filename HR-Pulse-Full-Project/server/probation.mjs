@@ -51,6 +51,9 @@ export const STEP_LABEL = Object.freeze({hod: 'HOD', director: 'Director'});
 // Escalation (owner, 23 Dec 2026: "add escalation to RHR after 3 days waiting"): once it has waited ESCALATE_DAYS since the
 // last save or decision, the Regional HR of the site's region (a site of no region, an office: both) is told once.
 export const ESCALATE_DAYS = 3;
+// Owner, 23 Dec 2026: "add escalation to directors after 7 days waiting": after DIRECTOR_ESCALATE_DAYS of the same wait the
+// Directors are told once, unless it is waiting for the Directors themselves (they are reminded every day).
+export const DIRECTOR_ESCALATE_DAYS = 7;
 /** The Regional HR logins of a site: its region's, else both. */
 export const probationRhr = siteCode => { const one = siteStaffRegionalHr(siteCode); return (one ? [one] : SITE_STAFF_REGIONAL_HR).map(r => r.username); };
 export const REMIND_HOURS = 24, REMIND_FROM_HOUR = 9, REMIND_TO_HOUR = 19, REMIND_BATCH = 100;
@@ -107,20 +110,20 @@ export function probationNotice(kind, ev, by, remark = '', waiting = null) {
       : kind === 'ready' ? ['HR verifies it and issues the letter under Employee Master › Probation Evaluation.'] : ['Correct it and submit it again: it then goes to the HOD again.'])].join('\n');
 }
 
-function reminderNotice(kind, ev, d, {since, days, escalated = null}) {
+function reminderNotice(kind, ev, d, {since, days, escalated = null, level = 'rhr'}) {
   const f = ev.fields, asks = !escalated && (kind === 'hod' || kind === 'director');
   const rec = (value, period) => `${REC_LABEL[value] || value}${value === 'Extend' && period ? ` by ${period} months` : ''}`;
   const head = {hod: '⏰ PROBATION EVALUATION WAITING – HOD APPROVAL', director: '⏰ PROBATION EVALUATION WAITING – DIRECTOR APPROVAL',
     ready: '⏰ PROBATION EVALUATION WAITING – HR VERIFICATION', back: '⏰ PROBATION EVALUATION SENT BACK – NOT SUBMITTED AGAIN'}[kind];
   const why = f.directorDecision === 'Sent back' ? f.directorRemarks : f.hodDecision === 'Sent back' ? f.hodRemarks : '';
   const stage = {hod: 'the HOD’s approval', director: 'a Director’s approval', ready: 'HR’s verification', back: 'being corrected and submitted again'}[kind];
-  return [escalated ? `⚠️ PROBATION EVALUATION WAITING ${days} DAYS – FOR THE REGIONAL HR` : head, `${ev.no} · ${ev.name} (${ev.employeeId}) · ${ev.site}`,
+  return [escalated ? `⚠️ PROBATION EVALUATION WAITING ${days} DAYS – FOR THE ${level === 'directors' ? 'DIRECTORS' : 'REGIONAL HR'}` : head, `${ev.no} · ${ev.name} (${ev.employeeId}) · ${ev.site}`,
     ...(escalated ? [`Waiting for ${stage}${escalated.length ? `, with ${escalated.join(', ')}` : ''}`] : []),
     `Waiting since ${since}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'})` : ''}`,
     `Score ${d.total} / ${MAX} · appraiser recommends: ${rec(f.recommendation, f.extensionPeriod)}`,
     ...(d.due ? [`Due for confirmation: ${dmy(d.due)}`] : []),
     ...(kind === 'ready' ? [`Final decision: ${d.finalText} · ${d.letter}`] : kind === 'back' ? [`${ev.finalStatus}${why ? `: ${why}` : ''}`] : []),
-    escalated ? 'They are reminded every day. Please follow it up.'
+    escalated ? (level === 'directors' ? `They are reminded every day, and the Regional HR was told after ${ESCALATE_DAYS} days. Please follow it up.` : 'They are reminded every day. Please follow it up.')
       : asks ? 'Approve or send back below. To change the recommendation, open Probation Evaluation in Caliber HR.'
       : kind === 'ready' ? 'HR verifies it and issues the letter under Employee Master › Probation Evaluation.' : 'Correct it and submit it again: it then goes to the HOD again.'].join('\n');
 }
@@ -191,7 +194,7 @@ export function createProbation(pool, {today = indiaDay, closeMessages = closeTe
     const people = [...new Set((to || []).map(x => String(x).toLowerCase()))].filter(x => x && x !== String(by).toLowerCase());
     if (!people.length) return '';
     // A reminder of a step carries the step's key, so it loses its buttons with the step's other messages.
-    const asks = !waiting?.escalated && (kind === 'hod' || kind === 'director'), mark = waiting?.escalated ? 'rhr:' : waiting ? 'remind:' : '';
+    const asks = !waiting?.escalated && (kind === 'hod' || kind === 'director'), mark = waiting?.escalated ? (waiting.level === 'directors' ? 'directors:' : 'rhr:') : waiting ? 'remind:' : '';
     const key = asks ? `${askKey(ev.id)}${kind}:${mark}${Date.now()}` : `probation:${ev.id}:${mark}${kind}:${Date.now()}`;
     await db.query('SAVEPOINT probation_notice');
     try {
@@ -411,22 +414,28 @@ export function createProbation(pool, {today = indiaDay, closeMessages = closeTe
         const waiting = {since: when(since), days: Math.floor((now.getTime() - new Date(since).getTime()) / 864e5)};
         if (await tell(db, kind, ev, to, '', '', (row.approval?.trail || []).length, waiting)) reminded++;
       }
-      // After ESCALATE_DAYS without a save or a decision: the Regional HR, once for that wait, apart from whoever must act.
-      const late = (await db.query(`UPDATE hr_probation_evaluations e SET escalated_at=$1
-        FROM (SELECT id,saved_at AS since FROM hr_probation_evaluations WHERE status='OPEN' AND approval IS NOT NULL
-          AND saved_at<=$1::timestamptz-make_interval(days=>$2::int) AND (escalated_at IS NULL OR escalated_at<saved_at) ORDER BY saved_at LIMIT ${REMIND_BATCH} FOR UPDATE SKIP LOCKED) due
-        WHERE e.id=due.id RETURNING ${COLUMNS},e.fields,due.since`, [now.toISOString(), ESCALATE_DAYS])).rows;
-      let escalated = 0;
-      for (const {fields, since, ...row} of late) {
-        const ev = {...shape(row, ''), fields: clean(fields)}, step = ev.waiting;
-        const kind = step || (ev.finalStatus === 'Ready for HR' ? 'ready' : ev.finalStatus.startsWith('Sent back') ? 'back' : '');
-        if (!kind) continue;
-        const acting = (step ? askedAt(row.approval, step) : [row.approval?.raisedBy]).filter(Boolean).map(x => String(x).toLowerCase());
-        const to = probationRhr(row.siteCode).filter(login => !acting.includes(login));
-        const waiting = {since: when(since), days: Math.floor((now.getTime() - new Date(since).getTime()) / 864e5), escalated: acting};
-        if (await tell(db, kind, ev, to, '', '', 0, waiting)) escalated++;
-      }
-      return {reminded, escalated};
+      // After ESCALATE_DAYS without a save or a decision: the Regional HR; after DIRECTOR_ESCALATE_DAYS: the Directors.
+      // Each once for that wait, and never to whoever must act (they have the daily reminder).
+      const escalate = async (column, days, level, people) => {
+        const late = (await db.query(`UPDATE hr_probation_evaluations e SET ${column}=$1
+          FROM (SELECT id,saved_at AS since FROM hr_probation_evaluations WHERE status='OPEN' AND approval IS NOT NULL
+            AND saved_at<=$1::timestamptz-make_interval(days=>$2::int) AND (${column} IS NULL OR ${column}<saved_at) ORDER BY saved_at LIMIT ${REMIND_BATCH} FOR UPDATE SKIP LOCKED) due
+          WHERE e.id=due.id RETURNING ${COLUMNS},e.fields,due.since`, [now.toISOString(), days])).rows;
+        let told = 0;
+        for (const {fields, since, ...row} of late) {
+          const ev = {...shape(row, ''), fields: clean(fields)}, step = ev.waiting;
+          const kind = step || (ev.finalStatus === 'Ready for HR' ? 'ready' : ev.finalStatus.startsWith('Sent back') ? 'back' : '');
+          if (!kind) continue;
+          const acting = (step ? askedAt(row.approval, step) : [row.approval?.raisedBy]).filter(Boolean).map(x => String(x).toLowerCase());
+          const to = people(row).filter(login => !acting.includes(login));
+          const waiting = {since: when(since), days: Math.floor((now.getTime() - new Date(since).getTime()) / 864e5), escalated: acting, level};
+          if (await tell(db, kind, ev, to, '', '', 0, waiting)) told++;
+        }
+        return told;
+      };
+      const escalated = await escalate('escalated_at', ESCALATE_DAYS, 'rhr', row => probationRhr(row.siteCode));
+      const directors = await escalate('escalated_directors_at', DIRECTOR_ESCALATE_DAYS, 'directors', () => DIRECTORS);
+      return {reminded, escalated, directors};
     });
   }
 
