@@ -238,10 +238,10 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
   const agoWords=at=>{const minutes=Math.max(0,Math.floor((now()-Date.parse(at))/60_000));return minutes<1?'just now':minutes<60?minutes+' min ago':minutes<1440?Math.floor(minutes/60)+' h ago':Math.floor(minutes/1440)+' d ago';};
   const BOXES=new Set(REQUIRED.map(([label])=>label));
   async function progress(ctx,params){
-    const ask=key=>String(params.get(key)||'').slice(0,120),drivers=ask('drivers'),group=ask('group'),category=ask('category'),placeAsked=ask('place'),by=ask('by'),today=ask('day')==='today';
+    const ask=key=>String(params.get(key)||'').slice(0,120),drivers=ask('drivers'),group=ask('group'),category=ask('category'),placeAsked=ask('place'),by=ask('by'),today=ask('day')==='today',cat=ask('cat'),show=['done','all'].includes(ask('show'))?ask('show'):'balance';
     const updated=await updatedOf(ctx),saves=ctx.saves?await ctx.saves():new Map();
-    if(!updated||!saves)return {read:false,sites:[],users:[],people:[]};
-    const place=places(ctx),since=now()-WORKING_NOW_MS,sites=new Map(),users=new Map(),people=[];
+    if(!updated||!saves)return {read:false,sites:[],users:[],people:[],categories:[]};
+    const place=places(ctx),since=now()-WORKING_NOW_MS,sites=new Map(),users=new Map(),people=[],cats=new Map();
     const inDay=save=>!today||save.day===ctx.today;
     for(const person of ctx.active){
       if(sourceOf(person)!=='excel'||(group&&person.group!==group)||(drivers&&(drivers==='yes')!==(person.group==='Drivers'))||(category&&categoryOf(person)!==category))continue;
@@ -252,6 +252,10 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       const line=sites.get(site);line.todo++;if(done)line.done++;else if(last)line.partly++;
       for(const save of mine){if(Date.parse(save.at)>=since)line.now.add(save.by);if(!line.last||save.at>line.last.at)line.last={at:save.at,by:save.by,code:person.code,name:person.name};}
       if(site!==placeAsked)continue;
+      // Step 3 (owner, 23 Dec 2026: "step no 3 should be category wise total, done and balance"): the site's categories.
+      const kind=categoryOf(person);
+      if(!cats.has(kind))cats.set(kind,{category:kind,group:person.group,todo:0,done:0,partly:0});
+      const cell=cats.get(kind);cell.todo++;if(done)cell.done++;else if(last)cell.partly++;
       const status=done?'Completed':last?'Partly':'Not started';
       for(const save of mine.filter(inDay)){
         if(!users.has(save.by))users.set(save.by,{by:save.by,completed:0,partly:0,boxes:new Map(),saves:0,at:'',people:new Set()});
@@ -260,12 +264,13 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       }
       if(credit&&last&&inDay(credit)&&users.has(credit.by))users.get(credit.by)[done?'completed':'partly']++;
       const row=changed=>({code:person.code,name:person.name,designation:person.designation,changed,missing,at:last?showTime(last.at):'',by:credit?.by||'',status,open:{k:'person',id:person.id}});
-      if(by==='*'){if(!done)people.push(row([...new Set(mine.flatMap(save=>save.fields))]));}
+      if(by==='*'){if((!cat||kind===cat)&&(show==='all'||(show==='done')===done))people.push(row([...new Set(mine.flatMap(save=>save.fields))]));}
       else if(by){const own=mine.filter(save=>save.by===by&&inDay(save));if(own.length)people.push({...row([...new Set(own.flatMap(save=>save.fields))]),at:showTime(own[own.length-1].at)});}
     }
     const share=line=>line.todo?Math.round(line.done*100/line.todo):0;
     const top=boxes=>{const count=new Map();for(const field of boxes.values())count.set(field,(count.get(field)||0)+1);return [...count].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,3).map(([field])=>field);};
-    return {read:true,place:sites.has(placeAsked)?placeAsked:'',by:by==='*'||users.has(by)?by:'',
+    return {read:true,place:sites.has(placeAsked)?placeAsked:'',by:by==='*'||users.has(by)?by:'',cat:by==='*'&&cats.has(cat)?cat:'',show:by==='*'?show:'',
+      categories:[...cats.values()].map(cell=>({...cell,balance:cell.todo-cell.done,pct:share(cell)})).sort((a,b)=>b.todo-a.todo||a.category.localeCompare(b.category)),
       sites:[...sites.values()].map(line=>({site:line.site,todo:line.todo,done:line.done,balance:line.todo-line.done,partly:line.partly,pct:share(line),now:[...line.now].sort(),
         last:line.last?agoWords(line.last.at):'',lastAt:line.last?.at||'',lastBy:line.last?.by||'',lastCode:line.last?.code||'',lastName:line.last?.name||''})).sort((a,b)=>b.pct-a.pct||b.done-a.done||a.site.localeCompare(b.site)),
       users:[...users.values()].map(user=>({by:user.by,completed:user.completed,partly:user.partly,boxes:user.boxes.size,saves:user.saves,employees:user.people.size,last:agoWords(user.at),lastAt:user.at,now:Date.parse(user.at)>=since,top:top(user.boxes)}))

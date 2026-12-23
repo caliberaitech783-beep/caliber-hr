@@ -192,6 +192,15 @@ test('update progress: sites best first, the logins of a site, the employees of 
     assert.deepEqual(hers.people[0].open,{k:'person',id:PEOPLE[0].id});
     const left=await one.report('update-progress',{place:'Majri OB',by:'*'});
     assert.deepEqual(left.people.map(row=>[row.code,row.status]),[['CMLL5','Partly'],['CMLL6','Not started']]);
+    // Step 3 (owner, 23 Dec 2026): the site's categories with Total, Done and Balance; a figure lists those names.
+    assert.deepEqual(left.categories.map(cell=>[cell.category,cell.todo,cell.done,cell.balance,cell.partly]).sort(),
+      site.categories.map(cell=>[cell.category,cell.todo,cell.done,cell.balance,cell.partly]).sort());
+    assert.equal(site.categories.reduce((sum,cell)=>sum+cell.todo,0),3);assert.equal(site.categories.reduce((sum,cell)=>sum+cell.done,0),1);
+    const doneCat=site.categories.find(cell=>cell.done).category;
+    const doneList=await one.report('update-progress',{place:'Majri OB',by:'*',cat:doneCat,show:'done'});
+    assert.deepEqual([doneList.cat,doneList.show,doneList.people.map(row=>row.code)],[doneCat,'done',['CMLL1']]);
+    const allList=await one.report('update-progress',{place:'Majri OB',by:'*',show:'all'});
+    assert.deepEqual(allList.people.map(row=>row.code).sort(),['CMLL1','CMLL5','CMLL6']);
     // Today only: yesterday's saves are left out of the logins and of their employees.
     const today=await one.report('update-progress',{place:'Majri OB',by:'anita',day:'today'});
     assert.deepEqual(today.users.map(user=>[user.by,user.completed,user.partly,user.boxes,user.saves]),[['bharat',1,0,1,2],['anita',0,1,1,1]]);
@@ -200,7 +209,7 @@ test('update progress: sites best first, the logins of a site, the employees of 
     assert.deepEqual((await one.report('update-progress',{group:'Helpers',place:'Majri OB'})).sites.map(line=>[line.site,line.todo]),[['Majri OB',2]]);
     assert.ok(!JSON.stringify([got,site,hers,left]).match(/100200300400|ABCPS1234K/),'no number is sent');
     // The Audit Trail not read: said so, never noughts.
-    assert.deepEqual(await make(NOV,{updated:null,saves}).report('update-progress'),{read:false,sites:[],users:[],people:[]});
+    assert.deepEqual(await make(NOV,{updated:null,saves}).report('update-progress'),{read:false,sites:[],users:[],people:[],categories:[]});
     assert.equal((await make(NOV,{updated,saves:null}).report('update-progress')).read,false);
   }finally{for(const index of [0,4,5,7])for(const key of [...Object.keys(all),...Object.keys(vtc)])delete PEOPLE[index][key];}
 });

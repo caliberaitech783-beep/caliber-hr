@@ -16,6 +16,20 @@ Owner, 23 December 2026, with his file `probation_evaluation.html`: "create it b
 - **Not built**: the confirmation / extension / termination letter itself (the form names which one and takes its ref. no.); days absent and late marks from the locked attendance; changing the employee's status in Employee Master on a termination; a list of people whose probation falls due; the employee's photo.
 - Checked by tests, the server scenario also on a local PostgreSQL engine (PGlite), and the form in a browser on a stand-in page (lookup, draft, submit, HOD, HR closing). Not opened inside HR Pulse with a real sign-in, and not on the live data.
 - `server/probation.test.mjs`, `server/probation-postgres.test.mjs` (both in the API deploy lists), `server/app.test.mjs` and `src/ProbationEvaluation.test.tsx` check it.
+# Top bar: Dashboard button left of Sign out (23 December 2026)
+
+Owner, 23 December 2026, with a picture of the top bar: "On the left side of sign out, give the option to click dashboard. Whenever at any position we click dashboard, it should bring us to the dashboard."
+
+- **Dashboard** (`src/Workspace.tsx`, `header-dashboard`, `openDashboard`) opens HR Analytics on its first view (Overview) from any page; pressed on HR Analytics itself it closes whatever is open there and starts afresh. A login without the dashboard does not see it.
+- On a narrow bar its word goes with Sign out's and the picture stays (`src/styles.css`, "Top bar"). Test: `src/headerLayout.test.tsx`.
+
+# Update progress: Step 3 category-wise total, done and balance (23 December 2026)
+
+Owner, 23 December 2026, with the Update progress employee list on his screen: "step no 3 should be category wise total, done and balance, it is missing … and then further drill down steps should happen."
+
+- **Step 3** (`src/UpdateProgress.tsx` `Categories`; `server/driver-master.mjs` `progress` → `categories`): for the site pressed, one line per category with Total (everybody from Excel), Done (moved to Excel to MIS HR updated), Balance (still under Excel import in HR), partly filled and Done %, with a Total line. Each Total, Done and Balance figure, also on the Total line, opens its names.
+- **Step 4** is the employee list (was Step 3): by a login (Step 2), or by a figure of Step 3 (`by=*` with `cat` and `show` = balance, done or all). A name opens the person's card and form, as before.
+- Tests: `server/driver-master.test.mjs`, `src/UpdateProgress.test.tsx`.
 
 # Employee Master's Excel files: every column, in the page's order (23 December 2026)
 
