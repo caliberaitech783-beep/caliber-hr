@@ -331,7 +331,7 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       .sort((a,b)=>a.day.localeCompare(b.day)||a.site.localeCompare(b.site)||a.name.localeCompare(b.name));
     const named=[spec.day&&showDay(spec.day),spec.place,spec.category].filter(Boolean).map(part=>' · '+part).join('');
     return answer(SOURCE_NAMES.updated+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['on','Moved on'],['by','Saved by'],['fields','Boxes changed']],
-      rows.map(({day:_d,category:_c,...row})=>row),'Press a name for what the form changed: before and after.');
+      rows.map(({day:_d,category:_c,...row})=>row),rows.length?'Press a name for what the form changed: before and after.':'Nobody has moved here yet. An employee appears here once the form is saved with the RHR\'s OTP; press the name then for what the form changed.');
   }
 
   /** The names behind one figure: {k:'driverMaster',from} or {k:'leftAdded',what,of}, with place, category, group, drivers. */
