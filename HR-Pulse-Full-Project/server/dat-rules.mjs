@@ -254,14 +254,21 @@ function reversedKeyDays(ordered, duties, alone, wh) {
   let changed = false;
   for (const [date, day] of byDate) {
     if (date < REVERSED_KEYS_FROM || day.length < 2) continue;
-    const [morning, ...rest] = day, last = day.at(-1);
-    if (!isOut(morning.key) || Number(morning.at.slice(11, 13)) >= 12) continue;
-    if (!rest.every(p => isIn(p.key) && Number(p.at.slice(11, 13)) >= 12 && alone.some(a => a.punch === p))) continue;
-    if (!duties.some(d => d.out === morning && d.date < date) || duties.some(d => d.date === date)) continue;
+    const morning = day[0], last = day.at(-1), pm = p => Number(p.at.slice(11, 13)) >= 12;
+    if (!isOut(morning.key) || pm(morning)) continue;
+    // A key pressed twice is one press (23 Dec 2026, CMLL21379: 07:37 AM Out, Out; 07:49 PM Out, Out, In, In): the
+    // morning Out pressed again within SINGLE_PRESS_SECONDS is the same Out, and an evening Out with an In pressed
+    // within SINGLE_PRESS_SECONDS after it is the In (the last press counts).
+    const again = day.findIndex(p => !isOut(p.key) || pm(p) || seconds(p.at) - seconds(morning.at) > SINGLE_PRESS_SECONDS);
+    const first = again < 0 ? day : day.slice(0, again), rest = again < 0 ? [] : day.slice(again);
+    if (!rest.length || !isIn(last.key)) continue;
+    if (!rest.every(p => pm(p) && alone.some(a => a.punch === p)
+      && (isIn(p.key) || rest.some(q => isIn(q.key) && q.at >= p.at && seconds(q.at) - seconds(p.at) <= SINGLE_PRESS_SECONDS)))) continue;
+    if (!duties.some(d => first.includes(d.out) && d.date < date) || duties.some(d => d.date === date)) continue;
     const minutes = Math.floor((seconds(last.at) - seconds(morning.at)) / 60);
     if (minutes > MAX_DUTY_MINUTES || rateMinutes(minutes, wh).status !== 'P') continue;
     for (const p of rest) alone.splice(alone.findIndex(a => a.punch === p), 1);
-    duties.push({date, in: morning, out: last, minutes, extra: rest.slice(0, -1), firstLast: true, reversedKeys: true});
+    duties.push({date, in: morning, out: last, minutes, extra: [...first.slice(1), ...rest.slice(0, -1)], firstLast: true, reversedKeys: true});
     changed = true;
   }
   if (changed) duties.sort((x, y) => x.in.at.localeCompare(y.in.at));
@@ -388,7 +395,7 @@ const dutyText = d => {
     : d.changeoverKeys ? ` (roster change: keys ${d.changeoverKeys} read as In → Out)` : '';
   return `${dayLabel(d.in.at.slice(0, 10))} ${clock(d.in.at)} → ${sameDay ? '' : dayLabel(d.out.at.slice(0, 10)) + ' '}${clock(d.out.at)} = ${hm(d.minutes)}${whole}${wrong}${change}`;
 };
-const extraText = (d, p) => d.reversedKeys ? `${punchText(p)} → (In pressed again, not cut)` : d.firstLast ? `${punchText(p)} → (in between: out and back, not cut)`
+const extraText = (d, p) => d.reversedKeys ? `${punchText(p)} → (${isIn(p.key) ? 'In' : 'Out'} pressed again, not cut)` : d.firstLast ? `${punchText(p)} → (in between: out and back, not cut)`
   : `${punchText(p)} → (extra ${isIn(p.key) ? 'In: first In taken' : 'Out: last Out taken'})`;
 const punchText = p => `${dayLabel(p.at.slice(0, 10))} ${clock(p.at)} ${isIn(p.key) ? 'In' : isOut(p.key) ? 'Out' : 'key ' + (p.key || 'blank')}`;
 

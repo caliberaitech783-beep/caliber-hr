@@ -623,3 +623,19 @@ test('Rule 13: a day worker who presses Out on arrival and In on leaving is P on
   // Before 1 Dec 2026 nothing changes.
   assert.equal(day([p('2026-11-01 19:29', IN), p('2026-11-02 07:32', OUT), p('2026-11-02 19:29', IN)], {dates: ['2026-11-01', '2026-11-02'], wh: 12})[1].reversedKeys, undefined);
 });
+
+test('Rule 13: keys pressed twice, and Out then In pressed together on leaving, still read as the day shift (CMLL21379, 8 Dec 2026)', () => {
+  const at = (date, time, key) => p(`2026-12-${date} ${time}`, key);
+  const dates = ['2026-12-07', '2026-12-08'];
+  // 8 Dec: 07:37 AM Out, Out; 07:49 PM Out, Out, In, In. The night before is closed by the morning Out; no punch on 9 Dec.
+  const punches = [at('07', '19:40', IN), at('08', '07:37:05', OUT), at('08', '07:37:09', OUT),
+    at('08', '19:49:02', OUT), at('08', '19:49:06', OUT), at('08', '19:49:11', IN), at('08', '19:49:15', IN)];
+  const days = day(punches, {dates, wh: 12});
+  assert.deepEqual(days.map(d => [d.status, Boolean(d.reversedKeys)]), [['P', false], ['P', true]]);
+  assert.equal(hm(days[1].minutes), '12:12');
+  assert.ok(days[1].calc[0].includes('8 Dec 07:37 AM → 07:49 PM = 12:12 (keys reversed'), days[1].calc[0]);
+  // The evening pressed Out only (no In after it) is not read this way: it stays with Rule 5e (same key AM → PM).
+  assert.equal(day([at('07', '19:40', IN), at('08', '07:37', OUT), at('08', '19:49:02', OUT), at('08', '19:49:06', OUT)], {dates, wh: 12})[1].reversedKeys, undefined);
+  // An Out long before the evening In is not a double press: read as before (13:00 → 19:49 by Rule 11), not as keys reversed.
+  assert.equal(day([at('07', '19:40', IN), at('08', '07:37', OUT), at('08', '13:00', OUT), at('08', '19:49', IN)], {dates, wh: 12})[1].reversedKeys, undefined);
+});
