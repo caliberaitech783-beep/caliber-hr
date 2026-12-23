@@ -208,3 +208,18 @@ test('the eSSL punch post reaches its service without a sign-in, by POST only',a
   assert.equal((await fetch(url+'/api/integrations/essl/punches')).status,405);
  },{service});
 });
+
+// Employee Master › Probation Evaluation (probation.mjs, 23 Dec 2026): known before sign-in, then the read and the save reach the service.
+test('Probation Evaluation answers through the API: sign-in first, then the register and a save',async()=>{
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  assert.equal((await fetch(url+'/api/probation')).status,401);
+ });
+ const seen=[];
+ await withSignedInApi({probation:async(profile,params)=>{seen.push([profile.actor,params.get('find')]);return {evaluations:[]};},
+  probationAction:async(profile,input)=>{seen.push([profile.actor,input.action]);return {saved:true};}},async url=>{
+  assert.deepEqual(await (await fetch(url+'/api/probation?find=CMLL1001',{headers:grant})).json(),{evaluations:[]});
+  const response=await fetch(url+'/api/probation',{method:'POST',headers:{...grant,'Content-Type':'application/json'},body:JSON.stringify({action:'save',fields:{}})});
+  assert.deepEqual([response.status,await response.json()],[200,{saved:true}]);
+  assert.deepEqual(seen,[['vinod','CMLL1001'],['vinod','save']]);
+ });
+});

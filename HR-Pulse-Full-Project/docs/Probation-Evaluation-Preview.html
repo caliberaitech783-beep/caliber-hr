@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Probation Evaluation Form – Caliber Mining and Logistics Limited</title>
+<style>
+  :root {
+    --brand: #4b2a8a; --brand-2: #6a2db8; --accent: #b8256b;
+    --ink: #1b1f2a; --muted: #5f6675; --faint: #8b91a0;
+    --line: #e1e4eb; --line-2: #cfd4de; --bg: #f3f4f8; --card: #ffffff; --soft: #f7f8fb; --tint: #f3effa;
+    --ok: #1a7445; --ok-bg: #e6f4ec; --warn: #8a5a00; --warn-bg: #fdf3dc; --bad: #b3261e; --bad-bg: #fbe9e7;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, Arial, sans-serif; font-size: 14px; line-height: 1.5; }
+  .hidden { display: none !important; }
+  .print-only { display: none; }
+  :focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+
+  /* ---------- Document header ---------- */
+  .mast { background: linear-gradient(100deg, #2f1a5c 0%, var(--brand) 55%, #7a2f8f 100%); color: #fff; }
+  .mast-in { max-width: 1280px; margin: 0 auto; padding: 18px 28px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .mast img { height: 44px; width: auto; background: #fff; border-radius: 8px; padding: 5px; }
+  .mast .co { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; opacity: .82; }
+  .mast h1 { margin: 2px 0 0; font-size: 22px; font-weight: 600; letter-spacing: .01em; }
+  .mast .grow { flex: 1; min-width: 220px; }
+  .ctrl { display: grid; grid-template-columns: auto auto; gap: 2px 14px; font-size: 12.5px;
+    background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.22); border-radius: 8px; padding: 10px 14px; }
+  .ctrl dt { opacity: .75; } .ctrl dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .conf { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; border: 1px solid rgba(255,255,255,.5);
+    border-radius: 4px; padding: 2px 8px; margin-left: 10px; vertical-align: 3px; font-weight: 600; }
+
+  /* ---------- Stepper ---------- */
+  .steps-wrap { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .steps { max-width: 1280px; margin: 0 auto; padding: 12px 28px; display: flex; gap: 6px; list-style: none; overflow-x: auto; }
+  .steps li { flex: 1; min-width: 150px; display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  .steps li + li::before { content: ""; flex: 0 0 22px; height: 1px; background: var(--line-2); }
+  .steps .dot { flex: 0 0 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; background: #fff; }
+  .steps b { display: block; font-size: 12.5px; font-weight: 600; color: inherit; white-space: nowrap; }
+  .steps small { display: block; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+  .steps li.done { color: var(--ok); } .steps li.done .dot { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .steps li.now { color: var(--brand); } .steps li.now .dot { border-color: var(--brand); background: var(--tint); }
+  .steps li.flag { color: var(--bad); } .steps li.flag .dot { border-color: var(--bad); background: var(--bad-bg); }
+  .steps li.skip .dot { border-style: dashed; }
+
+  /* ---------- Layout ---------- */
+  .page { max-width: 1280px; margin: 0 auto; padding: 22px 28px 40px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 16px; }
+  .card > header { display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-bottom: 1px solid var(--line); }
+  .card > header .no { flex: 0 0 26px; height: 26px; border-radius: 6px; background: var(--tint); color: var(--brand); font-weight: 700; font-size: 12.5px; display: grid; place-items: center; }
+  .card > header h2 { margin: 0; font-size: 15px; font-weight: 600; flex: 1; }
+  .card > header p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .card .body { padding: 18px 20px 20px; }
+  .tag { font-size: 11.5px; font-weight: 600; border-radius: 20px; padding: 3px 10px; white-space: nowrap; background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+  .tag.role { background: var(--tint); color: var(--brand); border-color: #ddd0f3; }
+  .tag.req { background: var(--bad-bg); color: var(--bad); border-color: #f3c9c5; }
+
+  /* ---------- Fields ---------- */
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; }
+  .f { display: block; min-width: 0; }
+  .f.w2 { grid-column: span 2; } .f.w4 { grid-column: 1 / -1; }
+  .f > span { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+  .f.req > span::after, .req-label::after { content: " *"; color: var(--accent); }
+  input[type=text], input[type=date], input[type=number], select, textarea {
+    font: inherit; color: var(--ink); width: 100%; background: #fff; border: 1px solid var(--line-2); border-radius: 6px; padding: 8px 10px; min-height: 38px; }
+  input::placeholder, textarea::placeholder { color: #a3a8b4; }
+  input:hover, select:hover, textarea:hover { border-color: #aab0bd; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand-2); box-shadow: 0 0 0 3px rgba(106,45,184,.14); }
+  input:disabled, select:disabled { background: var(--soft); color: var(--faint); cursor: not-allowed; }
+  input.filled, select.filled { background: #faf8fe; border-color: #d6c8ef; }
+  select { appearance: none; cursor: pointer; padding-right: 30px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235f6675' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; }
+  textarea { resize: vertical; min-height: 64px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  output, .auto { display: flex; align-items: center; min-height: 38px; padding: 8px 10px; border-radius: 6px; background: var(--soft);
+    border: 1px dashed var(--line-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+  output:empty::before { content: "—"; color: var(--faint); font-weight: 400; }
+  .hint { display: block; font-size: 12px; margin-top: 4px; color: var(--muted); min-height: 1em; }
+  .hint.ok { color: var(--ok); } .hint.bad { color: var(--bad); }
+  .sub { grid-column: 1 / -1; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 14px; }
+
+  /* ---------- Find bar ---------- */
+  .find { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 20px; }
+  .find strong { font-size: 13.5px; }
+  .find input { max-width: 220px; }
+  .find p { margin: 0; flex: 1 1 320px; font-size: 12.5px; color: var(--muted); }
+
+  .photo { display: flex; gap: 16px; align-items: center; padding: 0 0 16px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .avatar { flex: 0 0 64px; height: 64px; border-radius: 50%; background: var(--tint); color: var(--brand); display: grid; place-items: center;
+    font-size: 22px; font-weight: 600; overflow: hidden; }
+  .avatar:empty::before { content: "?"; color: #c3b6de; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .who b { font-size: 16px; font-weight: 600; display: block; } .who span { color: var(--muted); font-size: 13px; }
+
+  /* ---------- Buttons ---------- */
+  .btn { font: inherit; font-weight: 600; border: 1px solid var(--brand); border-radius: 6px; padding: 8px 18px; min-height: 38px; cursor: pointer;
+    color: #fff; background: var(--brand); }
+  .btn:hover { background: #3d2172; }
+  .btn.ghost { background: #fff; color: var(--brand); border-color: var(--line-2); }
+  .btn.ghost:hover { background: var(--tint); border-color: #cdbdea; }
+  .btn.quiet { background: none; border-color: transparent; color: var(--muted); }
+  .btn.quiet:hover { background: var(--soft); color: var(--ink); }
+
+  /* ---------- Rating ---------- */
+  .scale { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+  .scale b { color: var(--ink); display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: var(--soft); border: 1px solid var(--line); font-size: 11.5px; margin-right: 5px; }
+  .wrap { overflow-x: auto; }
+  table.rate { width: 100%; border-collapse: collapse; min-width: 760px; }
+  .rate th { text-align: left; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600;
+    padding: 8px 10px; border-bottom: 1px solid var(--line-2); background: var(--soft); }
+  .rate td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .rate .n { width: 44px; text-align: center; color: var(--faint); }
+  .rate .a b { display: block; font-weight: 600; } .rate .a span { font-size: 12.5px; color: var(--muted); }
+  .rate .pts { width: 64px; text-align: center; }
+  .rate td.pts { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .rate tfoot td { border-bottom: 0; background: var(--soft); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; background: #fff; }
+  .seg label { position: relative; cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+  .seg span { display: grid; place-items: center; width: 36px; height: 34px; font-weight: 600; color: var(--muted); border-left: 1px solid var(--line); }
+  .seg label:first-child span { border-left: 0; }
+  .seg label:hover span { background: var(--tint); }
+  .seg input:checked + span { background: var(--brand); color: #fff; }
+  .seg input:focus-visible + span { outline: 2px solid var(--brand-2); outline-offset: -2px; }
+
+  .bar { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-top: 14px;
+    background: var(--soft); border: 1px solid var(--line); border-radius: 6px; }
+  .bar.ok { background: var(--ok-bg); color: var(--ok); border-color: #bfe3cd; }
+  .bar.warn { background: var(--warn-bg); color: var(--warn); border-color: #f1dca6; }
+  .bar.bad { background: var(--bad-bg); color: var(--bad); border-color: #f3c9c5; }
+  .note { font-size: 13px; padding: 10px 14px; margin-top: 14px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); border: 1px solid #f1dca6; }
+  .errors { background: var(--bad-bg); color: var(--bad); border: 1px solid #f3c9c5; border-radius: var(--radius); padding: 14px 20px; margin-bottom: 16px; }
+  .errors ul { margin: 6px 0 0; padding-left: 18px; columns: 2; column-gap: 28px; }
+  .okbox { background: var(--ok-bg); color: var(--ok); border: 1px solid #bfe3cd; border-radius: var(--radius); padding: 14px 20px; margin-bottom: 16px; font-weight: 600; }
+
+  /* ---------- Actions ---------- */
+  .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 20px; }
+  .actions .spacer { flex: 1; }
+  .drafts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+  .drafts select { width: auto; min-width: 260px; }
+  .draft-msg { font-size: 12.5px; color: var(--muted); margin: 0; }
+  .draft-msg.ok { color: var(--ok); } .draft-msg.bad { color: var(--bad); }
+
+  /* ---------- Summary ---------- */
+  .side { position: sticky; top: 70px; }
+  .side .card .body { padding: 16px 18px; }
+  .side h3 { margin: 0 0 12px; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .ring { display: grid; place-items: center; position: relative; margin: 2px auto 10px; width: 132px; height: 132px; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 10; }
+  .ring .track { stroke: var(--line); } .ring .val { stroke: var(--faint); stroke-linecap: round; transition: stroke-dashoffset .3s, stroke .3s; }
+  .ring.ok .val { stroke: var(--ok); } .ring.warn .val { stroke: #c98a00; } .ring.bad .val { stroke: var(--bad); }
+  .ring div { position: absolute; text-align: center; }
+  .ring b { font-size: 30px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; } .ring span { display: block; font-size: 12px; color: var(--muted); }
+  .verdict { text-align: center; font-weight: 600; margin-bottom: 4px; } .verdict small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; }
+  .bands { display: grid; grid-template-columns: 12fr 6fr 6fr; gap: 3px; margin-top: 12px; font-size: 11px; color: var(--muted); text-align: center; }
+  .bands i { display: block; height: 5px; border-radius: 3px; margin-bottom: 3px; }
+  .bands .b1 i { background: var(--bad); } .bands .b2 i { background: #c98a00; } .bands .b3 i { background: var(--ok); }
+  dl.kv { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 9px 10px; font-size: 13px; }
+  dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  dl.kv dd:empty::before { content: "—"; color: var(--faint); font-weight: 400; }
+
+  .foot { max-width: 1280px; margin: 0 auto; padding: 0 28px 30px; font-size: 12px; color: var(--faint); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  @media (max-width: 1040px) {
+    .page { grid-template-columns: 1fr; } .side { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .side .card { margin: 0; }
+  }
+  @media (max-width: 760px) {
+    .mast-in, .steps, .page, .foot { padding-left: 14px; padding-right: 14px; }
+    .grid { grid-template-columns: 1fr 1fr; } .errors ul { columns: 1; }
+  }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .f.w2 { grid-column: 1 / -1; } }
+
+  @media print {
+    @page { size: A4; margin: 12mm; }
+    body { background: #fff; font-size: 11px; }
+    .mast { background: none; color: var(--ink); border-bottom: 2px solid var(--brand); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .mast-in { padding: 0 0 8px; } .mast img { padding: 0; }
+    .ctrl { border-color: var(--line-2); background: none; } .conf { border-color: var(--ink); }
+    .steps-wrap, .side, .find-card, .actions-card, .errors, .okbox, .hint, .foot .scr { display: none !important; }
+    .page { display: block; padding: 10px 0 0; }
+    .card { break-inside: avoid; border-radius: 0; margin-bottom: 8px; }
+    .card > header { padding: 6px 10px; background: var(--tint); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .card .body { padding: 10px; } .grid { gap: 8px 10px; }
+    input[type=text], input[type=date], input[type=number], select, textarea, output { min-height: 0; padding: 3px 6px; border-color: var(--line); background: none !important; }
+    select { background-image: none; }
+    .seg span { width: 24px; height: 22px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .print-only { display: block; }
+    .sign { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 34px; break-inside: avoid; }
+    .sign div { border-top: 1px solid var(--ink); padding-top: 4px; font-size: 10px; } .sign b { display: block; }
+    .foot { padding: 14px 0 0; }
+  }
+</style>
+</head>
+<body>
+<div class="mast">
+  <div class="mast-in">
+    <img src="../public/employee-letter-logo-mark.png" alt="" onerror="this.remove()">
+    <div class="grow">
+      <div class="co">Caliber Mining and Logistics Limited · Human Resources</div>
+      <h1>Probation Evaluation Form <span class="conf">Confidential</span></h1>
+    </div>
+    <dl class="ctrl">
+      <dt>Form No.</dt><dd id="formNo">Assigned on submit</dd>
+      <dt>Date</dt><dd id="today"></dd>
+    </dl>
+  </div>
+</div>
+
+<div class="steps-wrap"><ol class="steps" id="steps"></ol></div>
+
+<form id="pf" novalidate>
+<div class="page">
+<main>
+  <div class="okbox hidden" id="done" role="status"></div>
+  <div class="errors hidden" id="errors" role="alert"></div>
+
+  <section class="card find-card">
+    <div class="find">
+      <strong>Find employee</strong>
+      <input type="text" id="searchId" placeholder="Employee ID" autocomplete="off" aria-label="Employee ID to find">
+      <button type="button" class="btn" id="fetchBtn">Fetch details</button>
+      <p>An employee ID entered anywhere on this form (employee, appraiser, HOD, director or HR) fills in that person’s details. Fetched details can still be edited.</p>
+    </div>
+  </section>
+
+  <!-- 1 -->
+  <section class="card" id="s1">
+    <header><span class="no">1</span><h2>Employee details</h2><span class="tag">By HR</span></header>
+    <div class="body">
+      <div class="photo"><div class="avatar" id="avatar"></div>
+        <div class="who"><b id="whoName">Employee not selected</b><span id="whoLine">Enter the employee ID to begin</span></div></div>
+      <div class="grid">
+        <label class="f req"><span>Employee ID</span><input type="text" name="employeeId" id="employeeId" data-lookup="employee" placeholder="Enter ID to fetch details"><small class="hint"></small></label>
+        <label class="f req w2"><span>Employee name</span><input type="text" name="employeeName"></label>
+        <label class="f req"><span>Designation</span><input type="text" name="designation"></label>
+        <label class="f req"><span>Department</span><input type="text" name="department"></label>
+        <label class="f req"><span>Location / site</span><input type="text" name="location"></label>
+        <label class="f req"><span>Date of joining</span><input type="date" name="dateOfJoining"></label>
+        <label class="f req"><span>Probation period</span><select name="probationMonths">
+          <option value="">Select</option><option value="3">3 months</option><option value="6">6 months</option></select></label>
+        <label class="f req"><span>Appraiser emp. ID</span><input type="text" name="appraiserEmpId" data-lookup="appraiser" placeholder="Reporting manager’s ID"><small class="hint"></small></label>
+        <div class="f req w2"><span>Appraiser (reporting manager)</span><div class="pair">
+          <input type="text" name="appraiserName" placeholder="Name" aria-label="Appraiser name">
+          <input type="text" name="appraiserDesignation" placeholder="Designation" aria-label="Appraiser designation"></div></div>
+        <div class="f"><span>Due date of confirmation</span><output id="dueDate"></output></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="card" id="s2">
+    <header><span class="no">2</span><h2>Probation history</h2><span class="tag">By HR</span></header>
+    <div class="body"><div class="grid">
+      <label class="f req"><span>Extended earlier</span><select name="extendedEarlier"><option value="">Select</option><option>No</option><option>Yes</option></select></label>
+      <label class="f"><span>Number of extensions</span><select name="extensionCount" disabled><option value="">Select</option><option>1</option><option>2</option><option>3</option></select></label>
+      <label class="f req hidden" data-row="lastExt"><span>Last extension from</span><input type="date" name="extendedFrom"></label>
+      <label class="f req hidden" data-row="lastExt"><span>Last extension to</span><input type="date" name="extendedTo"></label>
+    </div></div>
+  </section>
+
+  <!-- 3 -->
+  <section class="card" id="s3">
+    <header><span class="no">3</span><h2>Attendance &amp; discipline</h2><span class="tag">By HR</span></header>
+    <div class="body"><div class="grid">
+      <label class="f"><span>Days absent</span><input type="number" min="0" name="daysAbsent" placeholder="During probation"></label>
+      <label class="f"><span>Late marks</span><input type="number" min="0" name="lateMarks"></label>
+      <label class="f req"><span>Disciplinary record</span><select name="disciplinary">
+        <option value="">Select</option><option>None</option><option>Verbal warning</option><option>Written warning</option>
+        <option>Show cause notice</option><option>Accident / safety incident</option><option>Suspension</option></select></label>
+      <label class="f req"><span>Induction &amp; safety training</span><select name="training">
+        <option value="">Select</option><option>Completed</option><option>Partially completed</option><option>Not completed</option></select></label>
+      <label class="f req w4 hidden" id="discRow"><span>Incident details</span><input type="text" name="disciplinaryDetails" placeholder="What happened and when"></label>
+    </div></div>
+  </section>
+
+  <!-- 4 -->
+  <section class="card" id="s4">
+    <header><span class="no">4</span><h2>Performance rating</h2><span class="tag role">By appraiser</span></header>
+    <div class="body">
+      <div class="scale" id="scale"></div>
+      <div class="wrap"><table class="rate">
+        <thead><tr><th class="n">#</th><th>Attribute</th><th>Rating</th><th class="pts">Points</th><th>Comment</th></tr></thead>
+        <tbody id="rateBody"></tbody>
+        <tfoot><tr><td colspan="3" style="text-align:right">Total</td><td class="pts" id="total">0</td><td>out of 24 · minimum 18 for confirmation</td></tr></tfoot>
+      </table></div>
+      <div class="bar" id="scoreBar"><span id="scoreText">Rate all six attributes.</span><b id="suggestText"></b></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="card" id="s5">
+    <header><span class="no">5</span><h2>Appraiser’s assessment</h2><span class="tag role">By appraiser</span></header>
+    <div class="body"><div class="grid">
+      <label class="f w2"><span>Key strengths</span><textarea name="strengths"></textarea></label>
+      <label class="f w2"><span>Areas for improvement</span><textarea name="improvements"></textarea></label>
+      <label class="f req w4"><span>Overall remarks</span><textarea name="remarks"></textarea></label>
+    </div></div>
+  </section>
+
+  <!-- 6 -->
+  <section class="card" id="s6">
+    <header><span class="no">6</span><h2>Recommendation</h2><span class="tag role">By appraiser</span></header>
+    <div class="body">
+      <div class="grid">
+        <label class="f req"><span>Recommendation</span><select name="recommendation">
+          <option value="">Select</option><option value="Confirm">Confirm</option>
+          <option value="Extend">Extend probation</option><option value="Terminate">Terminate</option></select></label>
+        <div class="f"><span>Effective date</span><output id="recEffective"></output></div>
+        <label class="f req rc rc-Extend hidden"><span>Extension period</span><select name="extensionPeriod"><option value="">Select</option><option value="3">3 months</option><option value="6">6 months</option></select></label>
+        <div class="f rc rc-Extend hidden"><span>Extended up to</span><output id="extUpto"></output></div>
+        <label class="f req w2 rc rc-Extend hidden"><span>Reason for extension</span><select name="extensionReason">
+          <option value="">Select</option><option>Performance below standard</option><option>Attendance / punctuality</option>
+          <option>Conduct / discipline</option><option>Training not completed</option><option>Needs more time to assess</option></select></label>
+        <label class="f req rc rc-Terminate hidden"><span>Reason for termination</span><select name="terminationReason">
+          <option value="">Select</option><option>Unsatisfactory performance</option><option>Misconduct</option>
+          <option>Poor attendance</option><option>Safety violation</option><option>Not fit for the role</option></select></label>
+        <label class="f req rc rc-Terminate hidden"><span>Last working date</span><input type="date" name="lastWorkingDate"></label>
+      </div>
+      <div class="note hidden" id="recWarn"></div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="card" id="s7">
+    <header><span class="no">7</span><h2>HOD approval</h2><span class="tag role">By HOD</span></header>
+    <div class="body"><div class="grid" data-approver="hod"></div></div>
+  </section>
+
+  <!-- 8 -->
+  <section class="card" id="s8">
+    <header><span class="no">8</span><h2>Director approval</h2><span class="tag" id="dirTag">Optional for this case</span></header>
+    <div class="body"><div class="grid" data-approver="director"></div></div>
+  </section>
+
+  <!-- 9 -->
+  <section class="card" id="s9">
+    <header><span class="no">9</span><h2>HR verification</h2><span class="tag">By HR</span></header>
+    <div class="body"><div class="grid">
+      <label class="f"><span>HR emp. ID</span><input type="text" name="hrEmpId" data-lookup="hr" placeholder="Enter ID to fetch details"><small class="hint"></small></label>
+      <div class="f w2"><span>HR name and designation</span><div class="pair">
+        <input type="text" name="hrName" placeholder="Name" aria-label="HR name">
+        <input type="text" name="hrDesignation" placeholder="Designation" aria-label="HR designation"></div></div>
+      <label class="f"><span>Date</span><input type="date" name="hrDate"></label>
+      <div class="f"><span>Final decision</span><output id="finalDecision"></output></div>
+      <div class="f"><span>Letter to be issued</span><output id="finalLetter"></output></div>
+      <div class="f"><span>Effective date</span><output id="finalEffective"></output></div>
+      <label class="f"><span>Status</span><select name="hrStatus"><option value="">Select</option><option>Verified – letter issued</option>
+        <option>Verified – letter pending</option><option>On hold</option></select></label>
+      <label class="f"><span>Letter ref. no.</span><input type="text" name="letterRef"></label>
+      <label class="f" style="grid-column: span 3"><span>HR remarks</span><input type="text" name="hrRemarks"></label>
+    </div></div>
+  </section>
+
+  <section class="card actions-card">
+    <div class="actions">
+      <div class="drafts hidden" id="draftPicker">
+        <select id="draftList" aria-label="Saved drafts"></select>
+        <button type="button" class="btn ghost" id="openDraftBtn">Open draft</button>
+        <button type="button" class="btn quiet" id="deleteDraftBtn">Delete draft</button>
+      </div>
+      <p class="draft-msg" id="draftMsg" role="status"></p>
+      <span class="spacer"></span>
+      <button type="button" class="btn quiet" id="clearBtn">Clear form</button>
+      <button type="button" class="btn ghost" id="printBtn">Print</button>
+      <button type="button" class="btn ghost" id="draftBtn">Save as draft</button>
+      <button type="submit" class="btn">Submit evaluation</button>
+    </div>
+  </section>
+
+  <div class="print-only sign">
+    <div><b>Employee</b>Acknowledged, with date</div><div><b>Appraiser</b>Signature and date</div>
+    <div><b>HOD</b>Signature and date</div><div><b>Director</b>Signature and date</div><div><b>HR</b>Signature and date</div>
+  </div>
+</main>
+
+<aside class="side" aria-label="Summary">
+  <div class="card"><div class="body">
+    <h3>Score</h3>
+    <div class="ring" id="ring">
+      <svg width="132" height="132" viewBox="0 0 132 132" aria-hidden="true">
+        <circle class="track" cx="66" cy="66" r="56"/><circle class="val" id="ringVal" cx="66" cy="66" r="56" stroke-dasharray="351.86" stroke-dashoffset="351.86"/>
+      </svg>
+      <div><b id="sideScore">0</b><span>out of 24</span></div>
+    </div>
+    <div class="verdict" id="sideVerdict">Not rated yet<small>Rate all six attributes</small></div>
+    <div class="bands"><div class="b1"><i></i>0–11 Terminate</div><div class="b2"><i></i>12–17 Extend</div><div class="b3"><i></i>18–24 Confirm</div></div>
+  </div></div>
+  <div class="card"><div class="body">
+    <h3>Outcome</h3>
+    <dl class="kv">
+      <dt>Due for confirmation</dt><dd id="sideDue"></dd>
+      <dt>Appraiser recommends</dt><dd id="sideRec"></dd>
+      <dt>Director approval</dt><dd id="sideDir"></dd>
+      <dt>Final decision</dt><dd id="sideFinal"></dd>
+      <dt>Effective date</dt><dd id="sideEff"></dd>
+      <dt>Letter</dt><dd id="sideLetter"></dd>
+    </dl>
+  </div></div>
+</aside>
+</div>
+</form>
+
+<div class="foot">
+  <span>Confidential. For use by Human Resources and the approving authorities only.</span>
+  <span class="scr">Fields marked <span style="color:var(--accent)">*</span> are required.</span>
+</div>
+
+<script>
+/* ================= Settings ================= */
+const PASS = 18, MAX = 24, EXTEND_BAND = 12;   // 18+ Confirm, 12–17 Extend, below 12 Terminate
+const ATTR = [
+  ["progressInWork", "Progress in work", "Quality and pace of the work assigned"],
+  ["abilityToLearn", "Ability to learn", "Picks up the job, equipment and procedures"],
+  ["initiativeDisplayed", "Initiative displayed", "Acts without being told; raises problems early"],
+  ["communicationSkill", "Communication skill", "Clear with supervisors and co-workers"],
+  ["behaviourConduct", "Behaviour & conduct in general", "Discipline, safety and respect at work"],
+  ["punctualityRegularity", "Punctuality & regularity", "Attendance and reporting on time"]
+];
+const SCALE = [[4, "Excellent"], [3, "Good"], [2, "Average"], [1, "Poor"], [0, "Not acceptable"]];
+const LETTER = { Confirm: "Confirmation letter", Extend: "Extension letter", Terminate: "Termination letter" };
+const REC_LABEL = { Confirm: "Confirm", Extend: "Extend probation", Terminate: "Terminate" };
+
+/* ================= Employee lookup =================
+   SAMPLE is for testing only. Delete it and connect fetchEmployee() to the HR system:
+     const res = await fetch(`/api/employees/${encodeURIComponent(id)}`);
+     return res.ok ? res.json() : null;
+   Records need the same field names as below. */
+const SAMPLE = {
+  CML1001: { id: "CML1001", name: "Ramesh Kumar", designation: "Dumper Operator", department: "Operations",
+    location: "Mine Site 1", dateOfJoining: "2026-05-25", probationMonths: 6, photo: "",
+    managerId: "CML0201", hodId: "CML0101", directorId: "CML0001", hrId: "CML0301",
+    extensions: [], daysAbsent: 4, lateMarks: 2 },
+  CML1002: { id: "CML1002", name: "Sunil Das", designation: "HMV Driver", department: "Logistics",
+    location: "Mine Site 2", dateOfJoining: "2026-02-10", probationMonths: 6, photo: "",
+    managerId: "CML0202", hodId: "CML0102", directorId: "CML0001", hrId: "CML0301",
+    extensions: [{ from: "2026-08-10", to: "2026-11-09" }], daysAbsent: 11, lateMarks: 7 },
+  CML0201: { id: "CML0201", name: "S. K. Mishra", designation: "Site Supervisor" },
+  CML0202: { id: "CML0202", name: "R. Sahu", designation: "Transport In-charge" },
+  CML0101: { id: "CML0101", name: "A. Patnaik", designation: "Head – Operations" },
+  CML0102: { id: "CML0102", name: "P. Nayak", designation: "Head – Logistics" },
+  CML0001: { id: "CML0001", name: "V. Agarwal", designation: "Director – Operations" },
+  CML0301: { id: "CML0301", name: "M. Behera", designation: "HR Executive" }
+};
+async function fetchEmployee(id) {
+  await new Promise(r => setTimeout(r, 250));
+  return SAMPLE[id.toUpperCase()] || null;
+}
+
+/* ================= Helpers ================= */
+const $ = id => document.getElementById(id);
+const form = $("pf");
+const el = n => form.elements[n];
+const val = n => el(n) ? String(el(n).value).trim() : "";
+const pad = n => String(n).padStart(2, "0");
+const parse = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const show = s => s ? s.split("-").reverse().join("-") : "";
+const addMonths = (s, n) => { const d = parse(s); d.setMonth(d.getMonth() + n); return iso(d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const today = new Date(), todayIso = iso(today);
+$("today").textContent = show(todayIso);
+
+// Every named field once; a rating (radio group) gives the ticked value or ""
+function fieldValues() {
+  const o = {};
+  for (const f of form.elements) {
+    if (!f.name) continue;
+    if (f.type === "radio") { if (!(f.name in o)) o[f.name] = ""; if (f.checked) o[f.name] = f.value; }
+    else o[f.name] = f.value;
+  }
+  return o;
+}
+
+/* ================= Build repeated parts ================= */
+$("scale").innerHTML = SCALE.map(([v, txt]) => `<span><b>${v}</b>${txt}</span>`).join("");
+ATTR.forEach(([k, label, about], i) => {
+  $("rateBody").insertAdjacentHTML("beforeend",
+    `<tr><td class="n">${i + 1}</td><td class="a"><b>${esc(label)}</b><span>${esc(about)}</span></td>
+     <td><div class="seg" role="radiogroup" aria-label="${esc(label)} rating">
+       ${[...SCALE].reverse().map(([v, txt]) => `<label title="${v} – ${txt}"><input type="radio" name="${k}" value="${v}" aria-label="${v} – ${txt}"><span>${v}</span></label>`).join("")}</div></td>
+     <td class="pts" id="${k}Pts">–</td>
+     <td><input type="text" name="${k}Comment" placeholder="Optional" aria-label="${esc(label)} comment"></td></tr>`);
+});
+
+// HOD and director approval blocks share the same layout
+const recOptions = `<option value="">Select</option><option value="Confirm">Confirm</option><option value="Extend">Extend probation</option><option value="Terminate">Terminate</option>`;
+document.querySelectorAll("[data-approver]").forEach(box => {
+  const p = box.dataset.approver, title = p === "hod" ? "HOD" : "Director";
+  box.innerHTML = `
+    <label class="f"><span>${title} emp. ID</span><input type="text" name="${p}EmpId" data-lookup="${p}" placeholder="Enter ID to fetch details"><small class="hint"></small></label>
+    <div class="f w2"><span>${title} name and designation</span><div class="pair">
+      <input type="text" name="${p}Name" placeholder="Name" aria-label="${title} name">
+      <input type="text" name="${p}Designation" placeholder="Designation" aria-label="${title} designation"></div></div>
+    <label class="f"><span>Date</span><input type="date" name="${p}Date"></label>
+    <label class="f"><span>Decision</span><select name="${p}Decision"><option value="">Select</option><option>Approved</option>
+      <option>Changed recommendation</option><option>Sent back</option></select></label>
+    <label class="f req hidden" data-row="${p}Change"><span>Revised recommendation</span><select name="${p}Recommendation">${recOptions}</select></label>
+    <label class="f hidden" data-row="${p}Change"><span>Extension period</span><select name="${p}ExtensionPeriod" disabled><option value="">Select</option><option value="3">3 months</option><option value="6">6 months</option></select></label>
+    <label class="f w4" id="${p}RemarksLabel"><span>Remarks</span><input type="text" name="${p}Remarks"></label>`;
+});
+const rows = (name, hide) => document.querySelectorAll(`[data-row="${name}"]`).forEach(n => n.classList.toggle("hidden", hide));
+
+/* ================= Lookup ================= */
+const FILL = {
+  employee: e => ({ employeeName: e.name, designation: e.designation, department: e.department, location: e.location,
+                    dateOfJoining: e.dateOfJoining, probationMonths: e.probationMonths, daysAbsent: e.daysAbsent, lateMarks: e.lateMarks }),
+  appraiser: e => ({ appraiserName: e.name, appraiserDesignation: e.designation }),
+  hod:       e => ({ hodName: e.name, hodDesignation: e.designation }),
+  director:  e => ({ directorName: e.name, directorDesignation: e.designation }),
+  hr:        e => ({ hrName: e.name, hrDesignation: e.designation })
+};
+function setField(name, value) {
+  const f = el(name);
+  if (!f || value === undefined || value === null) return;
+  f.value = value; if (f.classList) f.classList.add("filled");
+}
+function setAvatar(e) {
+  const a = $("avatar");
+  if (!e) { a.innerHTML = ""; return; }
+  a.innerHTML = e.photo ? `<img src="${esc(e.photo)}" alt="${esc(e.name)}">` : esc(e.name.split(" ").map(w => w[0]).slice(0, 2).join(""));
+}
+
+async function lookup(input) {
+  const id = input.value.trim(), hint = input.nextElementSibling, kind = input.dataset.lookup;
+  if (!id) { hint.textContent = ""; hint.className = "hint"; if (kind === "employee") setAvatar(null); return; }
+  hint.className = "hint"; hint.textContent = "Fetching details…";
+  const e = await fetchEmployee(id);
+  if (input.value.trim() !== id) return;
+  if (!e) { hint.className = "hint bad"; hint.textContent = `No employee found with ID ${id}. Fill in the details by hand.`; return; }
+
+  Object.entries(FILL[kind](e)).forEach(([k, v]) => setField(k, v));
+  hint.className = "hint ok"; hint.textContent = `Details filled for ${e.name}.`;
+
+  if (kind === "employee") {
+    setAvatar(e);
+    const ext = e.extensions || [];
+    setField("extendedEarlier", ext.length ? "Yes" : "No");
+    refresh();
+    if (ext.length) {
+      const last = ext[ext.length - 1];
+      setField("extensionCount", String(ext.length)); setField("extendedFrom", last.from); setField("extendedTo", last.to);
+    }
+    for (const [name, rid] of [["appraiserEmpId", e.managerId], ["hodEmpId", e.hodId], ["directorEmpId", e.directorId], ["hrEmpId", e.hrId]]) {
+      if (rid && el(name) && !val(name)) { el(name).value = rid; lookup(el(name)); }
+    }
+  }
+  refresh();
+}
+form.querySelectorAll("[data-lookup]").forEach(input => {
+  input.addEventListener("change", () => lookup(input));
+  input.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); lookup(input); } });
+});
+form.addEventListener("input", ev => { if (!ev.target.dataset.lookup) ev.target.classList.remove("filled"); });
+$("fetchBtn").addEventListener("click", () => {
+  const id = $("searchId").value.trim(); if (!id) { $("searchId").focus(); return; }
+  $("employeeId").value = id; lookup($("employeeId"));
+});
+$("searchId").addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); $("fetchBtn").click(); } });
+
+/* ================= Calculations ================= */
+function ratings() { const r = {}; ATTR.forEach(([k]) => r[k] = val(k) === "" ? null : +val(k)); return r; }
+function score() { return Object.values(ratings()).reduce((s, v) => s + (v || 0), 0); }
+function allRated() { return Object.values(ratings()).every(v => v !== null); }
+function suggestion() { if (!allRated()) return ""; const s = score(); return s >= PASS ? "Confirm" : s >= EXTEND_BAND ? "Extend" : "Terminate"; }
+
+function dueDate() {
+  if (val("extendedEarlier") === "Yes" && val("extendedTo")) return val("extendedTo");
+  if (val("dateOfJoining") && val("probationMonths")) return addDays(addMonths(val("dateOfJoining"), +val("probationMonths")), -1);
+  return "";
+}
+function effective(rec) {
+  const due = dueDate();
+  if (rec === "Terminate") return val("lastWorkingDate");
+  if ((rec === "Confirm" || rec === "Extend") && due) return addDays(due, 1);
+  return "";
+}
+
+// Works down the approval chain: appraiser → HOD → director
+function finalDecision() {
+  let rec = val("recommendation"), period = val("extensionPeriod"), status = rec ? "" : "Pending appraiser recommendation";
+  for (const [p, who] of [["hod", "HOD"], ["director", "Director"]]) {
+    if (status) break;
+    const d = val(p + "Decision");
+    if (p === "director" && !d && !directorRequired()) continue;
+    if (!d) { status = `Pending ${who} approval`; break; }
+    if (d === "Sent back") { status = `Sent back by ${who}`; break; }
+    if (d === "Changed recommendation" && val(p + "Recommendation")) { rec = val(p + "Recommendation"); period = val(p + "ExtensionPeriod"); }
+  }
+  return { rec: status ? "" : rec, period, status };
+}
+
+// Director approval is needed for termination, a repeat extension, or confirmation below the minimum score
+function directorRequired() {
+  const rec = val("hodDecision") === "Changed recommendation" && val("hodRecommendation") ? val("hodRecommendation") : val("recommendation");
+  return rec === "Terminate"
+    || (rec === "Extend" && val("extendedEarlier") === "Yes")
+    || (rec === "Confirm" && allRated() && score() < PASS);
+}
+
+/* ================= Stepper ================= */
+function drawSteps() {
+  const need = ["employeeId", "employeeName", "designation", "department", "location", "dateOfJoining", "probationMonths", "appraiserEmpId", "appraiserName"];
+  const hod = val("hodDecision"), dir = val("directorDecision"), req = directorRequired();
+  const list = [
+    ["Employee details", "HR", "s1", need.every(val) && val("extendedEarlier") && val("disciplinary") && val("training") ? "done" : ""],
+    ["Appraisal", "Reporting manager", "s4", allRated() && val("remarks") && val("recommendation") ? "done" : ""],
+    ["HOD approval", hod || "Pending", "s7", hod === "Sent back" ? "flag" : hod ? "done" : ""],
+    ["Director approval", dir || (req ? "Required" : "Not required"), "s8", dir === "Sent back" ? "flag" : dir ? "done" : req ? "" : "skip"],
+    ["HR verification", val("hrStatus") || "Pending", "s9", val("hrStatus").startsWith("Verified") ? "done" : ""]
+  ];
+  let found = false;
+  $("steps").innerHTML = list.map(([name, sub, target, state], i) => {
+    if (!state && !found) { state = "now"; found = true; }
+    return `<li class="${state}"><a href="#${target}" style="display:contents;color:inherit;text-decoration:none">
+      <span class="dot">${state === "done" ? "✓" : state === "flag" ? "!" : i + 1}</span><span><b>${name}</b><small>${esc(sub)}</small></span></a></li>`;
+  }).join("");
+}
+
+/* ================= Live updates ================= */
+function refresh() {
+  const due = dueDate();
+  $("dueDate").textContent = show(due);
+  $("whoName").textContent = val("employeeName") || "Employee not selected";
+  $("whoLine").textContent = [val("employeeId"), val("designation"), val("department"), val("location")].filter(Boolean).join(" · ") || "Enter the employee ID to begin";
+
+  const ext = val("extendedEarlier") === "Yes";
+  el("extensionCount").disabled = !ext; if (!ext) el("extensionCount").value = "";
+  rows("lastExt", !ext);
+  $("discRow").classList.toggle("hidden", !val("disciplinary") || val("disciplinary") === "None");
+
+  const r = ratings(), done = Object.values(r).filter(v => v !== null).length, sum = score(), sug = suggestion();
+  ATTR.forEach(([k]) => {
+    $(k + "Pts").textContent = r[k] === null ? "–" : r[k];
+    el(k + "Comment").placeholder = r[k] !== null && r[k] <= 1 ? "Reason required" : "Optional";
+  });
+  $("total").textContent = sum;
+  const tone = sug === "Confirm" ? "ok" : sug === "Extend" ? "warn" : sug ? "bad" : "";
+  const bar = $("scoreBar"); bar.className = "bar " + tone;
+  $("scoreText").textContent = sug
+    ? `Total ${sum} / ${MAX} – ${sum >= PASS ? "meets" : "below"} the minimum of ${PASS}.`
+    : `${done} of ${ATTR.length} attributes rated.`;
+  $("suggestText").textContent = sug ? `Suggested: ${REC_LABEL[sug]}` : "";
+
+  $("ring").className = "ring " + tone;
+  $("ringVal").style.strokeDashoffset = (351.86 * (1 - sum / MAX)).toFixed(2);
+  $("sideScore").textContent = sum;
+  $("sideVerdict").innerHTML = sug
+    ? `Suggested: ${REC_LABEL[sug]}<small>${sum >= PASS ? "Meets" : "Below"} the minimum of ${PASS}</small>`
+    : `Not rated yet<small>${done} of ${ATTR.length} attributes rated</small>`;
+
+  const rec = val("recommendation");
+  document.querySelectorAll(".rc").forEach(n => n.classList.toggle("hidden", !n.classList.contains("rc-" + rec)));
+  $("recEffective").textContent = show(effective(rec));
+  $("extUpto").textContent = rec === "Extend" && val("extensionPeriod") && due ? show(addMonths(due, +val("extensionPeriod"))) : "";
+
+  const warn = [];
+  if (sug && rec && rec !== sug) warn.push(`The recommendation differs from the score-based suggestion (${REC_LABEL[sug]}). Explain why in the overall remarks.`);
+  if (rec === "Extend" && ext) {
+    const n = +val("extensionCount") || 1;
+    warn.push(n >= 2
+      ? `Probation has already been extended ${n} times. A further extension is not allowed without director approval.`
+      : "Probation has already been extended once. A second extension needs director approval.");
+  }
+  if ((rec === "Confirm" || rec === "Extend") && !due) warn.push("Enter the date of joining and probation period to calculate the dates.");
+  $("recWarn").innerHTML = warn.join("<br>");
+  $("recWarn").classList.toggle("hidden", !warn.length);
+
+  for (const p of ["hod", "director"]) {
+    const d = val(p + "Decision");
+    rows(p + "Change", d !== "Changed recommendation");
+    const extSel = el(p + "ExtensionPeriod");
+    extSel.disabled = val(p + "Recommendation") !== "Extend"; if (extSel.disabled) extSel.value = "";
+    $(p + "RemarksLabel").className = d && d !== "Approved" ? "f w4 req" : "f w4";
+    if (d && !val(p + "Date")) el(p + "Date").value = todayIso;
+  }
+
+  const req = directorRequired(), tag = $("dirTag");
+  tag.textContent = req ? "Required for this case" : "Optional for this case";
+  tag.className = "tag " + (req ? "req" : "");
+
+  const f = finalDecision();
+  const finalText = f.rec ? (f.rec === "Extend" ? `Extend probation${f.period ? ` by ${f.period} months` : ""}` : f.rec) : f.status;
+  const eff = f.rec === "Extend" || f.rec === "Confirm" ? (due ? addDays(due, 1) : "") : f.rec === "Terminate" ? val("lastWorkingDate") : "";
+  $("finalDecision").textContent = finalText;
+  $("finalLetter").textContent = f.rec ? LETTER[f.rec] : "";
+  $("finalEffective").textContent = show(eff);
+
+  $("sideDue").textContent = show(due);
+  $("sideRec").textContent = rec ? REC_LABEL[rec] : "";
+  $("sideDir").textContent = req ? "Required" : "Not required";
+  $("sideFinal").textContent = finalText;
+  $("sideEff").textContent = show(eff);
+  $("sideLetter").textContent = f.rec ? LETTER[f.rec] : "";
+  drawSteps();
+}
+form.addEventListener("change", refresh);
+form.addEventListener("input", refresh);
+
+/* ================= Submit ================= */
+function fiscalYear(d) { const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1; return `${y}-${String(y + 1).slice(2)}`; }
+
+function collect() {
+  const skip = new Set(ATTR.map(([k]) => k)), o = { formDate: todayIso };
+  for (const [k, v] of Object.entries(fieldValues())) if (!skip.has(k)) o[k] = String(v).trim();
+  o.ratings = ratings(); o.totalScore = score(); o.maxScore = MAX; o.passScore = PASS; o.suggestion = suggestion();
+  o.dueDateOfConfirmation = dueDate() || null;
+  o.effectiveDate = effective(o.recommendation) || null;
+  o.extendedUpto = o.recommendation === "Extend" && o.extensionPeriod && o.dueDateOfConfirmation ? addMonths(o.dueDateOfConfirmation, +o.extensionPeriod) : null;
+  o.directorRequired = directorRequired();
+  const f = finalDecision();
+  o.finalDecision = f.rec || null; o.finalExtensionPeriod = f.rec === "Extend" ? f.period || null : null;
+  o.finalStatus = f.status || "Ready for HR"; o.letterType = f.rec ? LETTER[f.rec] : null;
+  return o;
+}
+
+function validate(d) {
+  const e = [], need = {
+    employeeId: "Employee ID", employeeName: "Employee name", designation: "Designation", department: "Department",
+    location: "Location / site", dateOfJoining: "Date of joining", probationMonths: "Probation period",
+    appraiserEmpId: "Appraiser emp. ID", appraiserName: "Appraiser name"
+  };
+  for (const k in need) if (!d[k]) e.push(`${need[k]} is required.`);
+  if (!d.extendedEarlier) e.push("Select whether probation was extended earlier.");
+  if (d.extendedEarlier === "Yes") {
+    if (!d.extensionCount) e.push("Select the number of extensions.");
+    if (!d.extendedFrom || !d.extendedTo) e.push("Enter the last extension from and to dates.");
+    else if (d.extendedTo <= d.extendedFrom) e.push("Last extension ‘to’ date must be after the ‘from’ date.");
+  }
+  if (!d.disciplinary) e.push("Select the disciplinary record.");
+  if (d.disciplinary && d.disciplinary !== "None" && !d.disciplinaryDetails) e.push("Give details of the incident.");
+  if (!d.training) e.push("Select the induction & safety training status.");
+  ATTR.forEach(([k, label]) => {
+    if (d.ratings[k] === null) e.push(`Rate “${label}”.`);
+    else if (d.ratings[k] <= 1 && !d[k + "Comment"]) e.push(`Give a reason for the low rating on “${label}”.`);
+  });
+  if (!d.remarks) e.push("Overall remarks are required.");
+  if (!d.recommendation) e.push("Select a recommendation.");
+  if (d.recommendation === "Extend") {
+    if (!d.extensionPeriod) e.push("Select the extension period (3 or 6 months).");
+    if (!d.extensionReason) e.push("Select the reason for extension.");
+  }
+  if (d.recommendation === "Terminate") {
+    if (!d.terminationReason) e.push("Select the reason for termination.");
+    if (!d.lastWorkingDate) e.push("Enter the last working date.");
+    else if (d.dateOfJoining && d.lastWorkingDate < d.dateOfJoining) e.push("Last working date can’t be before the date of joining.");
+  }
+  for (const [p, who] of [["hod", "HOD"], ["director", "Director"]]) {
+    const dec = d[p + "Decision"];
+    if (!dec) continue;
+    if (!d[p + "Name"]) e.push(`Enter the ${who} name or emp. ID.`);
+    if (dec === "Changed recommendation") {
+      if (!d[p + "Recommendation"]) e.push(`Select the ${who}’s revised recommendation.`);
+      if (d[p + "Recommendation"] === "Extend" && !d[p + "ExtensionPeriod"]) e.push(`Select the ${who}’s extension period.`);
+    }
+    if (dec !== "Approved" && !d[p + "Remarks"]) e.push(`${who} remarks are required when the recommendation is changed or sent back.`);
+  }
+  if (d.hrStatus && !d.finalDecision) e.push("HR can verify only after all required approvals are complete.");
+  if (d.hrStatus === "Verified – letter issued" && !d.letterRef) e.push("Enter the letter ref. no.");
+  return e;
+}
+
+form.addEventListener("submit", ev => {
+  ev.preventDefault();
+  const d = collect(), e = validate(d), box = $("errors");
+  $("done").classList.add("hidden");
+  if (e.length) {
+    box.innerHTML = `<b>${e.length} ${e.length === 1 ? "item needs" : "items need"} attention before submitting:</b><ul>${e.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    box.classList.remove("hidden"); box.scrollIntoView({ behavior: "smooth", block: "start" }); return;
+  }
+  box.classList.add("hidden");
+  // The HR system should assign the real form number. This placeholder follows the PE/<year>/<number> pattern.
+  d.formNo = `PE/${fiscalYear(today)}/${(d.employeeId.replace(/\D/g, "") || "0").slice(-4).padStart(4, "0")}`;
+  $("formNo").textContent = d.formNo;
+  // Integration point: POST to the HR system, e.g.
+  // await fetch("/api/probation-evaluations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+  console.log("Probation evaluation", d);
+  const all = readDrafts(); if (all[d.employeeId.toUpperCase()]) { delete all[d.employeeId.toUpperCase()]; writeDrafts(all); renderDraftList(); }
+  draftMsg("");
+  $("done").textContent = `Evaluation submitted for ${d.employeeName} · Form No. ${d.formNo} · ${d.finalStatus}`;
+  $("done").classList.remove("hidden"); $("done").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+$("printBtn").addEventListener("click", () => window.print());
+function wipe() {
+  form.reset(); $("errors").classList.add("hidden"); $("done").classList.add("hidden");
+  form.querySelectorAll(".hint").forEach(h => { h.textContent = ""; h.className = "hint"; });
+  form.querySelectorAll(".filled").forEach(f => f.classList.remove("filled"));
+}
+$("clearBtn").addEventListener("click", () => {
+  if (!confirm("Clear everything on this form?")) return;
+  wipe(); setAvatar(null); $("formNo").textContent = "Assigned on submit"; draftMsg(""); refresh();
+});
+
+/* ================= Drafts =================
+   Drafts are kept in this browser for now (one per employee ID).
+   Integration point: when connected to the HR system, send the draft to the server instead, e.g.
+     await fetch("/api/probation-evaluations/drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+   and load the list of drafts from the server. */
+const DRAFT_KEY = "caliber-probation-drafts";
+function readDrafts() { try { return JSON.parse(localStorage.getItem(DRAFT_KEY)) || {}; } catch { return {}; } }
+function writeDrafts(all) { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(all)); return true; } catch { return false; } }
+function draftMsg(text, kind = "") { const m = $("draftMsg"); m.textContent = text; m.className = "draft-msg " + kind; }
+const stamp = ts => { const d = new Date(ts); return `${show(iso(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+function renderDraftList() {
+  const all = readDrafts(), ids = Object.keys(all).sort((a, b) => all[b].savedAt - all[a].savedAt);
+  $("draftPicker").classList.toggle("hidden", !ids.length);
+  $("draftList").innerHTML = `<option value="">Saved drafts (${ids.length})</option>` +
+    ids.map(id => `<option value="${esc(id)}">${esc(id)} – ${esc(all[id].fields.employeeName || "Unnamed")} · ${stamp(all[id].savedAt)}</option>`).join("");
+}
+
+$("draftBtn").addEventListener("click", () => {
+  const id = val("employeeId");
+  if (!id) { draftMsg("Enter the employee ID before saving a draft.", "bad"); el("employeeId").focus(); return; }
+  const all = readDrafts();
+  all[id.toUpperCase()] = { savedAt: Date.now(), fields: fieldValues(), avatar: $("avatar").innerHTML };
+  if (!writeDrafts(all)) { draftMsg("The draft could not be saved in this browser.", "bad"); return; }
+  renderDraftList();
+  draftMsg(`Draft saved for ${id} at ${stamp(Date.now()).split(" ")[1]}.`, "ok");
+});
+
+function openDraft(id) {
+  const d = readDrafts()[id];
+  if (!d) return;
+  wipe();
+  const put = () => { for (const [k, v] of Object.entries(d.fields)) if (el(k) && el(k).value !== v) el(k).value = v; };
+  put(); $("avatar").innerHTML = d.avatar || "";
+  refresh();
+  put();   // fields enabled by refresh
+  refresh();
+  draftMsg(`Draft opened for ${id}, saved ${stamp(d.savedAt)}.`, "ok");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$("openDraftBtn").addEventListener("click", () => {
+  const id = $("draftList").value;
+  if (!id) { draftMsg("Choose a draft from the list first.", "bad"); return; }
+  openDraft(id);
+});
+$("deleteDraftBtn").addEventListener("click", () => {
+  const id = $("draftList").value;
+  if (!id) { draftMsg("Choose a draft from the list first.", "bad"); return; }
+  if (!confirm(`Delete the draft for ${id}?`)) return;
+  const all = readDrafts(); delete all[id]; writeDrafts(all); renderDraftList();
+  draftMsg(`Draft for ${id} deleted.`);
+});
+
+// When an employee with a saved draft is entered, offer to open it
+el("employeeId").addEventListener("change", () => {
+  const id = val("employeeId").toUpperCase(), d = readDrafts()[id];
+  if (d && confirm(`A draft for ${id} was saved on ${stamp(d.savedAt)}. Open it?`)) openDraft(id);
+});
+renderDraftList();
+refresh();
+</script>
+</body></html>

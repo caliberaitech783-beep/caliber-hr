@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {derive, validate, clean, addMonths, formNo, FIELDS, HR_STATUS} from './probation-rules.mjs';
+import {createProbation} from './probation.mjs';
+import {routeNeed} from './user-access-catalog.mjs';
+
+// Employee Master › Probation Evaluation (owner, 23 Dec 2026: "Yes, build it"): the rules of the form.
+const rated = marks => Object.fromEntries(['progressInWork', 'abilityToLearn', 'initiativeDisplayed', 'communicationSkill', 'behaviourConduct', 'punctualityRegularity'].map((k, i) => [k, String(marks[i])]));
+const base = (extra = {}) => ({employeeId: 'CMLL1001', employeeName: 'Ramesh Kumar', designation: 'Dumper Operator', department: 'Operations', location: 'Majri OB',
+  dateOfJoining: '2026-05-25', probationMonths: '6', appraiserEmpId: 'CMLL201', appraiserName: 'S. K. Mishra', extendedEarlier: 'No', disciplinary: 'None', training: 'Completed',
+  ...rated([4, 3, 3, 3, 3, 3]), remarks: 'Steady and careful.', recommendation: 'Confirm', ...extra});
+
+test('the score suggests Confirm from 18, Extend from 12, Terminate below', () => {
+  assert.deepEqual([derive(rated([3, 3, 3, 3, 3, 3])).total, derive(rated([3, 3, 3, 3, 3, 3])).suggestion], [18, 'Confirm']);
+  assert.equal(derive(rated([3, 3, 3, 3, 3, 2])).suggestion, 'Extend');
+  assert.equal(derive(rated([2, 2, 2, 2, 2, 2])).suggestion, 'Extend');
+  assert.equal(derive(rated([2, 2, 2, 2, 2, 1])).suggestion, 'Terminate');
+  assert.deepEqual([derive({progressInWork: '4'}).suggestion, derive({progressInWork: '4'}).rated], ['', 1]);
+  assert.equal(derive({progressInWork: '9'}).ratings.progressInWork, null);
+});
+
+test('due date: joining + probation months − 1 day, or the last extension; the month end is kept', () => {
+  assert.equal(derive(base()).due, '2026-11-24');
+  assert.equal(derive(base()).effective, '2026-11-25');
+  assert.equal(derive(base({extendedEarlier: 'Yes', extendedTo: '2027-02-24'})).due, '2027-02-24');
+  assert.equal(addMonths('2026-08-31', 6), '2027-02-28');
+  assert.equal(derive(base({dateOfJoining: 'nonsense'})).due, '');
+  const extend = derive(base({recommendation: 'Extend', extensionPeriod: '3'}));
+  assert.deepEqual([extend.extendedUpto, extend.effective], ['2027-02-24', '2026-11-25']);
+});
+
+test('the Director is needed for a termination, a repeat extension or a confirmation below 18', () => {
+  assert.equal(derive(base()).directorRequired, false);
+  assert.equal(derive(base({recommendation: 'Terminate'})).directorRequired, true);
+  assert.equal(derive(base({recommendation: 'Extend'})).directorRequired, false);
+  assert.equal(derive(base({recommendation: 'Extend', extendedEarlier: 'Yes'})).directorRequired, true);
+  assert.equal(derive(base({...rated([2, 2, 2, 2, 2, 2])})).directorRequired, true);
+  // The HOD's changed recommendation decides it.
+  assert.equal(derive(base({hodDecision: 'Changed recommendation', hodRecommendation: 'Terminate'})).directorRequired, true);
+});
+
+test('the final decision goes down the chain: appraiser → HOD → Director', () => {
+  assert.equal(derive({}).finalStatus, 'Pending appraiser recommendation');
+  assert.equal(derive(base()).finalStatus, 'Pending HOD approval');
+  const approved = derive(base({hodDecision: 'Approved'}));
+  assert.deepEqual([approved.final.rec, approved.finalStatus, approved.letter, approved.finalEffective], ['Confirm', 'Ready for HR', 'Confirmation letter', '2026-11-25']);
+  assert.equal(derive(base({hodDecision: 'Sent back'})).finalStatus, 'Sent back by HOD');
+  assert.equal(derive(base({recommendation: 'Terminate', hodDecision: 'Approved'})).finalStatus, 'Pending Director approval');
+  const changed = derive(base({hodDecision: 'Approved', directorDecision: 'Changed recommendation', directorRecommendation: 'Extend', directorExtensionPeriod: '6'}));
+  assert.deepEqual([changed.final.rec, changed.finalText, changed.finalExtendedUpto, changed.letter], ['Extend', 'Extend probation by 6 months', '2027-05-24', 'Extension letter']);
+  assert.equal(derive(base({hodDecision: 'Approved', hrStatus: HR_STATUS[1]})).verified, true);
+  assert.equal(derive(base({hrStatus: HR_STATUS[1]})).verified, false);
+  assert.equal(derive(base({hodDecision: 'Approved', hrStatus: 'On hold'})).verified, false);
+});
+
+test('a submit is stopped by what is missing, in plain words', () => {
+  assert.deepEqual(validate(base()), []);
+  assert.ok(validate({}).includes('Employee ID is required.'));
+  assert.ok(validate(base({progressInWork: '1'})).includes('Give a reason for the low rating on “Progress in work”.'));
+  assert.deepEqual(validate(base({progressInWork: '1', progressInWorkComment: 'Slow on the dumper'})), []);
+  assert.deepEqual(validate(base({recommendation: 'Extend'})), ['Select the extension period (3 or 6 months).', 'Select the reason for extension.']);
+  assert.deepEqual(validate(base({recommendation: 'Terminate', terminationReason: 'Misconduct', lastWorkingDate: '2026-01-01'})), ['Last working date can’t be before the date of joining.']);
+  assert.deepEqual(validate(base({disciplinary: 'Written warning'})), ['Give details of the incident.']);
+  assert.deepEqual(validate(base({hodDecision: 'Sent back', hodName: 'A. Patnaik'})), ['HOD remarks are required when the recommendation is changed or sent back.']);
+  assert.deepEqual(validate(base({hrStatus: HR_STATUS[1]})), ['HR can verify only after all required approvals are complete.']);
+  assert.deepEqual(validate(base({hodDecision: 'Approved', hodName: 'A. Patnaik', hrStatus: HR_STATUS[0]})), ['Enter the letter ref. no.']);
+  assert.deepEqual(validate(base({extendedEarlier: 'Yes', extensionCount: '1', extendedFrom: '2026-11-25', extendedTo: '2026-11-25'})), ['Last extension ‘to’ date must be after the ‘from’ date.']);
+  // A value the form does not offer is refused.
+  assert.deepEqual(validate(base({training: 'Maybe'})), ['Induction & safety training: choose from the list.']);
+  assert.deepEqual(validate(base({daysAbsent: '-3'})), ['Days absent: a whole number from 0 to 366.']);
+});
+
+test('only the boxes of the form are kept, as trimmed text', () => {
+  const kept = clean({employeeId: '  CMLL1 ', remarks: 'x'.repeat(3000), hacker: 'yes', daysAbsent: 4});
+  assert.deepEqual([kept.employeeId, kept.remarks.length, kept.daysAbsent, 'hacker' in kept, Object.keys(kept).length], ['CMLL1', 2000, '4', false, FIELDS.length]);
+  assert.equal(formNo(7, '2026-12-23T06:00:00Z'), 'PE/26-27/0007');
+  assert.equal(formNo(7, '2027-03-31T20:00:00Z'), 'PE/27-28/0007');   // 1 April in India
+});
+
+test('who may open it: Employee Master, never a PM or an employee login; governed by User Access', async () => {
+  const service = createProbation({query: async () => ({rows: []})});
+  const refused = profile => assert.rejects(service.probation(profile, new URLSearchParams()), error => error.status === 403);
+  await refused({actor: 'pay', permissions: {hrDesktopAccess: ['Payroll Management']}});
+  await refused({actor: 'pm', assignedRole: 'PM', permissions: {hrDesktopAccess: ['Employee Master']}});
+  await refused({actor: 'emp', permissions: {hrDesktopAccess: ['Employee Master'], leaveOnly: true}});
+  assert.deepEqual((await service.probation({actor: 'hr', permissions: {hrDesktopAccess: ['Employee Master']}}, new URLSearchParams())).evaluations, []);
+  assert.ok(routeNeed('GET', '/api/probation'));
+});
+
+test('the form shown in the page takes its rules from the page around it, and names every box', () => {
+  const html = readFileSync(new URL('../public/probation-evaluation-form.html', import.meta.url), 'utf8');
+  assert.match(html, /parent\.hrProbation/);
+  assert.doesNotMatch(html, /fonts\.googleapis|localStorage/);
+  const built = ['hod', 'director'].flatMap(p => ['EmpId', 'Name', 'Designation', 'Date', 'Decision', 'Recommendation', 'ExtensionPeriod', 'Remarks'].map(x => p + x));
+  const ratings = FIELDS.filter(k => /^(progressInWork|abilityToLearn|initiativeDisplayed|communicationSkill|behaviourConduct|punctualityRegularity)/.test(k));
+  for (const key of FIELDS) if (!built.includes(key) && !ratings.includes(key)) assert.match(html, new RegExp(`name="${key}"`), key);
+});
