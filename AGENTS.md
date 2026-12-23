@@ -16,6 +16,7 @@ Owner, 23 December 2026, with his file `probation_evaluation.html`: "create it b
 - **Not built**: the confirmation / extension / termination letter itself (the form names which one and takes its ref. no.); days absent and late marks from the locked attendance; changing the employee's status in Employee Master on a termination; a list of people whose probation falls due; the employee's photo.
 - Checked by tests, the server scenario also on a local PostgreSQL engine (PGlite), and the form in a browser on a stand-in page (lookup, draft, submit, HOD, HR closing). Not opened inside HR Pulse with a real sign-in, and not on the live data.
 - `server/probation.test.mjs`, `server/probation-postgres.test.mjs` (both in the API deploy lists), `server/app.test.mjs` and `src/ProbationEvaluation.test.tsx` check it.
+
 # Top bar: Dashboard button left of Sign out (23 December 2026)
 
 Owner, 23 December 2026, with a picture of the top bar: "On the left side of sign out, give the option to click dashboard. Whenever at any position we click dashboard, it should bring us to the dashboard."
