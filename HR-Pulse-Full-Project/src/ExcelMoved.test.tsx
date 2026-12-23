@@ -28,6 +28,11 @@ it('is closed until clicked; then day × site with the day total, Count or %, a 
   expect(report.querySelector('td.em-day')).toBeTruthy();
   fireEvent.click(within(report).getByRole('button',{name:'22-12-2026 day total'}));
   expect(open).toHaveBeenCalledWith({k:'excelMoved',day:'2026-12-22'});
+  // A 0 opens its list too, and the date opens the whole day (owner, 23 Dec 2026).
+  fireEvent.click(within(report).getByRole('button',{name:'23-12-2026 Sasti OB'}));
+  expect(open).toHaveBeenLastCalledWith({k:'excelMoved',day:'2026-12-23',place:'Sasti OB'});
+  fireEvent.click(within(report).getByRole('button',{name:'24-12-2026: every employee moved that day'}));
+  expect(open).toHaveBeenLastCalledWith({k:'excelMoved',day:'2026-12-24'});
   fireEvent.click(within(report).getByRole('button',{name:'%'}));
   expect(cells(rows[2])).toEqual(['22-12-2026','4.0%','0.5%','1.7%']);
   fireEvent.click(within(report).getByRole('button',{name:'Count'}));
