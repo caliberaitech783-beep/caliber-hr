@@ -94,10 +94,10 @@ function Categories({rows,cat,show,pick}:{rows:Category[];cat:string;show:Show|'
   </table></div>;
 }
 
-/* A site's figure opens straight on Step 3, the names still under Excel import in HR (owner, 21 Dec 2026, with the
-   Step 3 list: "if i will click on 800 … it should be directly open as shown"); Steps 1 and 2 stand above it. */
+/* A site's figure opens on Step 3, the site's categories (owner, 23 Dec 2026: "upon clicking 800 it is taking to step 4
+   and not step 3"); Steps 1 and 2 stand above it, and a figure of Step 3 opens the names in Step 4. */
 export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:string;refresh:number;spec:ListSpec;open:Open;onClose:()=>void}){
-  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(spec.place?'*':''),[day,setDay]=useState(''),[cat,setCat]=useState(''),[show,setShow]=useState<Show>('balance');
+  const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(''),[day,setDay]=useState(''),[cat,setCat]=useState(''),[show,setShow]=useState<Show>('balance');
   const ask=new URLSearchParams({tab:'update-progress',drivers:String(spec.drivers||''),group:String(spec.group||''),category:String(spec.category||''),place,by,day,...(by==='*'?{cat,show}:{})});
   const {data,error,busy}=useReport<Progress>(grant,'dashboard?'+ask,refresh);
   const whom=[spec.category||spec.group||(spec.drivers==='yes'?'Drivers':spec.drivers==='no'?'Not drivers':'All employees')].join('');
