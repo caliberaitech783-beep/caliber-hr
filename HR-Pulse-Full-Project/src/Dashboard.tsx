@@ -5,6 +5,7 @@ import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
+import ExcelMoved from './ExcelMoved';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
 import PersonForm from './PersonForm';
@@ -391,9 +392,10 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   const sites=shown?.sites||lastSites;
   const monthLabel=shown?.months?.find(one=>one.key===shown.month)?.label||'';
   /* The lists of Serial No. 1 and 4 are always of every site and kind of work, whatever the filters of the page say. */
-  const serial=open?.spec.k==='driverMaster'||open?.spec.k==='leftAdded'||open?.spec.k==='licenceCompliance';
+  const serial=['driverMaster','leftAdded','licenceCompliance','excelMoved','formChanges'].includes(String(open?.spec.k||''));
   return <div className="dash ha">
     <DriverMaster grant={grant} open={openList}/>
+    <ExcelMoved grant={grant} open={openList}/>
     <BiometricLive grant={grant}/>
     <LicenceCompliance grant={grant} open={openList}/>
     <div className="dash-hero">

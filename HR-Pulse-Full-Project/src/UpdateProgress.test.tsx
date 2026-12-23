@@ -3,7 +3,7 @@ import {fireEvent,render,screen,within} from '@testing-library/react';
 import {api} from './api';
 import DriverMaster from './DriverMaster';
 
-/* Serial No. 1 › Update progress: an Imported from Excel figure opens the step report on the page. Everybody below is made up. */
+/* Serial No. 1 › Update progress: an Excel import in HR figure opens the step report on the page. Everybody below is made up. */
 vi.mock('./api',async()=>({...await vi.importActual<typeof import('./api')>('./api'),api:vi.fn()}));
 const master={asOf:'21-12-2026 17:30',cells:[{site:'Jayant OB',group:'Drivers',category:'Volvo Driver',software:20,excel:73,updated:7},{site:'Sasti OB',group:'Drivers',category:'Scania Driver',software:5,excel:10,updated:0}]};
 const change={asOf:'21-12-2026 17:30',month:'2026-12',months:[{key:'2026-12',label:'Nov 2026 to Dec 2026'}],beforeLabel:'Nov 2026',afterLabel:'Dec 2026',payroll:true,sites:[],cells:[]};
@@ -20,7 +20,7 @@ const start=async()=>{const open=vi.fn();render(<DriverMaster grant="g" open={op
   const a=screen.getByRole('region',{name:/where their data came from/});await within(a).findByText('Sasti OB');return {open,a};};
 const cells=(row:Element|null)=>[...row!.querySelectorAll('td')].map(cell=>cell.textContent);
 
-it('an Imported from Excel figure of a site opens the sites, then who has updated there, then what was updated',async()=>{
+it('an Excel import in HR figure of a site opens the sites, then who has updated there, then what was updated',async()=>{
   const {open,a}=await start();
   expect(screen.queryByRole('region',{name:'Update progress'})).toBeNull();
   fireEvent.click(within(within(a).getByText('Jayant OB').closest('tr')!).getByRole('button',{name:'73'}));
@@ -31,13 +31,13 @@ it('an Imported from Excel figure of a site opens the sites, then who has update
   const first=within(box).getAllByText('Sasti OB')[0].closest('tr');
   expect(cells(first)).toEqual(['1','Sasti OB','1 · chetan','2 min ago','CMLL8 · RAJU SAKET by chetan','10','8','2','1','80%','Good']);
   expect(asked[0].get('place')).toBe('Jayant OB');
-  // A site's figure opens straight on the names still under Imported from Excel (Step 3), under Steps 1 and 2.
+  // A site's figure opens straight on the names still under Excel import in HR (Step 3), under Steps 1 and 2.
   expect(asked[0].get('by')).toBe('*');
-  await within(box).findByText('Step 3 · Jayant OB · still under Imported from Excel');
+  await within(box).findByText('Step 3 · Jayant OB · still under Excel import in HR');
   // Step 2: the logins of the site that was pressed.
   await within(box).findByText('Step 2 · Jayant OB · who has updated');
   expect(cells(within(box).getByRole('button',{name:'anita'}).closest('tr'))).toEqual(['1','anita','5','9','60','20','3 h ago','Bank name, UAN']);
-  expect(within(box).getByText(/7 of 80 completed · 12 partly filled · 73 still under Imported from Excel/)).toBeTruthy();
+  expect(within(box).getByText(/7 of 80 completed · 12 partly filled · 73 still under Excel import in HR/)).toBeTruthy();
   // Step 3: the employees of a login: names of boxes only, and the name opens the person card.
   fireEvent.click(within(box).getByRole('button',{name:'anita'}));
   await within(box).findByText('Step 3 · Jayant OB · updated by anita');
@@ -47,20 +47,19 @@ it('an Imported from Excel figure of a site opens the sites, then who has update
   // Today only, the balance, and Close.
   fireEvent.click(within(box).getAllByRole('button',{name:'Today'})[0]);
   await vi.waitFor(()=>expect(asked[asked.length-1].get('day')).toBe('today'));
-  fireEvent.click(within(box).getByRole('button',{name:/73 employees still under Imported from Excel/}));
-  await within(box).findByText('Step 3 · Jayant OB · still under Imported from Excel');
+  fireEvent.click(within(box).getByRole('button',{name:/73 employees still under Excel import in HR/}));
+  await within(box).findByText('Step 3 · Jayant OB · still under Excel import in HR');
   expect(asked[asked.length-1].get('by')).toBe('*');
   fireEvent.click(within(box).getByRole('button',{name:'Close'}));
   expect(screen.queryByRole('region',{name:'Update progress'})).toBeNull();
 });
 
-it('the Total line opens every site only, follows Drivers, and says so when the Audit Trail was not read',async()=>{
+it('the Total line opens every site only, and says so when the Audit Trail was not read',async()=>{
   const {a}=await start();
-  fireEvent.click(within(a).getByRole('button',{name:'Drivers'}));
   fireEvent.click(within(a.querySelector('tfoot')!).getByRole('button',{name:'83'}));
   const box=await screen.findByRole('region',{name:'Update progress'});
-  await within(box).findByText('Step 1 · All sites · update progress · Drivers');
-  expect([asked[0].get('drivers'),asked[0].get('place')]).toEqual(['yes','']);
+  await within(box).findByText('Step 1 · All sites · update progress · All employees');
+  expect([asked[0].get('drivers'),asked[0].get('place')]).toEqual(['','']);
   expect(within(box).queryByText(/^Step 2/)).toBeNull();
   fireEvent.click(within(box).getByRole('button',{name:'Sasti OB'}));
   await within(box).findByText('Step 2 · Sasti OB · who has updated');

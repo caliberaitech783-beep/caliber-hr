@@ -69,7 +69,7 @@ test('a number opens the names, soonest first, with days left',async()=>{
   assert.equal((await list({k:'licenceCompliance',what:'none'})).rows[0].till,'Not entered');
   await assert.rejects(list({k:'licenceCompliance',what:'due'}),/not known/,'due is not a standard bucket');
   // Data came from: with no Audit Trail in this stand-in every person is an Excel line.
-  assert.deepEqual([d15.columns.at(-1),d15.rows[0].from],[['from','Data came from'],'Excel']);
+  assert.deepEqual([d15.columns.at(-1),d15.rows[0].from],[['from','Data came from'],'Excel import in HR'],'the owner\'s names (22 Dec 2026), as Serial No. 1 shows them');
   assert.equal(await list({k:'driverMaster'}),null);
   assert.equal(bucketOf('',TODAY,{kind:'standard'}),'none');
 });

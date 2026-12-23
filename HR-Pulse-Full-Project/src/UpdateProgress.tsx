@@ -8,8 +8,8 @@ import {StepSection} from './steps/StepSection';
 /* Serial No. 1 › Update progress (owner, 21 Dec 2026, with Pulse-II's "Completed in 6, 12 and 24 hours" board: "if i click
    … at imported from excel count site wise i want 1st image type brief info who has updated what has updated"; shown
    docs/Updated-In-Software-Progress-Preview.html with eight points, "build it"). A step report under table A, opened by
-   an Imported from Excel figure: Step 1 the sites, best first; Step 2 the logins of the site pressed; Step 3 the
-   employees of the login pressed, or everybody of the site still under Imported from Excel. The server
+   an Excel import in HR figure: Step 1 the sites, best first; Step 2 the logins of the site pressed; Step 3 the
+   employees of the login pressed, or everybody of the site still under Excel import in HR. The server
    (driver-master.mjs, tab=update-progress) sends the names of the boxes changed, never a value. */
 type Site={site:string;todo:number;done:number;balance:number;partly:number;pct:number;now:string[];last:string;lastAt:string;lastBy:string;lastCode:string;lastName:string};
 type User={by:string;completed:number;partly:number;boxes:number;saves:number;employees:number;last:string;lastAt:string;now:boolean;top:string[]};
@@ -72,7 +72,7 @@ function People({rows,open}:{rows:Person[];open:Open}){
   </table></div>;
 }
 
-/* A site's figure opens straight on Step 3, the names still under Imported from Excel (owner, 21 Dec 2026, with the
+/* A site's figure opens straight on Step 3, the names still under Excel import in HR (owner, 21 Dec 2026, with the
    Step 3 list: "if i will click on 800 … it should be directly open as shown"); Steps 1 and 2 stand above it. */
 export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:string;refresh:number;spec:ListSpec;open:Open;onClose:()=>void}){
   const [place,setPlace]=useState(String(spec.place||'')),[by,setBy]=useState(spec.place?'*':''),[day,setDay]=useState('');
@@ -87,16 +87,16 @@ export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:
     {error&&<p role="alert" className="error">{error}</p>}
     {data&&!data.read&&<p className="dash-not-read">Who updated what could not be read from the Audit Trail just now. Press Refresh in a minute.</p>}
     {data?.read&&<>
-      <StepSection step={1} title={'All sites · update progress · '+whom} list="update-progress-sites" note="One line per site, best first. To update = everybody who came from Excel. Completed = Updated in software. Balance = still under Imported from Excel; partly filled = some boxes saved, details still missing. Press a site to see who has updated.">
+      <StepSection step={1} title={'All sites · update progress · '+whom} list="update-progress-sites" note="One line per site, best first. To update = everybody who came from Excel. Completed = moved to Excel to MIS HR updated (the form saved with the RHR's OTP). Balance = still under Excel import in HR; partly filled = some boxes saved, details still missing. Press a site to see who has updated.">
         {data.sites.length?<Sites rows={data.sites} picked={place} pick={one=>{setPlace(one);setBy('');}}/>:<p className="dash-empty">Nobody of this kind was imported from Excel.</p>}
       </StepSection>
       {place&&(here?<StepSection key={place} step={2} title={`${place} · who has updated`} list="update-progress-logins"
-          note={<>{say(site!.done)} of {say(site!.todo)} completed · {say(site!.partly)} partly filled · {say(site!.balance)} still under Imported from Excel. Press a login for its employees. {days}</>}>
+          note={<>{say(site!.done)} of {say(site!.todo)} completed · {say(site!.partly)} partly filled · {say(site!.balance)} still under Excel import in HR. Press a login for its employees. {days}</>}>
           {data.users.length?<Users rows={data.users} picked={by} pick={setBy}/>:<p className="dash-empty">{day?'Nobody has saved an employee of this site today.':'Nobody has saved an employee of this site in the software yet.'}</p>}
-          <p className="up-balance">Balance: {site!.balance?<button type="button" className="dash-link" onClick={()=>setBy('*')}>{say(site!.balance)} employees still under Imported from Excel</button>:'nobody is left under Imported from Excel'}{site!.balance>0&&<span> (the names, what was updated and what is still missing)</span>}</p>
+          <p className="up-balance">Balance: {site!.balance?<button type="button" className="dash-link" onClick={()=>setBy('*')}>{say(site!.balance)} employees still under Excel import in HR</button>:'nobody is left under Excel import in HR'}{site!.balance>0&&<span> (the names, what was updated and what is still missing)</span>}</p>
         </StepSection>
         :!busy&&<p className="dash-empty">Nobody of this kind at {place} was imported from Excel.</p>)}
-      {listed&&<StepSection key={place+'|'+by} step={3} title={`${place} · ${all?'still under Imported from Excel':'updated by '+by}`} list="update-progress-employees"
+      {listed&&<StepSection key={place+'|'+by} step={3} title={`${place} · ${all?'still under Excel import in HR':'updated by '+by}`} list="update-progress-employees"
         note={<>{say(data.people.length)} employee{data.people.length===1?'':'s'}{all?'':day?' saved by this login today':' saved by this login'}. Only the names of the boxes, never what was typed in them. A name opens the person's card and form.{!all&&<> {days}</>}</>}>
         {data.people.length?<People rows={data.people} open={open}/>:<p className="dash-empty">{all?'Nobody is left.':'This login saved nobody of this site '+(day?'today.':'yet.')}</p>}
       </StepSection>}

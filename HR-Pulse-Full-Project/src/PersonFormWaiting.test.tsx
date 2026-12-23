@@ -35,11 +35,11 @@ function server({refuse=false}={}){
 it('ticked changes go as one list to each RHR; the OTP of a list saves it and names the one that could not be saved',async()=>{
   const calls=server(),open=vi.fn(),saved=vi.fn();
   render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={open} onSaved={saved}/></div>);
-  const opener=await screen.findByRole('button',{name:/Waiting for RHR's OTP/});
+  const opener=await screen.findByRole('button',{name:/Waiting for OTP: Site HR and RHR/});
   expect(opener.textContent).toContain('3');
-  expect(screen.queryByRole('region',{name:'Waiting for RHR\'s OTP'})).toBeNull();
+  expect(screen.queryByRole('region',{name:'Waiting for OTP: Site HR and RHR'})).toBeNull();
   fireEvent.click(opener);
-  const list=screen.getByRole('region',{name:'Waiting for RHR\'s OTP'});
+  const list=screen.getByRole('region',{name:'Waiting for OTP: Site HR and RHR'});
   expect(within(list).getAllByRole('checkbox').length).toBe(3);
   const send=within(list).getByRole('button',{name:/Send OTP for 0 ticked/}) as HTMLButtonElement;
   expect(send.disabled).toBe(true);
@@ -71,4 +71,35 @@ it('a login that may not edit Employee Master sees nothing of the waiting list',
   const {container}=render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={()=>{}} onSaved={()=>{}}/></div>);
   await waitFor(()=>expect(calls.length).toBeGreaterThan(0));
   expect(container.textContent).toBe('');
+});
+
+/* Owner, 22–23 Dec 2026: a junior's change waits for the Site HR's OTP first; the Site HR or the RHR can send it back
+   with a reason. Stand-in answers; the people are made up, the approvers are the owner's list. */
+it('the Site HR sees the 1st OTP step, who gives each OTP with mobiles, and sends a change back with a reason',async()=>{
+  const calls:{body?:Record<string,unknown>}[]=[];
+  let rows=[{...row(1,'Majri OB','Virat Singh'),stage:'SITE',siteHr:'Manohar Sheshrao Deoke',mayReject:true},{...row(2,'Majri OB','Virat Singh'),stage:'RHR',siteHr:'Manohar Sheshrao Deoke',mayReject:false}];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+    const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({body});
+    if(!body)return Response.json({max:0,minutes:60,rows,batches:[],approvers:[{site:'Majri OB',siteHr:{name:'Manohar Sheshrao Deoke',mobile:'9000000001'},rhr:[{name:'Virat Singh',mobile:''}]}]});
+    if(body.action==='reject'){rows=rows.map(one=>body.ids.includes(one.id)?{...one,stage:'BACK',mayReject:false,note:'Sent back by Manohar Sheshrao Deoke on 23-12-2026, 11:00: Wrong branch'}:one);
+      return Response.json({sentBack:[{code:'CMLL90011',name:'SAMPLE PERSON 1'}],reason:body.reason});}
+    return Response.json({});
+  }));
+  render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={()=>{}} onSaved={()=>{}}/></div>);
+  fireEvent.click(await screen.findByRole('button',{name:/Waiting for OTP: Site HR and RHR/}));
+  const list=screen.getByRole('region',{name:'Waiting for OTP: Site HR and RHR'});
+  expect(within(list).getByText(/Waiting for Site HR's OTP \(Manohar Sheshrao Deoke\)/)).toBeTruthy();
+  expect(within(list).getByText(/Waiting for RHR's OTP/)).toBeTruthy();
+  expect(list.textContent).toContain('Site HR Manohar Sheshrao Deoke (9000000001)');
+  expect(list.textContent).toContain('valid for 1 hour');
+  expect(list.textContent).toContain('the RHR\'s one OTP takes any number');
+  fireEvent.click(within(list).getByRole('button',{name:'Send back CMLL90011 SAMPLE PERSON 1'}));
+  const box=within(list).getByRole('group',{name:'Send back with a reason'});
+  const go=within(box).getByRole('button',{name:'Send back'}) as HTMLButtonElement;
+  expect(go.disabled).toBe(true);
+  fireEvent.change(within(box).getByLabelText('Reason for sending back'),{target:{value:'Wrong branch'}});
+  fireEvent.click(go);
+  await waitFor(()=>expect(within(list).getByRole('status').textContent).toContain('Sent back to who filled it'));
+  expect(calls.find(call=>call.body?.action==='reject')!.body).toEqual({action:'reject',ids:['r1'],reason:'Wrong branch'});
+  await waitFor(()=>expect(within(list).getByText(/Sent back by Manohar Sheshrao Deoke/)).toBeTruthy());
 });

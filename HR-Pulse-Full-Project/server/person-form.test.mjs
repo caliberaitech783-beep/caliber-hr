@@ -1,7 +1,8 @@
 // The employee's form on the HR Analytics person card (person-form.mjs). Every person and number below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personOtpMessages,PERSON_FORM_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES} from './person-form.mjs';
+import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personOtpMessages,firstStage,PERSON_FORM_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES,PERSON_OTP_MINUTES,PERSON_OTP_MAX} from './person-form.mjs';
+import {personFormSiteHr,mobileOf,PERSON_FORM_SITE_HR} from './person-form-approvers.mjs';
 import {SCREEN_SOURCES} from './driver-master.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
 
@@ -69,7 +70,8 @@ test('the boxes read the joining form first, then an Edit of the line, then the 
 });
 
 /* A stand-in database: the two tables of the waiting list, the Employee Master lines and what was written. */
-function fake({form=null}={}){
+/* siteHr: the Site HR of a site; the first tests are of sites with none (the change goes straight to the RHR). */
+function fake({form=null,siteHr=()=>null,mobiles=[]}={}){
   const audits=[],updates=[],joined=[],sent=[],requests=[],batches=[];let clock=Date.parse('2026-12-21T06:00:00Z');
   const lines={l1:{...line,version:line.version},l2:{id:'l2',version:1,data:{employeeId:'CMLL90012',designation:'HELPER',sources:[]}},l3:{id:'l3',version:1,data:{employeeId:'CMLL90013',designation:'DUMPER OPERATOR',sources:[]}}};
   const waiting=row=>row.status==='WAITING',has=(list,id)=>list.map(String).includes(String(id));
@@ -81,9 +83,9 @@ function fake({form=null}={}){
     if(q.startsWith('UPDATE hr_employee_master_register')){const patch=JSON.parse(params[1]),one=lines[params[0]];updates.push(patch);one.data={...one.data,...patch};one.version++;return {rowCount:1};}
     if(q.includes('INSERT INTO hr_audit')){const fixed=/VALUES\(\$1,'([A-Z_]+)'/.exec(q);audits.push(fixed?{action:fixed[1],detail:params[2]}:{action:params[1],detail:params[4]});return {rowCount:1};}
     if(q.startsWith('INSERT INTO hr_person_form_requests')){const [id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes,requested_by,requested_name,requested_at]=params;
-      requests.push({id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes:JSON.parse(changes),requested_by,requested_name,requested_at,status:'WAITING',batch_id:null,note:''});return {rowCount:1};}
+      requests.push({id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes:JSON.parse(changes),requested_by,requested_name,requested_at,stage:params[12],status:'WAITING',batch_id:null,note:''});return {rowCount:1};}
     if(q.startsWith('INSERT INTO hr_person_form_batches')){const [id,rhr,otp_hash,people,expires_at,requested_by,requested_name,requested_at]=params;
-      batches.push({id,rhr:JSON.parse(rhr),otp_hash,people,expires_at,requested_by,requested_name,requested_at,wrong:0,status:'PENDING'});return {rowCount:1};}
+      batches.push({id,rhr:JSON.parse(rhr),otp_hash,people,expires_at,requested_by,requested_name,requested_at,step:params[8],wrong:0,status:'PENDING'});return {rowCount:1};}
     if(q.startsWith("SELECT * FROM hr_person_form_requests WHERE status='WAITING'"))return {rows:requests.filter(waiting)};
     if(q.startsWith('SELECT * FROM hr_person_form_requests WHERE person_key=$1'))return {rows:requests.filter(row=>waiting(row)&&row.person_key===params[0]).slice(-1)};
     if(q.startsWith('SELECT * FROM hr_person_form_requests WHERE id=ANY'))return {rows:requests.filter(row=>waiting(row)&&has(params[0],row.id))};
@@ -102,6 +104,9 @@ function fake({form=null}={}){
     if(q.startsWith("UPDATE hr_person_form_batches SET status='REPLACED'")){for(const row of batches)if(row.status==='PENDING'&&has(params[0],row.id)){row.status='REPLACED';row.otp_hash=null;}return {};}
     if(q.startsWith('UPDATE hr_person_form_batches SET wrong=$2')){const row=batches.find(one=>one.id===params[0]);row.wrong=params[1];row.status=params[2];if(params[3])row.otp_hash=null;return {};}
     if(q.startsWith("UPDATE hr_person_form_batches SET status='APPROVED'")){const row=batches.find(one=>one.id===params[0]);row.status='APPROVED';row.otp_hash=null;return {};}
+    if(q.startsWith("UPDATE hr_person_form_requests SET stage='RHR'")){for(const row of requests)if(waiting(row)&&row.batch_id===params[0]){row.stage='RHR';row.batch_id=null;row.note='';row.site_hr_ok=JSON.parse(params[1]);}return {};}
+    if(q.startsWith("UPDATE hr_person_form_requests SET stage='BACK'")){const row=requests.find(one=>one.id===params[0]);row.stage='BACK';row.batch_id=null;row.note=params[1];row.rejected=JSON.parse(params[2]);return {};}
+    if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED',otp_hash=NULL WHERE id=ANY")){for(const row of batches)if(row.status==='PENDING'&&has(params[0],row.id)){row.status='CANCELLED';row.otp_hash=null;}return {};}
     if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED'")){const row=batches.find(one=>one.id===params[0]);row.status='CANCELLED';row.otp_hash=null;return {};}
     if(/^UPDATE|^INSERT|^SELECT \*/.test(q))throw new Error('The stand-in database does not know: '+q.slice(0,90));
     return {rows:[]};
@@ -111,7 +116,7 @@ function fake({form=null}={}){
   const helper={id:'l2',joinedId:'',source:'register',siteId:'s1',site:'Majri OC',code:'CMLL90012',name:'SAMPLE HELPER',gone:false};
   const jayant={id:'l3',joinedId:'',source:'register',siteId:'s3',site:'Jayant OB',code:'CMLL90013',name:'SAMPLE OPERATOR',gone:false};
   let forgot=0;
-  const service=createPersonForm(pool,{now:()=>clock,people:async()=>({sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s3',code:'NCL-JAYANT',name:'Jayant OB'}],byId:new Map([['l1',person],['l2',helper],['l3',jayant]])}),saved:()=>{forgot++;},
+  const service=createPersonForm(pool,{now:()=>clock,siteHr,people:async()=>({people:[person,helper,jayant,...mobiles],sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s3',code:'NCL-JAYANT',name:'Jayant OB'}],byId:new Map([['l1',person],['l2',helper],['l3',jayant]])}),saved:()=>{forgot++;},
     writeJoined:async(db,profile,id,v,office)=>{joined.push({id,v,office});},notify:async(db,key,usernames,message)=>{sent.push({key,usernames,message});}});
   const otpOf=batch=>/OTP: (\d{6})/.exec(sent.filter(one=>one.key.startsWith('person-form-otp:'+batch)).map(one=>one.message).join('\n'))[1];
   return {service,audits,updates,joined,sent,requests,batches,lines,person,otpOf,forgot:()=>forgot,later:ms=>{clock+=ms;}};
@@ -123,14 +128,18 @@ const virat={...hr,actor:'viratsingh',name:'Virat Singh'},other={...hr,actor:'so
 test('the RHR of the region gets the OTP: WCL Virat Singh, NCL Vinod Pinjarkar, a site of no region both',()=>{
   assert.deepEqual(personFormRhr('WCL-MAJRI').map(r=>r.username),['viratsingh']);
   assert.deepEqual(personFormRhr('NCL-JAYANT').map(r=>r.username),['vinodpinjarkar']);
-  assert.equal(personFormRhr('CMLL-CO').length>=2,true);
+  // Owner, 22 Dec 2026: Nagpur CO is Vinod's; Chandrapur main office and Lalpet are Virat's. A site of no region still goes to both.
+  assert.deepEqual(personFormRhr('CMLL-CO').map(r=>r.username),['vinodpinjarkar']);
+  assert.deepEqual(personFormRhr('CMLL-HO').map(r=>r.username),['viratsingh']);
+  assert.deepEqual(personFormRhr('WCL-LALPETH').map(r=>r.username),['viratsingh']);
+  assert.equal(personFormRhr('XX-UNKNOWN').length,2);
   assert.ok(SCREEN_SOURCES.includes(PERSON_OTP_SOURCE),'a save after the OTP is a save on a screen for Updated in software');
 });
 
 test('an Excel person: nothing is written before the OTP; the RHR sees last 4 only; the right OTP saves the changed boxes',async()=>{
   const {service,audits,updates,sent,otpOf,forgot}=fake();
   const view=await service.personForm(hr,get('l1'));
-  assert.equal(view.person.source,'Imported from Excel');assert.equal(view.line,3);assert.equal(view.values.uan,'100200300400');assert.deepEqual(view.rhr,['Virat Singh']);assert.equal(view.waiting,null);
+  assert.equal(view.person.source,'Excel import in HR');assert.equal(view.line,3);assert.equal(view.values.uan,'100200300400');assert.deepEqual(view.rhr,['Virat Singh']);assert.equal(view.waiting,null);
   const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{...view.values,designation:'VOLVO DRIVER',accountNo:'40123456780',pan:'abcps9999k',vtcNo:'VT/26/0412',vtcTill:'2028-01-31',refType:'Employee'}});
   assert.deepEqual(kept.fields,['Designation','PAN','Account no.','VT certificate no.','VTC valid upto','Reference type']);
   assert.equal(kept.waiting,true);assert.deepEqual(kept.batch.sentTo,['Virat Singh']);assert.equal(kept.batch.count,1);
@@ -191,7 +200,7 @@ test('bulk: changes are kept, ticked and sent as one list for each RHR; one chan
   await assert.rejects(service.personFormSave(hr,{action:'verify',batch:ncl.id,otp}),/closed/);
   later(61_000);
   const again=(await service.personFormSave(hr,{action:'send',ids:[c.id]})).batches[0];
-  later(16*60_000);
+  later((PERSON_OTP_MINUTES+1)*60_000);
   await assert.rejects(service.personFormSave(hr,{action:'verify',batch:again.id,otp:otpOf(again.id)}),/expired/);
   assert.equal((await list(service)).rows.find(row=>row.code==='CMLL90013').batch,null);
   assert.deepEqual(await service.personFormSave(hr,{action:'remove',id:c.id}),{removed:true});
@@ -271,4 +280,96 @@ test('a long list goes to the RHR in parts, the OTP in the last one',()=>{
   assert.ok(parts.length>1&&parts.every(part=>part.length<=4096));
   assert.ok(parts.at(-1).includes('OTP: 123456')&&!parts[0].includes('OTP: 123456'));
   assert.match(parts[0],/\(part 1 of \d\)/);assert.match(parts.join('\n'),/60\. CMLL90059/);
+});
+
+/* Owner, 22–23 Dec 2026 (mockup Sr 3 / Sr 4, Site_HR_List.xlsx): a junior HR's change needs the Site HR's OTP (one at a
+   time) and then the RHR's (one or many); the Site HR's own change goes straight to the RHR; the Site HR or the RHR can
+   send it back with a reason. The Site HRs below are the owner's list; the employees are made up. */
+const manohar={...hr,actor:'manoharsheshraodeoke',name:'Manohar Sheshrao Deoke'},amit={...hr,actor:'amitsinghraghuwanshi',name:'Amit Singh Raghuwanshi'};
+const vinod={...hr,actor:'vinodpinjarkar',name:'Vinod Pinjarkar'};
+
+test('the Site HR list: seven mines by code, the offices and Lalpet with none, and the first step of each login',()=>{
+  assert.equal(PERSON_FORM_SITE_HR.length,7);
+  assert.equal(personFormSiteHr('WCL-MAJRI').username,'manoharsheshraodeoke');
+  assert.equal(personFormSiteHr('NCL-DUDW').name,'Yogesh Laxman Sorte','Dudhichua OC is the former Dudhichua OB West');
+  assert.equal(personFormSiteHr('NCL-JAYANT-W').username,'amitsinghraghuwanshi','Jayant 1 and 2 are both Jayant OC');
+  for(const code of ['CMLL-CO','CMLL-HO','WCL-LALPETH'])assert.equal(personFormSiteHr(code),null);
+  assert.equal(firstStage('hr1','WCL-MAJRI'),'SITE','a junior HR: the Site HR first');
+  assert.equal(firstStage('manoharsheshraodeoke','WCL-MAJRI'),'RHR','the Site HR: straight to the RHR');
+  assert.equal(firstStage('viratsingh','WCL-MAJRI'),'RHR');
+  assert.equal(firstStage('hr1','CMLL-CO'),'RHR','Nagpur CO: the RHR is the Site HR, one OTP');
+  assert.equal(PERSON_OTP_MINUTES,60);assert.equal(PERSON_OTP_MAX,0,'no limit on the RHR\'s list');
+  // The mobile from the Employee Master by Caliber ID (CMPL18114 = CMLL18114), else the list's number.
+  const people=[{code:'CMLL18114',mobile:'+91 98765 43210'},{code:'CMLL8151',mobile:''}];
+  assert.equal(mobileOf(people,'CMPL18114'),'9876543210');
+  assert.equal(mobileOf(people,'CMLL8151','9000000009'),'9000000009','the fallback when the master has none');
+  assert.ok(PERSON_FORM_SITE_HR.every(one=>!('mobile' in one)),'no mobile number is kept in the code');
+});
+
+test('a junior\'s change: the Site HR\'s OTP (one at a time), then the RHR\'s for many; nothing is saved before the RHR',async()=>{
+  const {service,sent,updates,otpOf,later,requests,lines}=fake({siteHr:personFormSiteHr,mobiles:[{code:'CMLL8151',mobile:'9000000001'},{code:'CMLL18114',mobile:'9000000002'}]});
+  const view=await service.personForm(hr,get('l1'));
+  assert.equal(view.siteHr,'Manohar Sheshrao Deoke','the form says the Site HR gives the 1st OTP');
+  const a=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'CHANDRAPUR MAIN'}});
+  const b=await service.personFormSave(hr,{person:'l2',line:1,form:null,fields:{uan:'100200300499'}});
+  assert.equal(a.stage,'SITE');assert.equal(a.siteHr,'Manohar Sheshrao Deoke');
+  await assert.rejects(service.personFormSave(hr,{action:'send',ids:[a.id,b.id]}),/one employee at a time/);
+  const first=(await service.personFormSave(hr,{action:'send',ids:[a.id]})).batches[0];
+  assert.equal(first.step,'SITE');assert.deepEqual(first.sentTo,['Manohar Sheshrao Deoke']);
+  assert.deepEqual(sent[0].usernames,['manoharsheshraodeoke']);assert.match(sent[0].message,/as Site HR is needed \(1st OTP\)/);assert.match(sent[0].message,/Valid for 1 hour/);
+  // The list shows who gives each OTP, with the mobiles of the Employee Master.
+  const shown=await list(service);
+  assert.deepEqual(shown.approvers,[{site:'Majri OB',siteHr:{name:'Manohar Sheshrao Deoke',mobile:'9000000001'},rhr:[{name:'Virat Singh',mobile:'9000000002'}]}]);
+  assert.deepEqual(shown.rows.map(row=>[row.code,row.stage,row.mayReject]),[['CMLL90011','SITE',false],['CMLL90012','SITE',false]]);
+  assert.equal((await list(service)).rows.length,2);
+  // The Site HR's right OTP: the change goes on to the RHR; nothing is in the Employee Master.
+  const ok=await service.personFormSave(manohar,{action:'verify',batch:first.id,otp:otpOf(first.id)});
+  assert.deepEqual(ok.forwarded,[{code:'CMLL90011',name:'SAMPLE DRIVER',rhr:['Virat Singh']}]);
+  assert.equal(updates.length,0);assert.equal(requests.find(row=>row.id===a.id).stage,'RHR');
+  later(61_000);
+  const second=(await service.personFormSave(hr,{action:'send',ids:[b.id]})).batches[0];
+  await service.personFormSave(manohar,{action:'verify',batch:second.id,otp:otpOf(second.id)});
+  // Both now wait for the RHR: one OTP of Virat Singh saves both.
+  later(61_000);
+  const rhr=(await service.personFormSave(hr,{action:'send',ids:[a.id,b.id]})).batches[0];
+  assert.equal(rhr.step,'RHR');assert.equal(rhr.count,2);assert.deepEqual(rhr.sentTo,['Virat Singh']);
+  const done=await service.personFormSave(virat,{action:'verify',batch:rhr.id,otp:otpOf(rhr.id)});
+  assert.equal(done.saved.length,2);assert.equal(updates.length,2);assert.equal(lines.l1.data.branch,'CHANDRAPUR MAIN');
+});
+
+test('the Site HR\'s own change and an office\'s go straight to the RHR: one OTP',async()=>{
+  const {service,sent}=fake({siteHr:personFormSiteHr});
+  const own=await service.personFormSave(manohar,{person:'l1',line:3,form:null,send:true,fields:{branch:'CHANDRAPUR MAIN'}});
+  assert.equal(own.stage,'RHR');assert.equal(own.batch.step,'RHR');assert.deepEqual(sent[0].usernames,['viratsingh']);
+  assert.equal((await service.personForm(manohar,get('l2'))).siteHr,null,'no 1st OTP for the Site HR');
+});
+
+test('sent back with a reason: the Site HR one at a time at the 1st OTP, the RHR one or many at the 2nd; corrected and sent again',async()=>{
+  const {service,sent,otpOf,later,requests,batches,updates}=fake({siteHr:personFormSiteHr});
+  const a=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{branch:'CHANDRAPUR MAIN'}});
+  const c=await service.personFormSave(hr,{person:'l3',line:1,form:null,fields:{refName:'Self'}});
+  // Only the Site HR of the site, and a reason.
+  await assert.rejects(service.personFormSave(amit,{action:'reject',ids:[a.id],reason:'Wrong branch name'}),/Only the Site HR of the site/);
+  await assert.rejects(service.personFormSave(virat,{action:'reject',ids:[a.id],reason:'Wrong branch name'}),/Only the Site HR of the site/,'the RHR acts at the 2nd OTP');
+  await assert.rejects(service.personFormSave(manohar,{action:'reject',ids:[a.id],reason:'no'}),/reason/);
+  const back=await service.personFormSave(manohar,{action:'reject',ids:[a.id],reason:'Wrong branch name'});
+  assert.deepEqual(back.sentBack,[{code:'CMLL90011',name:'SAMPLE DRIVER'}]);
+  assert.equal(batches[0].status,'CANCELLED','the OTP out stops working');
+  const row=requests.find(one=>one.id===a.id);assert.equal(row.stage,'BACK');assert.match(row.note,/Sent back by Manohar Sheshrao Deoke on .*: Wrong branch name/);
+  assert.deepEqual(sent.at(-1).usernames,['hr1']);assert.match(sent.at(-1).message,/Reason: Wrong branch name/);
+  await assert.rejects(service.personFormSave(hr,{action:'send',ids:[a.id]}),/was sent back/);
+  const form=await service.personForm(hr,get('l1'));assert.equal(form.waiting.stage,'BACK');assert.match(form.waiting.note,/Wrong branch name/);
+  // Corrected on the form: a new change, back to the Site HR's OTP.
+  later(61_000);
+  const again=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'CHANDRAPUR CITY'}});
+  assert.equal(again.stage,'SITE');assert.equal(requests.find(one=>one.id===a.id).status,'REPLACED');
+  // Two at the RHR: the Site HRs pass them on; Vinod is not their RHR; Virat sends both back with one reason.
+  for(const [id,siteHr] of [[again.id,manohar],[c.id,amit]]){later(61_000);const one=(await service.personFormSave(hr,{action:'send',ids:[id]})).batches[0];await service.personFormSave(siteHr,{action:'verify',batch:one.id,otp:otpOf(one.id)});}
+  await assert.rejects(service.personFormSave(vinod,{action:'reject',ids:[again.id,c.id],reason:'Check the documents'}),/Only the Site HR of the site/);
+  const majriOnly=await service.personFormSave(virat,{action:'reject',ids:[again.id],reason:'Check the documents'});
+  assert.equal(majriOnly.sentBack.length,1);
+  const ncl=await service.personFormSave(vinod,{action:'reject',ids:[c.id],reason:'Reference name is incomplete'});
+  assert.equal(ncl.sentBack[0].code,'CMLL90013');
+  assert.equal(updates.length,0,'nothing is written by sending back');
+  assert.deepEqual((await list(service)).rows.map(one=>one.stage),['BACK','BACK']);
 });

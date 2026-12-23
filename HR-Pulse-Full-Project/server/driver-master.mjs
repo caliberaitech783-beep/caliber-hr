@@ -29,13 +29,27 @@
    shown Licence-Link-Preview.html with seven points, "Button on the list"): DL number and DL valid upto are required of
    drivers and operators, and every such line of the three lists carries licence:1, which draws Update licence.
    The salary sheets are read only for a login with Payroll Management; no amount ever leaves this file.
-   Both answers are small counted lines (site × category); the page adds them up and draws them (src/DriverMaster.tsx). */
+   Both answers are small counted lines (site × category); the page adds them up and draws them (src/DriverMaster.tsx).
+
+   22–23 Dec 2026, the owner on the mockup "Employees and where their data came from" (all of it MIS HR, nothing in
+   MIS-2): "MIS HR enrolled + Excel import in HR + Excel to MIS HR updated = Total employees"; the Drivers / Not drivers
+   split is removed (a click on a figure shows its categories); "If Excel import from Excel is getting updated, then it
+   should move to Excel to AI [MIS HR] … we have put a RHR OTP"; "on 21st of December, my team has made one form … from
+   22nd … don't delete that data … don't put them in pending". So an Excel person moves to "Excel to MIS HR updated"
+   only when the employee form (or Update licence) is saved with the RHR's OTP, from 22-12-2026 (MOVED_FROM, India
+   time), and stays there: a box left blank does not send them back. Edits before that, and Employee Master › Edit, are
+   kept as they are and not counted. The names of the three are the owner's (were Joined from software, Imported from
+   Excel, Updated in software); the keys software / excel / updated are unchanged.
+   Serial No. 2 (excel-moved): the same moves, day by day from 22-12-2026, by site and by category, down to the employee
+   and what the form changed (PERSON_FORM_SAVED of the Audit Trail: before and after; a bank, UAN or PAN number is never
+   in the Audit Trail, so only its name is shown). */
 import {employeeNumber,groupOf,isoDate,monthOf,monthsBack,needsLicence,nextMonth} from './dashboard-data.mjs';
 import {siteDisplayName} from './site-names.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {PERSON_FORM_FIELDS} from './person-form.mjs';
 
-export const DRIVER_REPORTS=['driver-master','left-added','update-progress'];
+export const DRIVER_REPORTS=['driver-master','left-added','update-progress','excel-moved'];
+export const SOURCE_NAMES={software:'MIS HR enrolled',excel:'Excel import in HR',updated:'Excel to MIS HR updated'};
 const FIRST_MONTH='2026-12',SCHEMES=['HPC','FIX'],SHEET_KEEP_MS=5*60_000,AT_ONCE=4;
 
 const WHAT={before:'Paid',after:'Paid',left:'Employees left',leave:'On leave, not paid',check:'Not paid, to be checked',added:'Employees added',movedIn:'Came from another site',movedOut:'Went to another site'};
@@ -46,7 +60,10 @@ const WORDS={OB:'OB',IT:'IT',HR:'HR',EHS:'EHS'};
 /* The count starts at nought: a save before this moment (21 Dec 2026, 16:00 India time, the release) does not count. */
 export const UPDATED_FROM='2026-12-21T10:30:00Z';
 export const SCREEN_SOURCES=['','HR Analytics person form','HR Analytics person form (RHR OTP)','Update licence (RHR OTP)','Update licence (first entry)'];
-export const UPDATED_SQL=`SELECT record_id::text AS id,max(created_at) AS at,(array_agg(actor ORDER BY created_at DESC))[1] AS "by",jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
+/* What moves an Excel person to Excel to MIS HR updated: a save with the RHR's OTP, from 22-12-2026 00:00 India time. */
+export const MOVE_SOURCES=['HR Analytics person form (RHR OTP)','Update licence (RHR OTP)'];
+export const MOVED_FROM='2026-12-21T18:30:00Z';
+export const UPDATED_SQL=`SELECT record_id::text AS id,max(created_at) AS at,min(created_at) AS first,(array_agg(actor ORDER BY created_at DESC))[1] AS "by",(array_agg(actor ORDER BY created_at))[1] AS "firstBy",jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
   FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) AND created_at>=$2::timestamptz GROUP BY record_id`;
 const LINE_LABELS={name:'Name',department:'Department',designation:'Designation',category:'Category',reportingTo:'Reporting to',contact:'Contact',email:'Email',status:'Status',workingHours:'Working hours',
   bankName:'Bank name',ifscCode:'IFSC code',branch:'Branch',accountNo:'Account no.',siteCode:'Site',employeeId:'Employee ID',leavingDate:'Leaving date',joiningDate:'Joining date',weeklyOff:'Weekly off',
@@ -57,11 +74,11 @@ const SOURCE_LABELS={DLNUMBER:'DL number',DLNO:'DL number',DLVALIDUPTO:'DL valid
 export const updatedLabel=field=>{const name=String(field||'');
   if(name.startsWith('source:')){const key=name.slice(7).toUpperCase().replace(/[^A-Z0-9]/g,'');return SOURCE_LABELS[key]||key;}
   return LINE_LABELS[name]||name.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,letter=>letter.toUpperCase());};
-/** line id → {at, by, fields: the boxes changed, each once}; null when the Audit Trail could not be read. */
-export async function loadUpdated(read,from=UPDATED_FROM){
-  const rows=await read('updated in software',UPDATED_SQL,[SCREEN_SOURCES,from]);
+/** line id → {at, by, first, firstBy: the move, fields: the boxes changed, each once}; null when the Audit Trail could not be read. */
+export async function loadUpdated(read,from=MOVED_FROM){
+  const rows=await read('excel to mis hr updated',UPDATED_SQL,[MOVE_SOURCES,from]);
   if(!rows)return null;
-  return new Map(rows.map(row=>[row.id,{at:row.at,by:String(row.by||''),fields:[...new Set((Array.isArray(row.fields)?row.fields:[]).flat().map(updatedLabel).filter(Boolean))]}]));
+  return new Map(rows.map(row=>[row.id,{at:row.at,by:String(row.by||''),first:row.first||row.at,firstBy:String(row.firstBy||row.by||''),fields:[...new Set((Array.isArray(row.fields)?row.fields:[]).flat().map(updatedLabel).filter(Boolean))]}]));
 }
 /* Update progress (owner, 21 Dec 2026, shown Updated-In-Software-Progress-Preview.html with eight points, "build it"):
    the same audit lines, one line for each Employee Master line, login and India day, so the report can say who saved
@@ -90,11 +107,13 @@ const REQUIRED=[['Designation',person=>person.designation],['UAN',person=>person
 export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([label])=>label);
 
 const sourceOf=person=>person.joinedId||person.source==='joining'?'software':'excel';
-const isUpdated=(person,updated)=>Boolean(updated?.has(person.id))&&!missingOf(person).length;
+/* Moved by the form and the RHR's OTP: for good, whatever is still blank (the list of Excel import says what is missing). */
+const isUpdated=(person,updated)=>Boolean(updated?.has(person.id));
 /** The Audit Trail's saves on a screen, as the page keeps them; null when it could not be read. */
 export const updatedOf=async ctx=>ctx.updated?await ctx.updated():new Map();
-/** "Data came from" of a person: Software, Updated in software or Excel. */
-export const cameFrom=(person,updated)=>sourceOf(person)==='software'?'Software':isUpdated(person,updated)?'Updated in software':'Excel';
+const keyOf=(person,updated)=>sourceOf(person)==='software'?'software':isUpdated(person,updated)?'updated':'excel';
+/** "Data came from" of a person: MIS HR enrolled, Excel to MIS HR updated or Excel import in HR. */
+export const cameFrom=(person,updated)=>SOURCE_NAMES[keyOf(person,updated)];
 const licenceMark=person=>needsLicence(person)?{licence:1}:{};
 
 /** One designation written in several ways is one category: TIPPER DRIVER = Tipper Driver = DRIVER (TIPPER). */
@@ -254,10 +273,65 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       people:people.sort((a,b)=>a.name.localeCompare(b.name)||a.code.localeCompare(b.code))};
   }
 
-  const report=(ctx,tab,params)=>tab==='driver-master'?master(ctx):tab==='update-progress'?progress(ctx,params):change(ctx,params.get('month'));
+  /* Serial No. 2, Excel to MIS HR day-wise: each Excel person moved, on the India day of the first save with the RHR's
+     OTP, counted by site and category. The page draws day × site and, for one site, day × category. */
+  const indiaDay=at=>new Date(new Date(at).getTime()+19_800_000).toISOString().slice(0,10);
+  const FIRST_DAY=indiaDay(MOVED_FROM);
+  async function moved(ctx){
+    const updated=await updatedOf(ctx);
+    if(!updated)return {read:false,from:FIRST_DAY,today:ctx.today,cells:[],totals:[],sites:[]};
+    const place=places(ctx),cells=new Map(),sites=new Set(),totals=new Map();
+    for(const person of ctx.active){
+      if(sourceOf(person)!=='excel')continue;
+      const site=place(person),category=categoryOf(person),total=site+'|'+category;sites.add(site);
+      // Everybody who came from Excel, moved or not, by site and category: what a percentage is of.
+      if(!totals.has(total))totals.set(total,{site,category,n:0});
+      totals.get(total).n++;
+      const got=updated.get(person.id);if(!got)continue;
+      const day=indiaDay(got.first),key=day+'|'+site+'|'+category;
+      if(!cells.has(key))cells.set(key,{day,site,group:person.group,category,n:0});
+      cells.get(key).n++;
+    }
+    return {read:true,from:FIRST_DAY,today:ctx.today,cells:[...cells.values()],totals:[...totals.values()],sites:[...sites].sort(),excel:ctx.active.filter(person=>sourceOf(person)==='excel').length};
+  }
+
+  const report=(ctx,tab,params)=>tab==='driver-master'?master(ctx):tab==='update-progress'?progress(ctx,params):tab==='excel-moved'?moved(ctx):change(ctx,params.get('month'));
+
+  /* The employees moved (Serial No. 2), and what the form changed for one of them, from the Audit Trail. */
+  const FORM_SQL=`SELECT created_at AS at,actor AS "by",detail FROM hr_audit WHERE kind='personForm' AND action='PERSON_FORM_SAVED' AND record_id=$1 AND created_at>=$2::timestamptz ORDER BY created_at`;
+  async function movedList(ctx,spec){
+    const place=places(ctx),updated=await updatedOf(ctx);
+    if(!updated)fail('The Audit Trail could not be read just now. Press Refresh in a minute.');
+    if(spec.k==='formChanges'){
+      const person=ctx.active.find(one=>one.id===spec.id);
+      if(!person)fail('This employee is not on the Employee Master any more.',404);
+      const saves=await ctx.read('form changes',FORM_SQL,[person.id,MOVED_FROM]);
+      if(!saves)fail('The Audit Trail could not be read just now. Press Refresh in a minute.');
+      const rows=[];
+      for(const save of saves){
+        const detail=save.detail||{},plain=detail.changes&&typeof detail.changes==='object'?detail.changes:{};
+        for(const label of Array.isArray(detail.fields)?detail.fields:[]){
+          const field=Object.keys(PERSON_FORM_FIELDS).find(key=>PERSON_FORM_FIELDS[key].label===label),change=field&&plain[field];
+          rows.push({at:showTime(save.at),by:String(detail.requestedBy||save.by||''),approved:Array.isArray(detail.rhr)?detail.rhr.join(', '):'',field:label,
+            before:change?String(change.from||'(blank)'):'(not kept: bank, UAN and PAN numbers are never in the Audit Trail)',after:change?String(change.to||''):'changed'});
+        }
+      }
+      return answer(`${person.code} ${person.name} · what the form changed`,[['at','Saved on'],['by','Filled by'],['approved','RHR'],['field','Box'],['before','Before'],['after','After']],rows,
+        rows.length?'':'No change of the form with the RHR\'s OTP is in the Audit Trail for this employee.');
+    }
+    const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&updated.has(person.id)).map(person=>{const got=updated.get(person.id);
+      return {code:person.code,name:person.name,site:place(person),designation:person.designation,category:categoryOf(person),day:indiaDay(got.first),on:showTime(got.first),by:got.firstBy,fields:got.fields.join(', '),
+        open:{k:'formChanges',id:person.id},...licenceMark(person)};})
+      .filter(row=>(!spec.day||row.day===spec.day)&&(!spec.place||row.site===spec.place)&&(!spec.category||row.category===spec.category))
+      .sort((a,b)=>a.day.localeCompare(b.day)||a.site.localeCompare(b.site)||a.name.localeCompare(b.name));
+    const named=[spec.day&&showDay(spec.day),spec.place,spec.category].filter(Boolean).map(part=>' · '+part).join('');
+    return answer(SOURCE_NAMES.updated+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['on','Moved on'],['by','Saved by'],['fields','Boxes changed']],
+      rows.map(({day:_d,category:_c,...row})=>row),'Press a name for what the form changed: before and after.');
+  }
 
   /** The names behind one figure: {k:'driverMaster',from} or {k:'leftAdded',what,of}, with place, category, group, drivers. */
   async function list(ctx,spec){
+    if(spec.k==='excelMoved'||spec.k==='formChanges')return movedList(ctx,spec);
     if(spec.k!=='driverMaster'&&spec.k!=='leftAdded')return null;
     const fits=one=>(!spec.place||one.site===spec.place)&&(!spec.category||one.category===spec.category)&&(!spec.group||one.group===spec.group)&&(!spec.drivers||(spec.drivers==='yes')===(one.group==='Drivers'));
     const named=[spec.place,spec.category||spec.group||(spec.drivers==='yes'?'Drivers':spec.drivers==='no'?'Not drivers':'')].filter(Boolean).map(part=>' · '+part).join('');
@@ -270,16 +344,16 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
         const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>{const got=updated.get(person.id);
           return {code:person.code,name:person.name,site:place(person),designation:person.designation,
             at:[showTime(got.at),got.by].filter(Boolean).join(' · '),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)};}).filter(fits).sort(order);
-        return answer('Updated in software'+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
+        return answer(SOURCE_NAMES.updated+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
       }
       // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
       const changed=await updatedOf(ctx);
-      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
-        .filter(row=>fits(row)&&(!spec.from||row.from.toLowerCase()===spec.from)).sort(order);
+      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
+        .filter(row=>fits(row)&&(!spec.from||row.key===spec.from)).sort(order);
       // Imported from Excel says what each person still needs to move to Updated in software.
       const excel=spec.from==='excel';
-      return answer((spec.from==='software'?'Joined from software':excel?'Imported from Excel':'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from']],
-        rows.map(({group:_g,category:_c,missing,from,...row})=>excel?{...row,missing}:{...row,from}));
+      return answer((spec.from==='software'?SOURCE_NAMES.software:excel?SOURCE_NAMES.excel:'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from']],
+        rows.map(({group:_g,category:_c,key:_k,missing,from,...row})=>excel?{...row,missing}:{...row,from}));
     }
     if(!WHAT[spec.what])fail('This list is not known.');
     const month=monthAsked(ctx,spec.of),got=await movements(ctx,month),label=spec.what==='before'?`Paid, ${monthWords(got.before)}`:spec.what==='after'?`Paid, ${monthWords(month)}`:`${WHAT[spec.what]}, ${monthWords(month)}`;

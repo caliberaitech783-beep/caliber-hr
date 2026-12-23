@@ -1,7 +1,7 @@
 // Serial No. 1, Driver Master Details (driver-master.mjs). Every person and salary sheet below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createDriverMaster,categoryOf,loadSaves,SAVES_SQL,loadUpdated,updatedLabel,missingOf,SCREEN_SOURCES,UPDATED_SQL,UPDATED_FROM} from './driver-master.mjs';
+import {createDriverMaster,categoryOf,loadSaves,SAVES_SQL,loadUpdated,updatedLabel,missingOf,SCREEN_SOURCES,UPDATED_SQL,UPDATED_FROM,MOVE_SOURCES,MOVED_FROM,SOURCE_NAMES} from './driver-master.mjs';
 import {groupOf,istDay} from './dashboard-data.mjs';
 
 const NOW=Date.parse('2026-12-28T06:00:00Z');
@@ -52,35 +52,54 @@ test('A: the names behind a figure are as many as the figure',async()=>{
   assert.equal(await one.list({k:'people'}),null);
 });
 
-test('A: an Excel person is "updated in software" only with every detail on record and a save on a screen',async()=>{
-  // Persons 1, 5 (Excel, Majri), 2 (has a joining form), 4 (left), 8 (Excel, Sasti) and 10 (a clerk) each have a save on a screen.
-  const at='2026-12-21T12:12:00Z',updated=new Map([0,4,1,3,7,9].map(index=>[PEOPLE[index].id,{at,by:'stupal',fields:['UAN']}]));
-  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'},dl={dlNo:'MH34 20110045678',dlTill:'2020-01-01'};
-  // 1 and 2: everything. 5 (a helper): no VTC. 6: everything, but never saved on a screen. 8: one box short. 10 (a clerk): no VTC, which a clerk does not need.
-  // A driver or operator also needs the driving licence (an expired one is on record all the same): 1 has it, 8 has not.
-  Object.assign(PEOPLE[0],all,vtc,dl);Object.assign(PEOPLE[1],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});Object.assign(PEOPLE[9],all,{designation:'Clerk'});
+/* Owner, 22–23 Dec 2026: an Excel person moves to "Excel to MIS HR updated" when the form is saved with the RHR's OTP
+   from 22-12-2026, and stays there; what is still blank no longer sends them back. Names: MIS HR enrolled, Excel import
+   in HR, Excel to MIS HR updated. */
+test('A: an Excel person moved by the form and the RHR\'s OTP is "Excel to MIS HR updated", for good',async()=>{
+  // Persons 1, 5 (Excel, Majri), 2 (has a joining form), 4 (left), 8 (Excel, Sasti) and 10 (a clerk) each have a save with the RHR's OTP.
+  const at='2026-12-22T12:12:00Z',updated=new Map([0,4,1,3,7,9].map(index=>[PEOPLE[index].id,{at,first:at,by:'stupal',firstBy:'stupal',fields:['UAN']}]));
+  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
+  Object.assign(PEOPLE[5],all,vtc);
   try{
     const one=make(NOV,{updated}),got=await one.report('driver-master');
     assert.equal(got.updatedRead,true);
-    assert.deepEqual(['updated','excel','software'].map(key=>[add(got.cells,'Majri OB',key),add(got.cells,'Sasti OB',key)]),[[1,1],[2,2],[2,0]]);
+    assert.deepEqual(['updated','excel','software'].map(key=>[add(got.cells,'Majri OB',key),add(got.cells,'Sasti OB',key)]),[[2,2],[1,1],[2,0]]);
     const list=await one.list({k:'driverMaster',from:'updated'});
-    assert.deepEqual(list.rows.map(row=>[row.code,row.at]),[['CMLL1',at+' · stupal'],['CMLL10',at+' · stupal']]);
+    assert.equal(list.title,'Excel to MIS HR updated');
+    assert.deepEqual(list.rows.map(row=>[row.code,row.at]),[['CMLL1',at+' · stupal'],['CMLL5',at+' · stupal'],['CMLL10',at+' · stupal'],['CMLL8',at+' · stupal']]);
     assert.deepEqual(list.columns.map(column=>column[0]),['code','name','site','designation','at']);
     assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
-    // Imported from Excel holds the rest and says what each still needs; an expired VTC date is on record all the same.
+    // Excel import in HR holds the rest and says what each still needs; a box filled outside the form does not move anybody.
     const left=await one.list({k:'driverMaster',from:'excel'});
-    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL5','VT certificate no., VTC valid upto'],['CMLL6','Nothing missing: save the form once'],['CMLL7','UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type, Reference name, DL number, DL valid upto'],['CMLL8','PAN, DL number, DL valid upto']]);
-    // Update licence is offered on the lines of drivers and operators, in every list of Serial No. 1.
-    assert.deepEqual([list.rows.map(row=>row.licence),left.rows.map(row=>row.licence)],[[1,undefined],[undefined,undefined,1,1]]);
-    // A driver with every other box and a save on a screen, but no licence, stays under Imported from Excel.
-    delete PEOPLE[0].dlNo;delete PEOPLE[0].dlTill;
-    assert.deepEqual((await one.list({k:'driverMaster',from:'updated'})).rows.map(row=>row.code),['CMLL10']);
-    assert.equal((await one.list({k:'driverMaster',from:'excel',place:'Majri OB'})).rows.find(row=>row.code==='CMLL1').missing,'DL number, DL valid upto');
-    Object.assign(PEOPLE[0],dl);
+    assert.equal(left.title,'Excel import in HR');
+    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL6','Nothing missing: save the form once'],['CMLL7','UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type, Reference name, DL number, DL valid upto']]);
+    assert.deepEqual([list.rows.map(row=>row.licence),left.rows.map(row=>row.licence)],[[1,undefined,undefined,1],[undefined,1]]);
     assert.ok(!('from' in left.rows[0]));
-    assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel','Excel','Software','Software','Updated in software']);
+    assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel import in HR','Excel to MIS HR updated','Excel to MIS HR updated','MIS HR enrolled','MIS HR enrolled']);
+    assert.deepEqual((await one.list({k:'driverMaster',from:'software'})).title,SOURCE_NAMES.software);
     assert.ok(!JSON.stringify([list,left]).match(/100200300400|ABCPS1234K/),'no number is sent');
-  }finally{for(const index of [0,1,4,5,7,9])for(const key of [...Object.keys(all),...Object.keys(vtc),...Object.keys(dl)])delete PEOPLE[index][key];PEOPLE[9].designation='';}
+  }finally{for(const key of [...Object.keys(all),...Object.keys(vtc)])delete PEOPLE[5][key];}
+});
+
+test('Serial No. 2: the moves day by day, by site and category, down to the employee and what the form changed',async()=>{
+  const updated=new Map([[PEOPLE[0].id,{at:'2026-12-23T04:00:00Z',first:'2026-12-22T19:00:00Z',by:'amit',firstBy:'hr1',fields:['UAN','Bank name']}],
+    [PEOPLE[4].id,{at:'2026-12-22T05:00:00Z',first:'2026-12-22T05:00:00Z',by:'hr1',firstBy:'hr1',fields:['Designation']}],[PEOPLE[7].id,{at:'2026-12-22T06:00:00Z',first:'2026-12-22T06:00:00Z',by:'hr2',firstBy:'hr2',fields:['PAN']}]]);
+  const one=make(NOV,{updated}),got=await one.report('excel-moved');
+  assert.equal(got.read,true);assert.equal(got.from,'2026-12-22');assert.deepEqual(got.sites,['Majri OB','Sasti OB']);assert.equal(got.excel,6);
+  assert.equal(got.totals.filter(one=>one.site==='Majri OB').reduce((sum,one)=>sum+one.n,0),3,'everybody from Excel at Majri, moved or not: what a percentage is of');
+  // Person 1 was moved at 00:30 India time on the 23rd: the India day counts.
+  assert.deepEqual(got.cells.map(cell=>[cell.day,cell.site,cell.category,cell.n]).sort(),[['2026-12-22','Majri OB','Helper',1],['2026-12-22','Sasti OB','Tipper Driver',1],['2026-12-23','Majri OB','Volvo Driver',1]]);
+  const day=await one.list({k:'excelMoved',day:'2026-12-22'});
+  assert.deepEqual(day.rows.map(row=>[row.code,row.by,row.fields]),[['CMLL5','hr1','Designation'],['CMLL8','hr2','PAN']]);
+  assert.deepEqual(day.rows[0].open,{k:'formChanges',id:PEOPLE[4].id});
+  assert.equal((await one.list({k:'excelMoved',place:'Majri OB',category:'Volvo Driver'})).rows[0].code,'CMLL1');
+  // What the form changed: before and after from the Audit Trail; a number never kept there is named only.
+  const asked=[];one.ctx.read=async(name,sql,params)=>{asked.push(params);return [{at:'2026-12-22T05:00:00Z',by:'hr1',detail:{fields:['Designation','UAN'],changes:{designation:{from:'HELPER',to:'DUMPER HELPER'}},requestedBy:'hr1',rhr:['viratsingh']}}];};
+  const changes=await one.list({k:'formChanges',id:PEOPLE[4].id});
+  assert.deepEqual(asked[0],[PEOPLE[4].id,MOVED_FROM]);
+  assert.deepEqual(changes.rows.map(row=>[row.by,row.approved,row.field,row.before,row.after]),[['hr1','viratsingh','Designation','HELPER','DUMPER HELPER'],['hr1','viratsingh','UAN',changes.rows[1].before,'changed']]);
+  assert.match(changes.rows[1].before,/never in the Audit Trail/);
+  assert.equal((await make(NOV,{updated:null}).report('excel-moved')).read,false);
 });
 
 test('A: when the Audit Trail is not read the column says so, and the list is refused',async()=>{
@@ -90,11 +109,13 @@ test('A: when the Audit Trail is not read the column says so, and the list is re
   await assert.rejects(one.list({k:'driverMaster',from:'updated'}),/could not be read/);
 });
 
-test('updated in software is read from the screens\' audit lines only, and names boxes, never values',async()=>{
-  const asked=[],rows=[{id:'a',at:'2026-12-21T10:00:00Z',by:'stupal',fields:[['bankName','accountNo','source:UANNO'],['source:DLNUMBER','bankName'],[]]}];
+test('Excel to MIS HR updated is read from the saves with the RHR\'s OTP from 22-12-2026 only, and names boxes, never values',async()=>{
+  const asked=[],rows=[{id:'a',at:'2026-12-22T10:00:00Z',first:'2026-12-22T09:00:00Z',by:'stupal',firstBy:'hr1',fields:[['bankName','accountNo','source:UANNO'],['source:DLNUMBER','bankName'],[]]}];
   const got=await loadUpdated(async(name,sql,params)=>{asked.push([sql,params]);return rows;});
-  assert.deepEqual(got.get('a'),{at:rows[0].at,by:'stupal',fields:['Bank name','Account no.','UAN','DL number']});
-  assert.deepEqual(asked[0],[UPDATED_SQL,[SCREEN_SOURCES,UPDATED_FROM]]);
+  assert.deepEqual(got.get('a'),{at:rows[0].at,first:rows[0].first,by:'stupal',firstBy:'hr1',fields:['Bank name','Account no.','UAN','DL number']});
+  assert.deepEqual(asked[0],[UPDATED_SQL,[MOVE_SOURCES,MOVED_FROM]]);
+  assert.equal(MOVED_FROM,'2026-12-21T18:30:00Z','22-12-2026, 00:00 India time');
+  assert.deepEqual(MOVE_SOURCES,['HR Analytics person form (RHR OTP)','Update licence (RHR OTP)'],'never Employee Master › Edit, nor a form kept without the OTP');
   assert.match(UPDATED_SQL,/created_at>=\$2/);
   assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk'}),['UAN','PAN','Bank name','IFSC code','Branch','Account no.','Reference type','Reference name']);
   assert.deepEqual(missingOf({group:'Operators',designation:'PC Operator',uan:1,pan:1,bankName:1,ifsc:1,branch:1,bank:1,refType:1,ref:1,vtcNo:1,vtcTill:1,dlNo:'X'}),['DL valid upto']);
@@ -154,7 +175,8 @@ test('update progress: sites best first, the logins of a site, the employees of 
   // 1: complete, anita began it yesterday and bharat finished it five minutes ago. 5 (a helper, no VTC): anita today. 6: complete, never saved. 8: one box short, saved by chetan. 2 has a joining form.
   Object.assign(PEOPLE[0],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});
   const saves=new Map([[PEOPLE[0].id,[save('anita',1500,['Bank name','UAN']),save('bharat',5,['PAN'],2)]],[PEOPLE[4].id,[save('anita',120,['Designation'])]],[PEOPLE[7].id,[save('chetan',3000,[])]],[PEOPLE[1].id,[save('anita',1,['UAN'])]]]);
-  const updated=new Map([...saves].map(([id,list])=>[id,{at:list[list.length-1].at,by:list[list.length-1].by,fields:[]}]));
+  // Moved (the RHR's OTP): person 1 only; the other saves are partly filled.
+  const updated=new Map([[PEOPLE[0].id,{at:ago(5),first:ago(5),by:'bharat',firstBy:'bharat',fields:[]}]]);
   try{
     const one=make(NOV,{updated,saves}),got=await one.report('update-progress');
     assert.equal(got.read,true);
