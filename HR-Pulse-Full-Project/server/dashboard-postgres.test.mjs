@@ -367,6 +367,9 @@ export async function dashboardScenario(pool){
      detail of the person form and his DL number (his expired DL date is on record already), and a board that counts saves from 2020 on reads the people afresh. */
   await pool.query(`UPDATE hr_employee_master_register SET data=jsonb_set(data,'{sources,0,fields}',(data->'sources'->0->'fields')||$2::jsonb) WHERE id=$1`,
     [id(101),JSON.stringify([['PAN NO','ABCPS1234K'],['BANK NAME','SBI'],['IFSC CODE','SBIN0001234'],['BRANCH','Majri'],['VTC NO','V-1'],['REFERENCE TYPE','Employee'],['REFERENCE NAME','Boss'],['DL NUMBER','MH34 20110045678']])]);
+  // Owner, 22–23 Dec 2026: only a save of the form with the RHR's OTP moves a person to Excel to MIS HR updated; 101 gets one,
+  // 201's Employee Master › Edit and the form kept without the OTP move nobody.
+  await pool.query(`INSERT INTO hr_audit(actor,action,kind,record_id,detail,created_at) VALUES('line.editor','UPDATE','employeeMasterRegister',$1,'{"source":"HR Analytics person form (RHR OTP)","fields":["source:PANNO"]}'::jsonb,now()-interval '730 days')`,[id(101)]);
   const late=createDashboard(pool,{payrollRead,salarySheet,log:message=>failures.push(message),updatedFrom:'2020-01-01T00:00:00Z'});
   const lateList=async spec=>(await late.dashboardList(admin,new URLSearchParams({list:JSON.stringify(spec)}))).rows;
   const after=await late.dashboard(admin,new URLSearchParams({tab:'driver-master'})),lateCount=key=>after.cells.reduce((sum,cell)=>sum+cell[key],0);
@@ -384,8 +387,8 @@ export async function dashboardScenario(pool){
   const sitesNow=(await late.dashboard(admin,new URLSearchParams({tab:'update-progress'}))),doneAt=sitesNow.sites.find(line=>line.done===1);
   assert.deepEqual([sitesNow.read,sitesNow.sites.reduce((sum,line)=>sum+line.todo,0),sitesNow.sites.reduce((sum,line)=>sum+line.done,0),sitesNow.sites.reduce((sum,line)=>sum+line.partly,0)],[true,3,1,1]);
   const logins=await late.dashboard(admin,new URLSearchParams({tab:'update-progress',place:doneAt.site,by:'line.editor'}));
-  assert.deepEqual(logins.users.map(user=>[user.by,user.completed,user.saves]),[['line.editor',1,1]]);
-  assert.deepEqual(logins.people.map(row=>[row.code,row.changed.join(', '),row.status]),[['CMPL101','Bank name, UAN','Completed']]);
+  assert.deepEqual(logins.users.map(user=>[user.by,user.completed,user.saves]),[['line.editor',1,2]],'his Edit and his form save with the RHR\'s OTP');
+  assert.deepEqual(logins.people.map(row=>[row.code,row.changed.join(', '),row.status]),[['CMPL101','Bank name, UAN, PAN','Completed']]);
   assert.deepEqual(failures,[]);
 }
 
