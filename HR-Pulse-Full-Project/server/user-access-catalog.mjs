@@ -16,7 +16,7 @@ const TREE = [
   ['', 'Task Management', 'Task Management', []],
   ['People', 'Employee Master', 'Employee Management', ['Employee Master'],
     ['Corporate / HO'], ['OB / COAL'], ['Trial Form'], ['Talent Pool'], ['Employee Management', 'Add New Employee'],
-    ['Leave / OD / Gatepass / VTC', '', ['Leave / OD / Gatepass']], ['Employee Transfer'], ['Official Correspondence'], ['Employee Master']],
+    ['Leave / OD / Gatepass / VTC', '', ['Leave / OD / Gatepass']], ['Employee Transfer'], ['Official Correspondence'], ['Probation Evaluation'], ['Employee Master']],
   ['People', 'Employee Onboarding', '', ['Employee Onboarding']],
   ['People', 'Employee Directory', '', ['Employee Directory']],
   ['People', 'Recruitment Management', '', ['Recruitment Management']],
@@ -169,6 +169,7 @@ export function routeNeed(method, path, kindMenus = {}) {
   if (/^(dashboard(\/list)?|hr-analytics|summary)$/.test(p)) return of(['Dashboard']);
   if (p === 'tasks') return of(['Task Management']);
   if (p === 'talent-pool') return of([k('Employee Master', 'Talent Pool')]);
+  if (p === 'probation') return of([k('Employee Master', 'Probation Evaluation')]);
   if (/^employee-master-(register|bank-details|working-hours|update)(\/|$)/.test(p)) {
     const key = [k('Employee Master', 'Employee Master')];
     if (/delete-all$|\/remove$/.test(p)) return of(key, 'del');

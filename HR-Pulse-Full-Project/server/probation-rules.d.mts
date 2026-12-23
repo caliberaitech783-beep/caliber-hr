@@ -1,0 +1,22 @@
+export type Fields = Record<string, string>;
+export type Derived = {
+  ratings: Record<string, number | null>; rated: number; allRated: boolean; total: number; suggestion: '' | 'Confirm' | 'Extend' | 'Terminate';
+  extended: boolean; due: string; recommendation: string; effective: string; extendedUpto: string; directorRequired: boolean;
+  final: {rec: string; period: string; status: string}; finalText: string; finalStatus: string; finalEffective: string; finalExtendedUpto: string;
+  letter: string; warnings: string[]; verified: boolean;
+};
+export const PASS: number, MAX: number, EXTEND_BAND: number;
+export const ATTR: readonly (readonly [string, string, string])[];
+export const SCALE: readonly (readonly [number, string])[];
+export const RECS: readonly string[], PERIODS: readonly string[], DISCIPLINARY: readonly string[], TRAINING: readonly string[];
+export const EXTENSION_REASONS: readonly string[], TERMINATION_REASONS: readonly string[], DECISIONS: readonly string[], HR_STATUS: readonly string[];
+export const REC_LABEL: Readonly<Record<string, string>>, LETTER: Readonly<Record<string, string>>, STATUS_TEXT: Readonly<Record<string, string>>;
+export const MASTER_FIELDS: readonly string[], FIELDS: readonly string[];
+export function isDay(value: unknown): boolean;
+export function addDays(day: string, n: number): string;
+export function addMonths(day: string, n: number): string;
+export function dmy(day: string): string;
+export function clean(input: unknown): Fields;
+export function formNo(number: number, addedAt: string): string;
+export function derive(input: unknown): Derived;
+export function validate(input: unknown): string[];

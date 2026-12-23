@@ -693,3 +693,19 @@ CREATE TABLE IF NOT EXISTS hr_gratuity_nominations(
  nominees jsonb NOT NULL, witness1 text NOT NULL DEFAULT '', witness2 text NOT NULL DEFAULT '', nominated_on date,
  saved_by text NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(), version integer NOT NULL DEFAULT 1
 );
+
+-- Employee Master › Probation Evaluation (probation.mjs, owner 23 Dec 2026): one form per evaluation; DRAFT → OPEN
+-- (submitted) → CLOSED (verified by HR). One evaluation not closed per employee number. Never in the purge.
+CREATE SEQUENCE IF NOT EXISTS hr_probation_form_no;
+CREATE TABLE IF NOT EXISTS hr_probation_evaluations(
+ id uuid PRIMARY KEY, form_no integer NOT NULL DEFAULT nextval('hr_probation_form_no'), employee_number text NOT NULL, employee_id text NOT NULL,
+ name text NOT NULL DEFAULT '', site_id uuid, site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '',
+ status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','OPEN','CLOSED')), fields jsonb NOT NULL DEFAULT '{}'::jsonb,
+ total_score integer NOT NULL DEFAULT 0, recommendation text NOT NULL DEFAULT '', final_decision text NOT NULL DEFAULT '', final_status text NOT NULL DEFAULT '',
+ due_date date, effective_date date, extended_upto date,
+ added_by text NOT NULL DEFAULT '', added_at timestamptz NOT NULL DEFAULT now(), saved_by text NOT NULL DEFAULT '', saved_at timestamptz NOT NULL DEFAULT now(),
+ submitted_by text, submitted_at timestamptz, version integer NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_probation_evaluations_open ON hr_probation_evaluations(employee_number) WHERE status<>'CLOSED';
+CREATE INDEX IF NOT EXISTS hr_probation_evaluations_person ON hr_probation_evaluations(employee_number,added_at);
+CREATE INDEX IF NOT EXISTS hr_probation_evaluations_site ON hr_probation_evaluations(site_id,saved_at);
