@@ -175,7 +175,10 @@ export function employeeSourceFields(data={}, joiningPay={}) {
   if (formJoining) values.set(JOINING_DATE_KEY,new Set([formJoining]));
   else if (values.has(JOINING_DATE_KEY)) values.set(JOINING_DATE_KEY,new Set([...values.get(JOINING_DATE_KEY)].map(joiningDateText)));
   const importedAmount=key=>amounts[key].size===1?[...amounts[key]][0]:0;
-  const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary);
+  // One read for the page, the downloads and Edit (owner, 23 Dec 2026, CMLL22921: the row showed no gross, Edit 25000):
+  // the line's own, else the one workbook amount, else the joining form's, which every read carries as officeData.
+  const monthlyGrossSalary=salaryAmount(data.monthlyGrossSalary)||importedAmount('monthlyGrossSalary')||salaryAmount(joiningPay?.monthlyGrossSalary)
+    ||salaryAmount(data.officeData?.['Monthly Gross Salary']);
   const fixedSalary=salaryAmount(data.fixedSalary)||importedAmount('fixedSalary')||monthlyGrossSalary;
   const sourceValues=Object.fromEntries(Array.from(values,([key,entries])=>[key,Array.from(entries).join(' · ')]));
   // An Edit saved before the joining date columns were one (DATEOFJOINING, DOJ) still counts, under the one column.
@@ -565,7 +568,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
         return {
           complete:true,
-          rows:formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay)),
+          // As the page: a fixed salary only on a Non-HPC line.
+          rows:formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay))
+            .map(row=>salarySchemeCode(row.salaryScheme)==='FIX'?row:{...row,fixedSalary:null}),
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
       }
@@ -652,7 +657,10 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         const {sources:_,sourceOverrides:__,officeData:___,...fields}=data;
         fields.employeeId=displayEmployeeId(fields.employeeId);
         const sourceColumns=employeeSourceColumns(sourceLabels([{data}]));
-        const {sourceValues,sourceMulti,fallback}=shownSourceFields(data);
+        const {sourceValues,sourceMulti,fallback,...pay}=shownSourceFields(data);
+        // The salary as the list shows it: a gross the line does not hold itself is the workbook's or the joining form's.
+        if(blank(fields.monthlyGrossSalary)&&pay.monthlyGrossSalary)fields.monthlyGrossSalary=String(pay.monthlyGrossSalary);
+        if(blank(fields.fixedSalary)&&pay.fixedSalary&&salarySchemeCode(pay.salaryScheme)==='FIX')fields.fixedSalary=String(pay.fixedSalary);
         // The list shows a workbook's mobile or e-mail where the line's own is blank: Edit shows the same.
         if(!fields.contact&&fallback.contact)fields.contact=fallback.contact;
         if(!fields.email&&fallback.email)fields.email=fallback.email;
@@ -723,6 +731,10 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
               if (!write) throw fail(held[field],409);
               Object.assign(joinedOffice,write); delete changes[field];
             }
+            // A gross the joining form holds is saved on the form too (as a Salary Increment writes both), and stays on
+            // the line, whose value the list and Pulse-II's salary feed read first.
+            else if (field==='monthlyGrossSalary' && !blank(joined.data?.officeData?.['Monthly Gross Salary']))
+              Object.assign(joinedOffice,formWrites(field,changes[field]));
           }
           if (Object.keys(joinedOffice).length || Object.keys(joinedExtra).length) {
             if (!writeJoined) throw fail('Saving the joining form from Employee Master is not available here.',503);
