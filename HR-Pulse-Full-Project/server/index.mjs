@@ -121,6 +121,8 @@ let incrementsApplying=false;const applyIncrements=async()=>{if(incrementsApplyi
 void applyIncrements();const incrementTimer=setInterval(applyIncrements,30*60*1000);incrementTimer.unref();
 // Gratuity (gratuity.mjs): a claim sent more than 20 days ago and not paid is told once to the RHR, checked every hour.
 let gratuityReminding=false;const gratuityTimer=setInterval(async()=>{if(gratuityReminding)return;gratuityReminding=true;try{await service.gratuityReminders();}catch{console.error('Gratuity reminders failed');}finally{gratuityReminding=false;}},60*60*1000);gratuityTimer.unref();
+// Probation Evaluation (probation.mjs): an evaluation nobody has touched for 24 hours is told again to whoever must act, checked every hour.
+let probationReminding=false;const probationTimer=setInterval(async()=>{if(probationReminding)return;probationReminding=true;try{await service.probationReminders();}catch{console.error('Probation reminders failed');}finally{probationReminding=false;}},60*60*1000);probationTimer.unref();
 // Compliance reminders on the CALIBER HR bot (due dates, late filings, licences ending), checked every hour.
 let complianceReminding=false;const complianceTimer=setInterval(async()=>{if(complianceReminding)return;complianceReminding=true;try{await service.complianceReminders();}catch{console.error('Compliance reminders failed');}finally{complianceReminding=false;}},60*60*1000);complianceTimer.unref();
 // Task reminders on the CALIBER HR bot (the day's list from 9:00, late steps, no update), every 15 minutes, each once.
