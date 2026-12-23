@@ -1,3 +1,10 @@
+# Top bar: Dashboard button left of Sign out (23 December 2026)
+
+Owner, 23 December 2026, with a picture of the top bar: "On the left side of sign out, give the option to click dashboard. Whenever at any position we click dashboard, it should bring us to the dashboard."
+
+- **Dashboard** (`src/Workspace.tsx`, `header-dashboard`, `openDashboard`) opens HR Analytics on its first view (Overview) from any page; pressed on HR Analytics itself it closes whatever is open there and starts afresh. A login without the dashboard does not see it.
+- On a narrow bar its word goes with Sign out's and the picture stays (`src/styles.css`, "Top bar"). Test: `src/headerLayout.test.tsx`.
+
 # Update progress: Step 3 category-wise total, done and balance (23 December 2026)
 
 Owner, 23 December 2026, with the Update progress employee list on his screen: "step no 3 should be category wise total, done and balance, it is missing … and then further drill down steps should happen."
