@@ -36,10 +36,12 @@ function Matrix({data,place,setPlace,open,percent}:{data:Moved;place:string;setP
   const days=daysOf(data.from,data.today);
   const spec=(more:ListSpec):ListSpec=>({k:'excelMoved',...(place?{place}:{}),...more});
   const columnSpec=(column:string):ListSpec=>place?{category:column}:{place:column};
-  const figure=(n:number,of:number,more:ListSpec,label:string)=>n?<button type="button" className="dash-num" aria-label={label} title="Click for the employees" onClick={()=>open(spec(more))}>{percent?pct(n,of):say(n)}</button>:<span className="dash-zero">{percent?'—':'0'}</span>;
+    /* Every figure opens its employees, a 0 too (owner, 23 Dec 2026: "give drilldown option upon click on date 23 … 0 now and then
+     when it will become 1 then it should show details"): a 0 opens the list saying nobody moved, the date opens the day. */
+  const figure=(n:number,of:number,more:ListSpec,label:string)=><button type="button" className={n?'dash-num':'dash-num dash-zero'} aria-label={label} title="Click for the employees" onClick={()=>open(spec(more))}>{percent?(n?pct(n,of):'—'):say(n)}</button>;
   return <div className="dash-scroll"><table className="dash-table dm-table em-table">
     <thead><tr><th>Date</th>{columns.map(column=><th key={column} className="num">{place?column:<button type="button" className="dash-link" title="Click for the categories of this site, day-wise" onClick={()=>setPlace(column)}>{column}</button>}</th>)}<th className="num em-day">Day total</th></tr></thead>
-    <tbody>{days.map(day=>{const mine=here.filter(cell=>cell.day===day);return <tr key={day}><td>{showDay(day)}</td>
+    <tbody>{days.map(day=>{const mine=here.filter(cell=>cell.day===day);return <tr key={day}><td><button type="button" className="dash-link" aria-label={`${showDay(day)}: every employee moved that day`} title="Click for the employees moved this day" onClick={()=>open(spec({day}))}>{showDay(day)}</button></td>
       {columns.map(column=><td key={column} className="num">{figure(sum(mine.filter(cell=>colOf(cell)===column)),ofColumn(column),{day,...columnSpec(column)},`${showDay(day)} ${column}`)}</td>)}
       <td className="num em-day">{figure(sum(mine),all,{day},`${showDay(day)} day total`)}</td></tr>;})}</tbody>
     <tfoot><tr><td>Total</td>{columns.map(column=><td key={column} className="num">{figure(sum(here.filter(cell=>colOf(cell)===column)),ofColumn(column),columnSpec(column),`Total ${column}`)}</td>)}

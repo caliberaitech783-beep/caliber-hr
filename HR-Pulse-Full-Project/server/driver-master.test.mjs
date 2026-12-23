@@ -25,7 +25,7 @@ function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down=
     ...(saves===undefined?{}:{saves:async()=>saves}),
     requests:async()=>({leave:[{status:'APPROVED',employeeId:PEOPLE[4].id,fromDate:'2026-11-28',toDate:'2026-12-20'},{status:'PENDING',employeeId:PEOPLE[5].id,fromDate:'2026-12-01',toDate:'2026-12-20'}]})};
   const board=createDriverMaster({now:at,log:()=>{},showDay:day=>day,monthWords:month=>month,fail:message=>{throw new Error(message);},
-    answer:(title,columns,rows)=>({title,columns,rows}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
+    answer:(title,columns,rows,note='')=>({title,columns,rows,...(note?{note}:{})}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
   return {ctx,asked,board,report:(tab,more={})=>board.report(ctx,tab,new URLSearchParams(more)),list:spec=>board.list(ctx,spec)};
 }
 const add=(cells,site,key)=>cells.filter(cell=>cell.site===site).reduce((sum,cell)=>sum+cell[key],0);
@@ -93,6 +93,9 @@ test('Serial No. 2: the moves day by day, by site and category, down to the empl
   assert.deepEqual(day.rows.map(row=>[row.code,row.by,row.fields]),[['CMLL5','hr1','Designation'],['CMLL8','hr2','PAN']]);
   assert.deepEqual(day.rows[0].open,{k:'formChanges',id:PEOPLE[4].id});
   assert.equal((await one.list({k:'excelMoved',place:'Majri OB',category:'Volvo Driver'})).rows[0].code,'CMLL1');
+  // A 0 of the report opens too (owner, 23 Dec 2026): nobody yet, and it says when names come.
+  const none=await one.list({k:'excelMoved',day:'2026-12-22',place:'Nagpur CO'});
+  assert.deepEqual(none.rows,[]);assert.match(JSON.stringify(none),/Nobody has moved here yet/);
   // What the form changed: before and after from the Audit Trail; a number never kept there is named only.
   const asked=[];one.ctx.read=async(name,sql,params)=>{asked.push(params);return [{at:'2026-12-22T05:00:00Z',by:'hr1',detail:{fields:['Designation','UAN'],changes:{designation:{from:'HELPER',to:'DUMPER HELPER'}},requestedBy:'hr1',rhr:['viratsingh']}}];};
   const changes=await one.list({k:'formChanges',id:PEOPLE[4].id});
