@@ -18,6 +18,7 @@ import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
 import EmployeeView,{type ViewBlock} from './EmployeeView';
+import {ConsentCell,useConsents} from './LicenceConsent';
 import './employee-master.css';
 
 /** Employee Master's purple, also on its PDF, print and Excel headings (owner, 16 Dec 2026). */
@@ -446,6 +447,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const tabOf=(column:SourceColumn)=>column.tab??sectionForSource(column.label)??OTHER_TAB;
   const tabSourceColumns=data?.sourceColumns?.filter(column=>tabOf(column)===employeeSection);
   const emptyColumns=filled?(tabSourceColumns??[]).filter(column=>!filled.counts['source:'+column.key]):[];
+  /* Statutory & Licence: the signed licence check consent of each driver and operator (owner, 23 Dec 2026). */
+  const consentOpen=employeeSection==='Statutory & Licence';
+  const {marks:consentMarks,set:setConsent}=useConsents(grant,consentOpen,revision);
+  const consentShown=Boolean(consentOpen&&consentMarks);
   const sourceColumns=hideEmpty&&filled?tabSourceColumns?.filter(column=>filled.counts['source:'+column.key]):tabSourceColumns;
   const canDownload = !loading && !exporting && Boolean(data?.total);
   const sectionSlug = employeeSection.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -607,6 +612,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             <th scope="col">Serial No</th>
             {activeColumns.map(([key,label])=><SortableHeader key={key} scope="col" className={key==='employeeId'?'em-pin em-pin-id':undefined} label={label.toUpperCase()} sortKey={key} sort={sort} onSort={onSort}/>)}
             {sourceColumns?.map(({key,label})=><SortableHeader key={key} scope="col" label={label.toUpperCase()} sortKey={'source:'+key} sort={sort} onSort={onSort}/>)}
+            {consentShown&&<th scope="col" data-smart-print-skip>DL CHECK CONSENT</th>}
             <th scope="col" className="em-pin em-pin-end">ACTIONS</th>
           </tr></thead>
           <tbody>{shownRows.map((row,index)=><tr key={row.id} className={ticked.has(row.id)?'em-ticked':undefined}>
@@ -619,6 +625,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
               : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{row.sourceMulti[key]} values</span>}</td>)}
+            {consentShown&&(consentMarks?.drivers.has(row.id)?<ConsentCell grant={grant} person={row.id} name={row.name} consent={consentMarks.consents[row.id]} onSaved={consent=>setConsent(row.id,consent)}/>:<td className="lc-cell"><span className="lc-none">Not a driver or operator</span></td>)}
             <td className="row-actions em-pin em-pin-end">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;

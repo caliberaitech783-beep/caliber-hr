@@ -562,12 +562,12 @@ describe('Employee Master tabs',()=>{
   expect(screen.getByLabelText(/Safety Induction Date/)).toBeTruthy();
   expect(screen.queryByLabelText(/Driving Licence No/)).toBeNull();
   expect(screen.getByLabelText('Upload Driving licence')).not.toBeRequired();
-  // The licence check consent is for drivers and operators only, and never required (owner, 23 Dec 2026).
+  // The licence check consent is for drivers and operators only, and required for them (owner, 23 Dec 2026).
   expect(screen.queryByLabelText('Upload Driving licence check consent')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Employee Category'}));
   fireEvent.click(within(screen.getByRole('listbox',{name:'Employee Category options'})).getByRole('option',{name:'Driver'}));
   expect(screen.getByRole('button',{name:'Employee Category'}).textContent).toContain('Driver');
-  expect(screen.getByLabelText('Upload Driving licence check consent')).not.toBeRequired();
+  expect(screen.getByLabelText('Upload Driving licence check consent')).toBeRequired();
   expect(matchChecklistDocument('Ramesh DL consent.pdf',['Driving licence','Driving licence check consent'])).toBe('Driving licence check consent');
   expect(matchChecklistDocument('Ramesh DL.pdf',['Driving licence','Driving licence check consent'])).toBe('Driving licence');
   expect((screen.getByLabelText(/A-Form No\./) as HTMLInputElement).required).toBe(false);
@@ -839,6 +839,7 @@ describe('Employee Master tabs',()=>{
   upload('Upload Candidate photo','photo.jpg','image/jpeg');
   upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
   upload('Upload Driving licence','licence.pdf','application/pdf');
+  upload('Upload Driving licence check consent','consent.pdf','application/pdf');
   fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
   expect(screen.getByRole('alert')).toHaveTextContent('Row 1 is the nominee: select Father / Mother.');
  });

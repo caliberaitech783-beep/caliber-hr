@@ -30,7 +30,8 @@ export function missingJoiningField(office = {}, {workingHours = true} = {}) {
   }
   if(siteJoining)required.push('Identification mark');
   if(driverOrOperator){
-    required.push('Driving licence');
+    // The signed consent for the licence check on Parivahan (owner, 23 Dec 2026: "make the consent required for drivers and operators").
+    required.push('Driving licence','Driving licence check consent');
     if(siteJoining)required.push('Driving Licence No.','DL Issue Date','DL Valid Upto');
   }
   if(!standard){

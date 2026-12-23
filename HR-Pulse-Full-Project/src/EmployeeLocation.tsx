@@ -270,10 +270,10 @@ export async function readAadhaarText(file:File):Promise<AadhaarRead>{const text
 
 const documents=[
  ['Candidate photo','Mandatory'],['Aadhaar (masked display)','Mandatory / secure handling'],['Police verification','As per policy'],['Self declaration form','As per policy'],['PAN','As applicable'],['Education certificates','As per role'],['Previous employment / experience proof','If experienced'],['Bank proof / cancelled cheque','Before payroll'],['UAN / PF details','If applicable'],['ESIC details','If applicable'],['VTC certificate','Optional'],['Medical fitness certificate','Optional'],['Driving licence','Drivers/operators'],
- /* Owner, 23 Dec 2026 ("add the consent upload to the joining form"): the driver's or operator's signed consent for the
-    licence check on Parivahan (docs/DL-Check-Consent-Form.docx). Shown with the driving licence, not required: the HR head
-    has still to approve the wording. */
- ['Driving licence check consent','Drivers/operators · signed form, before the Parivahan check'],['Operator competency certificate','Operators where applicable'],['Address proof','As per policy']
+ /* Owner, 23 Dec 2026 ("add the consent upload to the joining form", then "make the consent required for drivers and
+    operators"): the driver's or operator's signed consent for the licence check on Parivahan (docs/DL-Check-Consent-Form.docx).
+    Shown and required only for a Driver or Operator; the server asks for it too (joining-required.mjs). */
+ ['Driving licence check consent','Mandatory – signed consent for the Parivahan check'],['Operator competency certificate','Operators where applicable'],['Address proof','As per policy']
 ];
 const documentKeywords:Record<string,string[]>={'Driving licence check consent':['consent'],'VTC certificate':['vtc'],'Medical fitness certificate':['medical','fitness'],'Driving licence':['driving','licence','license','dl'],'Operator competency certificate':['operator','competency'],'Aadhaar (masked display)':['aadhaar','aadhar','adhaar','adhar','uid'],'PAN':['pan'],'UAN / PF details':['uan','pf','epf'],'ESIC details':['esic','esi'],'Bank proof / cancelled cheque':['bank','cheque','check','passbook','statement'],'Previous employment / experience proof':['experience','relieving','employment','payslip','salary'],'Education certificates':['education','degree','diploma','marksheet','ssc','hsc','10th','12th','graduation','iti'],'Address proof':['address','electricity','ration','voter','rent'],'Candidate photo':['photo','photograph','passport','pic','selfie'],'Police verification':['police','pcc','pvc'],'Self declaration form':['declaration','undertaking']};
 // File names arrive as "Rahul_PAN.pdf", "AadharCard.jpg", "PANCARD front.pdf" or "aadhar1.jpg": a word

@@ -145,16 +145,17 @@ export function checkLine(person, facts, today, newTill, meta = {}) {
 export const isProblem = said => said.tone === 'bad' || said.word === 'No transport class';
 
 /** The screenshot of Parivahan's answer: PNG, JPEG or PDF read from its first bytes, up to 2 MB. → {mime,name,data} */
-export function shotOf(file) {
+export function shotOf(file, words = {}) {
+  const {missing = "Add the screenshot of Parivahan's answer: it is the proof of the check.", big = 'The screenshot is larger than 2 MB. Crop it to Parivahan\'s answer and add it again.', kind = 'The screenshot', fallback = 'parivahan-answer'} = words;
   const text = String(file?.data || '').replace(/^data:[^,]*,/, '');
-  if (!text) fail("Add the screenshot of Parivahan's answer: it is the proof of the check.");
-  if (text.length > Math.ceil(SHOT_MAX_BYTES / 3) * 4 + 8) fail('The screenshot is larger than 2 MB. Crop it to Parivahan\'s answer and add it again.');
+  if (!text) fail(missing);
+  if (text.length > Math.ceil(SHOT_MAX_BYTES / 3) * 4 + 8) fail(big);
   const data = Buffer.from(text, 'base64');
-  if (!data.length || data.length > SHOT_MAX_BYTES) fail('The screenshot is larger than 2 MB. Crop it to Parivahan\'s answer and add it again.');
+  if (!data.length || data.length > SHOT_MAX_BYTES) fail(big);
   const mime = data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'image/png'
     : data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff ? 'image/jpeg' : data.subarray(0, 5).toString('latin1') === '%PDF-' ? 'application/pdf' : '';
-  if (!mime) fail('The screenshot must be a PNG, JPEG or PDF.');
-  return {mime, name: String(file?.name || 'parivahan-answer').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 120) || 'parivahan-answer', data};
+  if (!mime) fail(`${kind} must be a PNG, JPEG or PDF.`);
+  return {mime, name: String(file?.name || fallback).replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 120) || fallback, data};
 }
 /** What HR typed from Parivahan's answer → the facts a check keeps. */
 export function parivahanFacts(input, person, today) {

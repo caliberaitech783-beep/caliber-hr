@@ -12,7 +12,7 @@ import ParivahanBox,{openShot,type ParivahanDone} from './ParivahanCheck';
    rest, checked longest ago last. Check on Parivahan opens the box under the list; after a save the next due line opens.
    Closed, and nothing read, until it is clicked. Server: licence-update.mjs (parivahanList). */
 type Last={word:string;tone:'good'|'warn'|'bad'|'plain';by:string;at:string;source:string;sourceLabel:string;due:string;dueLabel:string;shot:string;notes?:string[]};
-type Line={id:string;code:string;name:string;site:string;designation:string;dlNo:string;dlTill:string;dlTillLabel:string;heavy:boolean;expiring:boolean;dob:boolean;due:boolean;why:string;last:Last|null};
+type Line={id:string;code:string;name:string;site:string;designation:string;dlNo:string;dlTill:string;dlTillLabel:string;heavy:boolean;expiring:boolean;dob:boolean;due:boolean;why:string;consent?:boolean;last:Last|null};
 type List={today:string;url:string;days:number;count:{all:number;toCheck:number;verified:number;differs:number;problem:number;noDob:number;noDl:number};rows:Line[]};
 const SHOWS=[['due','To check'],['problem','Problem'],['differs','Differs'],['verified','Verified'],['nodob','No date of birth'],['all','All']] as const;
 type Show=typeof SHOWS[number][0];
@@ -76,7 +76,7 @@ export default function ParivahanList({grant,refresh,open}:{grant:string;refresh
         {rows.length?<div className="pv-scroll"><table className="pv-table" data-smart-print="print"><thead><tr><th>Order</th><th>Employee</th><th>Site</th><th>Licence on record</th><th>Checked on Parivahan</th><th aria-label="Action"></th></tr></thead>
           <tbody>{rows.slice(0,limit).map((row,index)=><tr key={row.id} className={checking===row.id?'pv-on':''}>
             <td>{index+1}<small>{row.why}</small></td>
-            <td><button type="button" className="pv-name" onClick={()=>open({k:'person',id:row.id})}>{row.name}</button><small>{row.code}{row.designation?` · ${row.designation}`:''}</small></td>
+            <td><button type="button" className="pv-name" onClick={()=>open({k:'person',id:row.id})}>{row.name}</button><small>{row.code}{row.designation?` · ${row.designation}`:''}</small><small className={row.consent?'pv-consent on':'pv-consent'}>{row.consent?'Signed consent on record':'No signed consent: upload it in Employee Master › Statutory & Licence'}</small></td>
             <td>{row.site}</td>
             <td>{row.dlNo||'—'}<small>valid upto {row.dlTillLabel||'not entered'}</small></td>
             <td><Mark grant={grant} row={row}/></td>
