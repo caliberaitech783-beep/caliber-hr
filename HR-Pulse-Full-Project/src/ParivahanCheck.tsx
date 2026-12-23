@@ -12,6 +12,9 @@ export type ParivahanInfo={url:string;classes:string[];statuses:string[];dob:str
 export type ParivahanPerson={id:string;code:string;name:string;site:string;designation:string;dlNo:string;dlTillLabel:string};
 export type ParivahanDone=LicenceCheck&{source?:string;sourceLabel?:string;shot?:string;due?:string;problem?:boolean;told?:number};
 export const SHOT_MAX=2*1024*1024;
+/** The state of a licence from its first two letters (JH02… → Jharkhand), as Sarathi's state list names it. */
+const STATES:Record<string,string>={AN:'Andaman and Nicobar',AP:'Andhra Pradesh',AR:'Arunachal Pradesh',AS:'Assam',BR:'Bihar',CH:'Chandigarh',CG:'Chhattisgarh',DL:'Delhi',GA:'Goa',GJ:'Gujarat',HR:'Haryana',HP:'Himachal Pradesh',JK:'Jammu and Kashmir',JH:'Jharkhand',KA:'Karnataka',KL:'Kerala',LA:'Ladakh',LD:'Lakshadweep',MP:'Madhya Pradesh',MH:'Maharashtra',MN:'Manipur',ML:'Meghalaya',MZ:'Mizoram',NL:'Nagaland',OD:'Odisha',OR:'Odisha',PY:'Pondicherry',PB:'Punjab',RJ:'Rajasthan',SK:'Sikkim',TN:'Tamil Nadu',TG:'Telangana',TS:'Telangana',TR:'Tripura',DD:'UT of DNH and DD',DN:'UT of DNH and DD',UP:'Uttar Pradesh',UK:'Uttarakhand',UA:'Uttarakhand',WB:'West Bengal'};
+export const dlState=(dlNo:string)=>STATES[String(dlNo||'').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()]||'';
 const dmy=(iso?:string)=>iso&&/^\d{4}-\d{2}-\d{2}$/.test(iso)?iso.split('-').reverse().join('-'):'';
 
 /** Opens the screenshot kept with a check in a new tab. */
@@ -70,9 +73,14 @@ export function ParivahanForm({grant,person,info,onSaved}:{grant:string;person:P
     <div className="pv-steps">
       <button type="button" onClick={()=>void copy('dl')}><Copy aria-hidden="true"/>{copied==='dl'?'Copied':'Copy DL number'}</button>
       <button type="button" onClick={()=>void copy('dob')}><Copy aria-hidden="true"/>{copied==='dob'?'Copied':'Copy date of birth'}</button>
-      <a className="pv-open" href={info.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true"/>Open Parivahan DL Status</a>
+      <a className="pv-open" href={info.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true"/>Open Parivahan Sarathi</a>
     </div>
-    <p className="dash-note">On Parivahan, paste the number and the date of birth, type the captcha and press Check Status. Then take a screenshot of the answer (Windows: Win + Shift + S) and paste it here.</p>
+    <ol className="dash-note pv-how">
+      <li>On Sarathi, choose the state <b>{dlState(person.dlNo)||'of the licence (its first two letters)'}</b>.</li>
+      <li>In the menu, open <b>Others › DL Search</b>. Sarathi asks a mobile number and its OTP once: use your own office mobile.</li>
+      <li>Paste the DL number and the date of birth, type the captcha and search.</li>
+      <li>Take a screenshot of the answer (Windows: Win + Shift + S) and paste it here.</li>
+    </ol>
     <div className={'pv-drop'+(file?' on':'')} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();take(event.dataTransfer?.files?.[0]);}}>
       {file?<span><FileCheck2 aria-hidden="true"/>{file.name} · {Math.max(1,Math.round(file.size/1024))} KB · kept as proof</span>:<span><ImagePlus aria-hidden="true"/>Paste (Ctrl + V), drop or choose the screenshot of Parivahan's answer</span>}
       <button type="button" onClick={()=>input.current?.click()}>{file?'Change':'Choose file'}</button>

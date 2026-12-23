@@ -110,7 +110,7 @@ export default function LicenceUpdate({grant,person,onClose,onSaved,onWaiting,on
       </div>}
       {view.parivahan&&<div className="dash-lic-check" role="group" aria-label="Checked on Parivahan">
         <button type="button" disabled={Boolean(busy)} aria-expanded={byHand} onClick={()=>setByHand(value=>!value)}><ShieldCheck aria-hidden="true"/>{byHand?'Close the Parivahan check':check?.source==='PARIVAHAN'?'Check on Parivahan again':'Check on Parivahan'}</button>
-        <span>Free: look the licence on record up on Parivahan's DL Status page and record what it shows, with a screenshot. It only warns: nothing is saved by it.</span>
+        <span>Free: look the licence on record up on Parivahan Sarathi's DL Search and record what it shows, with a screenshot. It only warns: nothing is saved by it.</span>
         {check&&!view.verify?.enabled&&!byHand&&<CheckSaid grant={grant} check={check as ParivahanDone}/>}
         {byHand&&<ParivahanForm grant={grant} person={{id:person,code:who.code,name:who.name,site:who.site,designation:who.designation,dlNo:who.dlNo,dlTillLabel:who.dlTillLabel}} info={view.parivahan} onSaved={out=>{setCheck(out);onChecked?.(person,out);}}/>}
       </div>}

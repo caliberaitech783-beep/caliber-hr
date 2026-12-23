@@ -31,7 +31,9 @@ export const CHECK_REUSE_DAYS = 30, CHECK_MAX = 60, CHECK_TIMEOUT_MS = 15_000, P
 /** The vehicle classes HR ticks for a check on Parivahan. */
 export const PARIVAHAN_CLASSES = ['MCWG', 'LMV', 'LMV-TR', 'HMV / HGMV', 'HPMV / HTV', 'TRANS', 'OTHER'];
 export const PARIVAHAN_STATUSES = ['Active', 'Expired', 'Suspended', 'Revoked', 'Cancelled', 'Surrendered', 'Disqualified'];
-export const PARIVAHAN_URL = 'https://parivahan.gov.in/rcdlstatus/?pur_cd=101';
+// Parivahan's old DL Status page (parivahan.gov.in/rcdlstatus) answers 404 since Dec 2026 (seen by the owner, 23 Dec 2026). The licence
+// is looked up on Sarathi: choose the state, then DL Search (which opens only from Sarathi's own menu, and asks a mobile OTP first).
+export const PARIVAHAN_URL = 'https://sarathi.parivahan.gov.in/sarathiservice/stateSelection.do';
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}` : '';

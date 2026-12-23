@@ -58,7 +58,7 @@ export default function ParivahanList({grant,refresh,open}:{grant:string;refresh
   const count=data?.count;
   return <section className="pv-list" aria-label="Parivahan check list">
     <button type="button" className="pv-head" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
-      <ShieldCheck aria-hidden="true"/><span><b>Parivahan check list</b><small>Check each driver's and operator's licence free on Parivahan's DL Status page, with a screenshot as proof. Heavy-vehicle drivers first.</small></span>
+      <ShieldCheck aria-hidden="true"/><span><b>Parivahan check list</b><small>Check each driver's and operator's licence free on Parivahan Sarathi's DL Search, with a screenshot as proof. Heavy-vehicle drivers first.</small></span>
       {shown?<ChevronUp aria-hidden="true"/>:<ChevronDown aria-hidden="true"/>}</button>
     {shown&&<div className="pv-body">
       {busy&&!data&&<p role="status">Reading the drivers and operators…</p>}

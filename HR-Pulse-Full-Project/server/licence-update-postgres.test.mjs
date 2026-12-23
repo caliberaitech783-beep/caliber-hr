@@ -321,7 +321,7 @@ export async function licenceUpdateScenario(pool){
   const hand=createDashboard(pool,{now}),hview=(profile,params)=>hand.licenceUpdates(profile,new URLSearchParams(params)),hact=(profile,input)=>hand.licenceUpdateAction(profile,input);
   const png={name:'parivahan-answer.png',data:Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(40,7)]).toString('base64')};
   const pawan=id(106),pbox=await hview(majriHr,{person:pawan});
-  assert.deepEqual([pbox.verify,pbox.parivahan.dob,pbox.parivahan.transport,pbox.parivahan.last,pbox.parivahan.url],[undefined,'1990-02-03',true,null,'https://parivahan.gov.in/rcdlstatus/?pur_cd=101']);
+  assert.deepEqual([pbox.verify,pbox.parivahan.dob,pbox.parivahan.transport,pbox.parivahan.last,pbox.parivahan.url],[undefined,'1990-02-03',true,null,'https://sarathi.parivahan.gov.in/sarathiservice/stateSelection.do']);
   const typed={action:'parivahan',person:pawan,found:true,name:'PAWAN HEAVY',status:'Active',till:addDays(today,300),tillTransport:addDays(today,300),classes:['HMV / HGMV','TRANS'],file:png};
   await assert.rejects(hact(majriHr,{...typed,file:null}),/screenshot/);
   await assert.rejects(hact(majriHr,{...typed,file:{name:'a.txt',data:Buffer.from('not a picture').toString('base64')}}),/PNG, JPEG or PDF/);
