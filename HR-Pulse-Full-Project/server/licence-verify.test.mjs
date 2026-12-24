@@ -134,6 +134,18 @@ test('no date of birth, a service that is down or refuses the key, and a licence
   await assert.rejects(check.run(who,driver,'n:1','S',driver.dlNo),{status:502,message:/busy or down/});
   assert.equal(pool.checks.length,0,'a check that did not happen is not kept');
   await assert.rejects(check.run(who,driver,'n:1','S','AB'),/no DL number/);
+  // An empty wallet or a refused request checks nothing and keeps nothing (API Sathi's 402, 400, 422).
+  answer=async()=>Response.json({error:{code:'INSUFFICIENT_BALANCE',message:'Wallet balance is low'}},{status:402});
+  await assert.rejects(check.run(who,driver,'n:1','S',driver.dlNo),{status:502,message:/no balance left: recharge/});
+  answer=async()=>Response.json({error:{code:'INVALID_REQUEST',message:'dob must be DD/MM/YYYY'}},{status:400});
+  await assert.rejects(check.run(who,driver,'n:1','S',driver.dlNo),{status:502,message:/refused the request: INVALID_REQUEST · dob must be DD\/MM\/YYYY/});
+  answer=async()=>Response.json({error:{code:'INVALID_INPUT',message:'Invalid DL number format'}},{status:422});
+  await assert.rejects(check.run(who,driver,'n:1','S',driver.dlNo),{status:502,message:/refused the request/});
+  assert.equal(pool.checks.length,0,'a refused request is never saved as Not found');
+  answer=async()=>Response.json({error:{code:'NOT_FOUND',message:'No such licence'}},{status:404});
+  const gone=await check.run(who,driver,'n:1','S',driver.dlNo);
+  assert.deepEqual([gone.word,pool.checks.length],['Not found',1]);
+  pool.checks.length=0;
   answer=async()=>Response.json({message:'No record found'},{status:422});
   const missing=await check.run(who,driver,'n:1','S',driver.dlNo);
   assert.deepEqual([missing.tone,missing.word,missing.charged,pool.checks.length],['bad','Not found',true,1]);

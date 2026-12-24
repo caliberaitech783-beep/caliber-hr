@@ -64,6 +64,18 @@ export function answerDay(value) {
 
 /** What is taken from the service's answer, whatever its layout: the fields are found by their names.
     → {found,name,till,tillTransport,classes,status}. Nothing else of the answer is kept. */
+/** The service's own words of a refusal, for the message: its error code and message, wherever it puts them. */
+function vendorWords(json) {
+  const out = [];
+  (function walk(value, depth) {
+    if (depth > 4 || value == null || out.length > 4) return;
+    if (typeof value === 'string') { if (value.trim()) out.push(value.trim()); return; }
+    if (typeof value === 'object') for (const [key, one] of Object.entries(value)) if (/^(error|errors|code|message|msg|detail|details|reason|status_?text)$/i.test(key) || typeof one === 'object') walk(one, depth + 1);
+  })(json, 0);
+  return [...new Set(out)].join(' · ');
+}
+/** A refusal that means the service holds no such licence. */
+const NOT_HELD = /not[\s_-]*found|no[\s_-]*(record|data|licen[cs]e)|does[\s_-]*not[\s_-]*exist/i;
 export function readAnswer(json) {
   const leaves = [];
   (function walk(value, path, depth) {
@@ -220,6 +232,14 @@ export function createLicenceCheck(pool, {now = () => Date.now(), config = verif
     } catch { fail('The verification service did not answer. Nothing was checked or charged; try again in a while.', 502); }
     if (response.status === 401 || response.status === 403) fail('The verification service refused HR Pulse\'s key. Tell the HR Pulse administrator.', 502);
     if (response.status === 429 || response.status >= 500) fail('The verification service is busy or down. Nothing was checked; try again in a while.', 502);
+    if (response.status >= 400) {
+      // Only a licence the service says it does not hold is "Not found" and kept. An empty wallet or a request it refuses
+      // checks nothing (owner, 24 Dec 2026, on API Sathi's 402 / 400 / 422): never save those as "Not found".
+      const said = vendorWords(json);
+      if (response.status === 402 || /balance|wallet|recharge|credit|insufficient|quota/i.test(said)) fail('The verification service has no balance left: recharge its wallet. Nothing was checked or saved.', 502);
+      if (response.status !== 404 && !NOT_HELD.test(said)) fail(`The verification service refused the request${said ? ': ' + said.slice(0, 160) : ''}. Nothing was checked or saved; tell the HR Pulse administrator.`, 502);
+      return {...readAnswer(null), found: false};
+    }
     return readAnswer(json);
   }
   /** One check. who: {actor,name}. → the view, with reused (asked within 30 days, not charged again) or charged. */
