@@ -1,3 +1,7 @@
+# Employee Master ends at Assets (24 December 2026)
+
+The owner permanently removed Other imported columns because it duplicated details. This supersedes earlier instructions to show it in the list, View, downloads or import choices. Leave unassigned headings out of those screens and files. Ignore saved import targets of "other" while allowing head office to map unknown headings to existing fields. Keep saved records and the original workbooks intact.
+
 # User Access: login types, every login opened (24 December 2026)
 
 Owner, 24 December 2026, with User Access showing "PM / employee: as it is" on most of 110 logins and Pulse's Edit user box (Trial role, Assigned sites): "here there is big mistake as all of them you have given PM access wich is wrong i want diffrent types of roles such as 2nd image and keep all the employees in user access editable". Shown `HR-Pulse-Full-Project/docs/User-Access-Login-Types-Preview.html` (sample people) with eight points and a suggested answer each, he said "Yes, build it": the suggestions are the rules below. Change them only on his word. This replaces "6. Only HR logins are governed … PM and employee logins stay as they are and are listed as fixed" of User Access (18 Dec 2026) for a login given a type.

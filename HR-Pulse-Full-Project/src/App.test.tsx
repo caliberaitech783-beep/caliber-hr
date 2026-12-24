@@ -272,10 +272,8 @@ it.each([true,false])('shows the HR employee register under the Employee Master 
   expect(within(table).getByText('Imported Employee')).toBeVisible();
   fireEvent.click(within(table).getByRole('button',{name:'View details for Imported Employee'}));
   const details=screen.getByRole('dialog',{name:'Imported Employee'});
-  // View is block wise (23 Dec 2026): the Excel rows as imported are under Other imported columns.
-  fireEvent.click(within(details).getByRole('button',{name:/Other imported columns/}));
-  expect(await within(details).findByText(/Test workbook/)).toBeVisible();
-  expect(within(details).getByText('Operator')).toBeVisible();
+  expect(within(details).queryByRole('button',{name:/Other imported columns/})).toBeNull();
+  expect(within(details).getByRole('button',{name:/Assets/})).toBeVisible();
   fireEvent.click(within(details).getByRole('button',{name:'Close details'}));
   expect(screen.queryByRole('dialog',{name:'Imported Employee'})).toBeNull();
   fireEvent.click(within(sidebar).getByRole('button',{name:'Master Configuration'}));

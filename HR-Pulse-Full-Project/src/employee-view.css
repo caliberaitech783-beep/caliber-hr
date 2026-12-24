@@ -43,9 +43,6 @@
 .ev-table{width:100%;border-collapse:collapse}
 .ev-table th,.ev-table td{padding:8px 10px;text-align:left;border-bottom:1px solid #eee8f6}
 .ev-table th{background:#f4effa;color:#4a3d66;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
-.ev-raw{margin-top:14px;border:1px solid #e4dcf0;border-radius:10px;padding:8px 12px}
-.ev-raw summary{cursor:pointer;font-weight:600;color:#522e90;overflow-wrap:anywhere}
-.ev-raw dl{margin-top:8px}
 @media(max-width:860px){
   .ev-shade{padding:0;align-items:stretch}
   .ev-box{max-height:none;border-radius:0}
