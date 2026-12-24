@@ -71,18 +71,18 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
   expect(columns.queryByLabelText('Where STATUS goes')).toBeNull();
   const gate = columns.getByLabelText('Where GATE PASS NO goes');
   expect(gate).toHaveValue('');
-  expect(within(gate).getAllByRole('option').slice(0,2).map(option=>option.textContent)).toEqual(['Do not import','Keep under Other imported columns']);
-  fireEvent.change(gate,{target:{value:'other'}});
+  expect(within(gate).queryByRole('option',{name:/Other imported columns/})).toBeNull();
+  fireEvent.change(gate,{target:{value:'category'}});
   expect(box.getByRole('checkbox',{name:/Remember my choices/})).toBeChecked();
   fireEvent.click(box.getByRole('button',{name:'Next'}));
 
   // The choice is remembered for every login, and the check is sent with the column to keep.
   await waitFor(()=>expect(posts).toHaveLength(3));
-  expect(posts[1]).toEqual({headings:[{heading:'GATE PASS NO',target:'other'}]});
-  expect(posts[2]).toMatchObject({apply:false,full:true,siteCode:'WCL-MAJRI',file:'Majri OB contract.xlsx',extra:[{key:'GATEPASSNO',label:'GATE PASS NO'}]});
+  expect(posts[1]).toEqual({headings:[{heading:'GATE PASS NO',target:'category'}]});
+  expect(posts[2]).toMatchObject({apply:false,full:true,siteCode:'WCL-MAJRI',file:'Majri OB contract.xlsx',extra:[]});
   const sent = posts[2].rows as {employeeId:string;values:Record<string,string>}[];
   expect(sent.map(row=>row.employeeId)).toEqual(['CMLL101','CMLL102','CMLL103']);
-  expect(sent[0].values).toMatchObject({name:'Asha Verma',designation:'Tyre Helper','source:AADHAARNO':'452188301234','source:GATEPASSNO':'GP-11'});
+  expect(sent[0].values).toMatchObject({name:'Asha Verma',designation:'Tyre Helper','source:AADHAARNO':'452188301234',category:'GP-11'});
 
   // Step 3: tiles. Updates are ticked, new people are not.
   const tiles = within(await box.findByRole('group',{name:'Lines of the file'}));
@@ -102,7 +102,7 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
 
   // Only the ticked Employee IDs are saved; the held line is not sent.
   await waitFor(()=>expect(posts).toHaveLength(4));
-  expect(posts[3]).toMatchObject({apply:true,siteCode:'WCL-MAJRI',extra:[{key:'GATEPASSNO',label:'GATE PASS NO'}]});
+  expect(posts[3]).toMatchObject({apply:true,siteCode:'WCL-MAJRI',extra:[]});
   expect((posts[3].rows as {employeeId:string}[]).map(row=>row.employeeId)).toEqual(['CMLL101','CMLL102']);
 
   // Step 4: what was saved, and the held lines as an Excel with the reason.
@@ -142,15 +142,16 @@ it('a site login sees an unknown heading as not read; a remembered heading is re
   fireEvent.click(box.getByRole('button',{name:'Next'}));
   const columns = within(box.getByRole('table',{name:'Columns of Sheet1'}));
   const goes = (heading:string) => within(columns.getByRole('cell',{name:heading}).closest('tr')!).getAllByRole('cell')[1];
-  expect(goes('Gate pass no')).toHaveTextContent('Other imported columns');
+  expect(goes('Gate pass no')).toHaveTextContent('Not read (no column for it)');
   expect(goes('WORKER TYPE')).toHaveTextContent('Category');
   expect(goes('SHOE SIZE')).toHaveTextContent('Not read (no column for it)');
   expect(columns.queryByRole('combobox')).toBeNull();
   expect(box.queryByRole('checkbox',{name:/Remember my choices/})).toBeNull();
   fireEvent.click(box.getByRole('button',{name:'Next'}));
   await waitFor(()=>expect(posts).toHaveLength(2));
-  expect(posts[1]).toMatchObject({apply:false,siteCode:'',extra:[{key:'GATEPASSNO',label:'Gate pass no'}]});
-  expect((posts[1].rows as {values:Record<string,string>}[])[0].values).toMatchObject({category:'Contract','source:GATEPASSNO':'GP-11'});
+  expect(posts[1]).toMatchObject({apply:false,siteCode:'',extra:[]});
+  expect((posts[1].rows as {values:Record<string,string>}[])[0].values).toMatchObject({category:'Contract'});
+  expect((posts[1].rows as {values:Record<string,string>}[])[0].values).not.toHaveProperty('source:GATEPASSNO');
   expect((posts[1].rows as {values:Record<string,string>}[])[0].values).not.toHaveProperty('source:SHOESIZE');
 });
 

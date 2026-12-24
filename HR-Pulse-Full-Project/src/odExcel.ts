@@ -61,7 +61,7 @@ const localDay=(date:Date)=>{const d=new Date(date.getTime()+30000);return `${d.
 const day=(value:unknown)=>{const s=String(value||'');return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.slice(8,10)+'-'+s.slice(5,7)+'-'+s.slice(0,4):s;};
 const stamp=(at?:string)=>at?new Date(at).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 
-export const OD_EXPORT_HEADINGS=['OD reference','Employee ID','Employee name','Company','Department','Designation','Site','Duty type','VTC centre / course','From date','To date','Place to visit','Purpose','Authority name','Reporting to','Status','Approval','Approval steps','Last updated'];
+export const OD_EXPORT_HEADINGS=['OD reference','Employee ID','Employee name','Company','Department','Designation','Site','Duty type','VTC centre / course','From date','To date','Place to visit','Purpose of out duty','Authority name','Reporting to','Status','Approval','Approval steps','Last updated'];
 
 /** One Excel line per OD request, with its approval steps (✓ approved with the time, ✗ rejected, … waiting). */
 export function odExportRows(rows:RecordRow[],byId:Map<string,Lookup>):Record<string,unknown>[]{
@@ -81,7 +81,7 @@ export function odExportRows(rows:RecordRow[],byId:Map<string,Lookup>):Record<st
       'From date':day(d.outDutyDate),
       'To date':day(d.toDate),
       'Place to visit':String(d.visitLocation||''),
-      'Purpose':String(d.purpose||''),
+      'Purpose of out duty':String(d.purpose||''),
       'Authority name':String(d.authorityName||''),
       'Reporting to':String(d.authoritySignature||''),
       'Status':row.status,

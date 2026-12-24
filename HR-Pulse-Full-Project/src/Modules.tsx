@@ -1,3 +1,4 @@
+import {siteDisplayName} from './siteNames';
 import RequestEmployeePicker from './RequestEmployeePicker';
 import {downloadExcel,excelAccept,readExcelImport} from './excelFiles';
 import FormInput,{isBirthDateField,isAadhaarField} from './BirthDateInput';
@@ -217,6 +218,12 @@ type Approval={telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation
 
 const approvalModule=(kind:string)=>kind==='employees'?'Employee':kind==='employeeTransfers'?'Employee transfer':kind==='leaveEncashments'?'Encashment':kind==='outDutyRequests'?'Out duty':kind==='gatePasses'?'Gate pass':'Leave';
 const approvalStage=(row:Approval)=>{const step=stepsFor(row)[row.stage];return row.state==='PENDING'?`Stage ${step?.stage} · ${step?.label}: ${step?.approvers.join(' / ')}`:'Completed';};
+function approvalSite(row:Approval){
+  const site=String(row.data?.siteId||'').trim();
+  const office=row.data?.officeData as Record<string,string>|undefined;
+  const label=site.includes('·')?site.replace(/^[^·]*·/,'').trim():office?.['Site *']||office?.Site||(/^[a-f0-9-]{36}$/i.test(site)?'':site);
+  return siteDisplayName(label||'—');
+}
 const approvalDesignation=(row:Approval,transfer:boolean)=>transfer?String(row.data?.toDesignation||'—'):row.designation||(row.data?.officeData as Record<string,string>|undefined)?.['Designation *']||(row.data?.designationTitle as string|undefined)||'—';
 
 function ReviewFields({data}:{data:Record<string,unknown>}){
@@ -259,7 +266,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
 
   const employeeApprovals=kind==='employees';
   const transferApprovals=kind==='employeeTransfers';
-  const{sorted:sortedApprovals,sort,onSort}=useTableSort(rows,(row,key)=>key==='record'?row.code:key==='module'?approvalModule(row.kind):key==='status'?row.state:key==='stage'?approvalStage(row):approvalDesignation(row,transferApprovals));
+  const{sorted:sortedApprovals,sort,onSort}=useTableSort(rows,(row,key)=>key==='record'?row.code:key==='site'?approvalSite(row):key==='module'?approvalModule(row.kind):key==='status'?row.state:key==='stage'?approvalStage(row):approvalDesignation(row,transferApprovals));
   const lineKind:ListKind|''=kind==='leaveRequests'||kind==='outDutyRequests'||kind==='gatePasses'?kind:'';
   return <section className={employeeApprovals?'data-card employee-approvals':'data-card'}>
     <div className="data-heading">
@@ -271,7 +278,9 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
       <div className="table-scroll" role="region" aria-label={completed?'Completed employee forms':'Approval requests'} tabIndex={0}>
         <table className={completed?'approval-table completed-approval-table':'approval-table'}>
           <thead><tr>
-            <SortableHeader scope="col" label="Record" sortKey="record" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Module" sortKey="module" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Status" sortKey="status" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Stage / approver" sortKey="stage" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={transferApprovals?'To designation':'Designation'} sortKey="designation" sort={sort} onSort={onSort}/><th scope="col">Action</th>
+            <SortableHeader scope="col" label="Record" sortKey="record" sort={sort} onSort={onSort}/>
+            {employeeApprovals&&<SortableHeader scope="col" label="Site Name" sortKey="site" sort={sort} onSort={onSort}/>}
+            <SortableHeader scope="col" label="Module" sortKey="module" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Status" sortKey="status" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Stage / approver" sortKey="stage" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={transferApprovals?'To designation':'Designation'} sortKey="designation" sort={sort} onSort={onSort}/><th scope="col">Action</th>
             {completed&&<><th scope="col">Appointment Letter</th><th scope="col">Confirmation Letter</th></>}
           </tr></thead>
           <tbody>{sortedApprovals.map(row=>{
@@ -279,6 +288,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
             const steps=stepsFor(row);
             return <tr key={row.id}>
               <td className="approval-record"><strong>{row.code}</strong><span>{row.name}</span></td>
+              {employeeApprovals&&<td>{approvalSite(row)}</td>}
               <td>{approvalModule(row.kind)}</td>
               <td><Status value={row.state}/></td>
               <td><strong className="approval-stage-count">{Math.min(row.stage+1,steps.length)} / {steps.length}</strong><br/>{approvalStage(row)}</td>

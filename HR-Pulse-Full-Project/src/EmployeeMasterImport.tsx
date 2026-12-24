@@ -86,7 +86,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
     setSite(siteCode||(sites.length===1?sites[0].code:''));
     // The headings pointed by hand before, by any login. The import still works when they cannot be read.
     api<{canPoint:boolean;headings:{key:string;target:string}[]}>(grant,'employee-master-update','POST',{headings:'read'})
-      .then(answer=>{const map=Object.fromEntries(answer.headings.map(line=>[line.key,line.target]));setSaved(map);setPointed(map);setCanPoint(answer.canPoint);})
+      .then(answer=>{const map=Object.fromEntries(answer.headings.filter(line=>line.target!==OTHER_TARGET).map(line=>[line.key,line.target]));setSaved(map);setPointed(map);setCanPoint(answer.canPoint);})
       .catch(()=>{setSaved({});setPointed({});setCanPoint(false);});
   }
   function close() {
@@ -171,7 +171,6 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
   const target = (column:UpdateColumn) => <select aria-label={`Where ${column.heading} goes`} value={pointed[column.key]||''} disabled={Boolean(busy)}
     onChange={event=>setPointed(old=>{const next={...old};if(event.target.value)next[column.key]=event.target.value;else delete next[column.key];return next;})}>
     <option value="">Do not import</option>
-    {column.canKeep&&<option value={OTHER_TARGET}>Keep under Other imported columns</option>}
     <optgroup label="A column of Employee Master">{UPDATE_FIELDS.map(([field,label])=><option key={field} value={field}>{label}</option>)}</optgroup>
   </select>;
 

@@ -8,6 +8,15 @@ const line=(n:number,status:string,extra:object={})=>({id:`${n}${n}${n}${n}${n}$
 const counts={draft:2,approved:4,rejected:0,cancelled:1,pending:[{step:'HOD',n:7}]};
 const show=()=>render(<Records grant="test" kind="leaveRequests" module={{title:'Leave requests',menu:'Holiday & Leave',fields:[],canWrite:true}} filters={[{key:'siteId',label:'Site / Office',reference:'sites'},{key:'fromDate',label:'From',type:'date'},{key:'toDate',label:'To',type:'date'}]} notice={()=>{}}/>);
 
+it('includes the saved OD purpose next to the destination for Smart Print and Excel',async()=>{
+ const rows=[line(1,'APPROVED',{data:{visitLocation:'Main office',purpose:'Vehicle fitness inspection'}})];
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows,total:1,page:1,pageSize:50}));
+ render(<Records grant="test" kind="outDutyRequests" module={{title:'Out Duty Form',menu:'Leave / OD / Gatepass',fields:[],canWrite:true}} notice={()=>{}}/>);
+ const place=await screen.findByText('Main office');
+ expect(place.closest('td')?.nextElementSibling?.textContent).toBe('Vehicle fitness inspection');
+ expect(screen.getByText('Place / duty').closest('th')?.nextElementSibling?.textContent).toContain('Purpose of out duty');
+});
+
 it('shows the stage counts, one line per request and the approval steps on opening a status',async()=>{
  const rows=[line(1,'PENDING',{progress:{state:'PENDING',stage:0,steps:[{label:'HOD'},{label:'Regional HR'}]}})];
  vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/lookups')?[]:{rows,total:1,page:1,pageSize:50,counts}));

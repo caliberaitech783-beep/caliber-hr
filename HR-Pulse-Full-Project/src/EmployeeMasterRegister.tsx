@@ -13,7 +13,7 @@ import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
 import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
-import {STATUTORY_TAB,OTHER_TAB} from '../server/employee-master-columns.mjs';
+import {STATUTORY_TAB} from '../server/employee-master-columns.mjs';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
@@ -93,7 +93,7 @@ const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
    Statutory & Licence after Bank Details, then Assets, then every imported column that has no place of its own. */
 const BANK_TAB='Bank Details';
 const DOCUMENTS_TAB='Document Checklist';
-export const employeeMasterTabs=[...employeeUpdateSections.flatMap(section=>section.name===BANK_TAB?[section.name,STATUTORY_TAB]:[section.name]),ASSETS_SECTION,OTHER_TAB];
+export const employeeMasterTabs=[...employeeUpdateSections.flatMap(section=>section.name===BANK_TAB?[section.name,STATUTORY_TAB]:[section.name]),ASSETS_SECTION];
 
 function useRegisterDialog() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -394,7 +394,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   }
 
   /** Employee Master's one Excel layout (employeeMasterSheet.ts): every column, tab by tab in the page's order. blank:
-      the headings only, to fill in (no site's own Other imported columns); else the lines as filtered, to correct and
+      the headings only, to fill in; else the lines as filtered, to correct and
       upload again. The Document Checklist holds uploaded documents, not typed values, and is in neither. */
   async function downloadSheet(blank:boolean) {
     setError('');
@@ -403,7 +403,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       const rows=blank?[]:(await readEvery()).filter(passes);
       if (!blank&&!rows.length) throw new Error('No employees match the current selection.');
       const {employeeMasterSheet} = await import('./employeeMasterSheet');
-      const tabs=exportTabs.filter(tab=>tab.name!==DOCUMENTS_TAB&&!(blank&&tab.name===OTHER_TAB));
+      const tabs=exportTabs.filter(tab=>tab.name!==DOCUMENTS_TAB);
       downloadBlob(blank?'Employee-Master-blank-format.xlsx':'hr-employee-master.xlsx',
         await employeeMasterSheet(blank?'Employee Master blank format':'Employee Master Report',exportIdentity,tabs,rows,(row,key)=>cellValue(row as EmployeeRow,key)));
     } catch (error) {
@@ -443,8 +443,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const activeColumns=employeeTableColumns.filter(([key])=>identityKeys.has(key)||sectionFixedKeys[employeeSection]?.has(key));
   const sectionForSource=(label:string)=>employeeUpdateSections.find(section=>section.columns.some(header=>headerKey(header)===headerKey(label)))?.name;
   /* The tab of a workbook column: a merged column's own tab, else the section of Update Existing Employee that names
-     it, else Other imported columns. So every imported column is on one tab and none is hidden. */
-  const tabOf=(column:SourceColumn)=>column.tab??sectionForSource(column.label)??OTHER_TAB;
+     it. Unassigned headings stay out of the list, View and downloads. */
+  const tabOf=(column:SourceColumn)=>column.tab??sectionForSource(column.label);
   const tabSourceColumns=data?.sourceColumns?.filter(column=>tabOf(column)===employeeSection);
   const emptyColumns=filled?(tabSourceColumns??[]).filter(column=>!filled.counts['source:'+column.key]):[];
   /* Statutory & Licence: the signed licence check consent of each driver and operator (owner, 23 Dec 2026). */
@@ -520,8 +520,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const allTicked=pageTickable.length>0&&pageTickable.every(row=>ticked.has(row.id));
   const tick=(rows:Employee[],on:boolean)=>setTicked(old=>{const next=new Map(old);for(const row of rows)on?next.set(row.id,row):next.delete(row.id);return next;});
   /* View details, block wise (owner, 23 Dec 2026): the blocks are the tabs, and each detail is this line's own value
-     in the list, so View and the list cannot differ. Other imported columns shows only what the line holds. */
-  const viewBlocks=(row:EmployeeRow):ViewBlock[]=>employeeMasterTabs.map(name=>name===ASSETS_SECTION?{name,items:[],assets:true}:{name,other:name===OTHER_TAB,items:[
+     in the list, so View and the list cannot differ. */
+  const viewBlocks=(row:EmployeeRow):ViewBlock[]=>employeeMasterTabs.map(name=>name===ASSETS_SECTION?{name,items:[],assets:true}:{name,items:[
     ...employeeTableColumns.filter(([key])=>sectionFixedKeys[name]?.has(key)).map(([key,label])=>({key:key as string,label:label as string,value:cellValue(row,key).trim()})),
     ...(data?.sourceColumns??[]).filter(column=>tabOf(column)===name).map(({key,label})=>({key:'source:'+key,label,value:cellValue(row,'source:'+key).trim(),multi:row.sourceMulti?.[key]})),
   ]});

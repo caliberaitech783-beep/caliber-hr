@@ -113,10 +113,10 @@ it('shows populated Employee Master fields and exports every source column for t
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
   await screen.findByText('First employee');
   const sections=within(screen.getByLabelText('Employee Master detail sections'));
-  // The eight sections of Update Existing Employee with Statutory & Licence after Bank Details, then Assets and Other
+  // The eight sections of Update Existing Employee with Statutory & Licence after Bank Details, then Assets
   // imported columns (owner, 23 Dec 2026).
   expect(sections.getAllByRole('button').map(button=>button.textContent?.replace(/^\d+/,''))).toEqual(['Joining & Personal Details','Job & Posting Details','Salary Details','Bank Details',
-    'Statutory & Licence','Educational Details','Family Details','Previous Work Experience','Document Checklist','Assets','Other imported columns']);
+    'Statutory & Licence','Educational Details','Family Details','Previous Work Experience','Document Checklist','Assets']);
   expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toContain('A-FORM NO');
   expect(screen.getByText('AF-001')).toBeVisible();
   expect(screen.queryByRole('columnheader',{name:'NOMINEE NAME'})).toBeNull();
@@ -192,26 +192,27 @@ it('shows populated Employee Master fields and exports every source column for t
   const book=new ExcelJS.Workbook();
   await book.xlsx.load(await files[2].arrayBuffer());
   const sheet=book.getWorksheet('Employee Master Report')!;
-  expect(sheet.getRow(2).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','NOMINEE NAME','WORKING HOURS']));
+  expect(sheet.getRow(2).values).toEqual(expect.arrayContaining(['EMPLOYEE ID','A-FORM NO','BANK ACCOUNT NO','PAYMENT MODE','WORKING HOURS']));
   const headers=(sheet.getRow(2).values as unknown[]).map(String);
   // Employee Master's order: Employee ID, Name, Site, then tab by tab; a column a file never changes says so.
   expect(headers.slice(1,5)).toEqual(['Serial No','EMPLOYEE ID','NAME','SITE / OFFICE']);
   expect(headers).toContain('STATUS (NOT CHANGED BY UPLOAD)');
   expect(headers).toContain('REGION (NOT CHANGED BY UPLOAD)');
   const bandOf=(header:string)=>String(sheet.getRow(1).getCell(headers.indexOf(header)).value);
-  expect([bandOf('A-FORM NO'),bandOf('WORKING HOURS'),bandOf('BANK ACCOUNT NO'),bandOf('NOMINEE NAME')]).toEqual(['Joining & Personal Details','Job & Posting Details','Bank Details','Other imported columns']);
+  expect([bandOf('A-FORM NO'),bandOf('WORKING HOURS'),bandOf('BANK ACCOUNT NO')]).toEqual(['Joining & Personal Details','Job & Posting Details','Bank Details']);
   expect(headers.indexOf('A-FORM NO')).toBeLessThan(headers.indexOf('WORKING HOURS'));
   expect(headers.indexOf('WORKING HOURS')).toBeLessThan(headers.indexOf('BANK ACCOUNT NO'));
   expect(headers).not.toContain('WEEKLY OFF');
   expect(headers.filter(header=>header==='A-FORM NO')).toHaveLength(1);
-  expect(sheet.getRow(3).getCell(headers.indexOf('NOMINEE NAME')).value).toBe('Parent One');
+  expect(headers).not.toContain('NOMINEE NAME');
   // One sheet for each tab.
   fireEvent.click(box.getByRole('radio',{name:/one sheet for each tab/}));
   fireEvent.click(box.getByRole('button',{name:'Download'}));
   await waitFor(()=>expect(files).toHaveLength(4),{timeout:5000});
   const tabsBook=new ExcelJS.Workbook();
   await tabsBook.xlsx.load(await files[3].arrayBuffer());
-  expect(tabsBook.worksheets.map(one=>one.name)).toEqual(expect.arrayContaining(['Joining & Personal Details','Bank Details','Statutory & Licence','Other imported columns']));
+  expect(tabsBook.worksheets.map(one=>one.name)).not.toContain('Other imported columns');
+  expect(tabsBook.worksheets.map(one=>one.name)).toEqual(expect.arrayContaining(['Joining & Personal Details','Bank Details','Statutory & Licence']));
 },20000);
 
 // Owner, 23 Dec 2026 ("there are two bank details option also"): one Bank Details, the tab; the switch beside
@@ -231,9 +232,8 @@ it('has one Bank Details, the tab, with the A-Form No., and no switch, bank impo
 });
 
 /* Owner, 23 Dec 2026 ("most of the columns are duplicate … most of the data after importing from excel also has been
-   not fetched"): a merged column sits on the tab the server names, a line with two values for it is marked, every
-   other imported column is on Other imported columns, and Count filled lists where a column is blank. */
-it('puts a merged column on its tab with the "2 values" mark, every other column on Other, and counts what is filled',async()=>{
+   not fetched"): a merged column sits on the tab the server names, a line with two values for it is marked, and Count filled lists where a column is blank. */
+it('puts a merged column on its tab with the "2 values" mark, omits unmapped headings, and counts what is filled',async()=>{
   const sourceColumns=[{key:'UAN',label:'UAN',tab:'Statutory & Licence'},{key:'DLNUMBER',label:'DL Number',tab:'Statutory & Licence'},{key:'REMARK',label:'REMARK'}];
   const rows=[{id:'1',employeeId:'CMLL1',name:'Ram Sahu',site:'Sasti OB',sourceValues:{UAN:'101 · 202',REMARK:'Shifted'},sourceMulti:{UAN:2}},
     {id:'2',employeeId:'CMLL2',name:'Shyam Yadav',site:'Sasti OB',sourceValues:{UAN:'303'}}];
@@ -258,9 +258,7 @@ it('puts a merged column on its tab with the "2 values" mark, every other column
   fireEvent.click(screen.getByRole('button',{name:'DL Number 0'}));
   expect(await screen.findByRole('status',{name:'Column filters'})).toHaveTextContent('2 found');
   fireEvent.click(screen.getByRole('button',{name:'Clear column filters'}));
-  fireEvent.click(sections.getByRole('button',{name:/Other imported columns/}));
-  expect(screen.getByRole('columnheader',{name:'REMARK'})).toBeVisible();
-  expect(screen.getByRole('cell',{name:'Shifted'})).toBeVisible();
+  expect(sections.queryByRole('button',{name:/Other imported columns/})).toBeNull();
 });
 
 it('gives an Edit action to employees who joined through HR Pulse',async()=>{
@@ -315,12 +313,8 @@ it('View shows the details block wise, as the tabs of the list hold them',async(
   fireEvent.click(bank.getByRole('button',{name:'All details'}));
   expect(bank.getByText('500012345678')).toBeVisible();
   expect(bank.getByText(/2 of 5 filled/)).toBeVisible();
-  // Other imported columns: only what the line holds, and the Excel rows as imported.
-  fireEvent.click(blocks.getByRole('button',{name:/Other imported columns/}));
-  const other=within(view.getByRole('region',{name:'Other imported columns'}));
-  expect(other.getByText('Shifted')).toBeVisible();
-  expect(other.queryByText('RELAY 2')).toBeNull();
-  expect(await other.findByText(/As imported from Excel · Site workbook, row 214/)).toBeInTheDocument();
+  expect(blocks.queryByRole('button',{name:/Other imported columns/})).toBeNull();
+  expect(view.queryByText(/As imported from Excel/)).toBeNull();
   // Assets are read only when the block is opened.
   expect(asked.some(url=>url.includes('/asset-management/person'))).toBe(false);
   fireEvent.click(blocks.getByRole('button',{name:/Assets/}));
