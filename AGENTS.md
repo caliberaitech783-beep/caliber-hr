@@ -1,3 +1,24 @@
+# User Access: login types, every login opened (24 December 2026)
+
+Owner, 24 December 2026, with User Access showing "PM / employee: as it is" on most of 110 logins and Pulse's Edit user box (Trial role, Assigned sites): "here there is big mistake as all of them you have given PM access wich is wrong i want diffrent types of roles such as 2nd image and keep all the employees in user access editable". Shown `HR-Pulse-Full-Project/docs/User-Access-Login-Types-Preview.html` (sample people) with eight points and a suggested answer each, he said "Yes, build it": the suggestions are the rules below. Change them only on his word. This replaces "6. Only HR logins are governed … PM and employee logins stay as they are and are listed as fixed" of User Access (18 Dec 2026) for a login given a type.
+
+- **The cause**: nobody had PM access. The page wrote one label on every login that is not an HR login (most are employee logins, Pulse Leave User) and could not open them.
+- **1. Login types** (`server/login-types.mjs`, `LOGIN_KINDS`): Employee, PM, Driver Trainer, HR. An HR login's role template (Site HR, Office HR, Regional HR, Payroll, HR Head…) is its role as before; Employee, PM and Driver Trainer have no menu table.
+- **2. Every login is opened**, except a Director's and one's own (`src/UserAccess.tsx`): Login type column, **Decided by** (Pulse / Set here / Not signed in yet), a count chip for each type.
+- **3. A type set here wins inside HR Pulse**; with none set the login is exactly as Pulse gives it. `hr_user_access.kind` ('' = as Pulse gives). It is applied right after sign-in (`apply` in `server/user-access.mjs`, `asKind`) by rewriting what every rule already reads, so no page has a rule of its own: Employee = Pulse's `leaveOnly` mark and the Leave menu alone (`selfOnly`: own line, own requests); PM = the Approval Management menu and `loginType` 'pm' (`isProjectManager`, server and `src/pmAccess.ts`, reads `loginType` first, so a PM by Pulse's role made HR is no PM); HR = every menu, narrowed by its role. **A new rule that tells an employee, a PM or an HR login apart must use `selfOnly`, `isProjectManager` or `isHrStaff`, never Pulse's role name.**
+- **Driver Trainer** (the build's choice of what it sees; he ruled only on the name): the Employee Master and Approval Management menus (the trial form's routes ask for them) with access fixed to Trial Form, Approval Management and Task Management (`DRIVER_TRAINER_ACCESS`, never a role template), and the gate refuses `records/employees`, which every other governed login may read as a lookup.
+- What Pulse makes of a login is noted at its sign-in (`hr_user_access_logins.pulse_kind`, `pulseKindOf`), so the page says it and **Back to as before** returns to it.
+- **4. One type for a login**, with its locations ticked (now for every type). Not a type for each group of sites.
+- **5. A login made HR from another type**: a reason, a red warning on the screen, and the Directors are told on the CALIBER HR bot (`tellDirectors`: name, from → to, locations, who, reason), whatever the Telegram switch says, never the Director who did it. Also when "Back to as before" returns an HR login to HR.
+- **6. Many at once**: tick boxes (emptied when the search or filter changes) and **Set login type for ticked**, 50 at most (`BULK_MAX`), one reason; each login keeps its locations; a Director or one's own login in the list stops the lot (`action:'bulk'`).
+- **7. Trial form steps stay in Approval Master › Trial Hierarchy**: the type decides menus only.
+- **8. Add a login** by its Pulse username, before its first sign-in.
+- A login given Employee, PM or Driver Trainer here never changes User Access, whatever Pulse gives it (`canManage`).
+- **Known**: an employee made HR here still gets only the leave page when HR Pulse is opened inside Pulse's leave screen (Pulse decides that); it opens hrpulse.cmll.in itself for the HR menus. Told to the owner.
+- Audit `SET_USER_ACCESS` carries `kind`, `kindBefore`, `type`, `typeBefore`, `bulk`.
+- Checked by tests, the saves and reads also on a local PostgreSQL 17, and on a local page with stand-in logins; not opened on the live data.
+- `server/user-access.test.mjs` and `src/UserAccess.test.tsx` check it.
+
 # Leave Allocation: the Employee ID alone, in its own column (24 December 2026)
 
 Owner, 24 December 2026, with Add leave allocation showing "CMLL20611 · AADIL KHAN" in Employee ID: "in employee id only keep employee id not the name because after downloading the excel in employee id there is the name also comming sso the filter does not gget applied in excel so plz discuss and implement it". Built without a preview; the choices below are the build's, change them on his word.

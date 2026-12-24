@@ -126,6 +126,8 @@ export const STARTING_ROLES = Object.freeze([
     access: build(0, {'Payroll Management': 2, 'Attendance Management': 1, [k('Employee Master', 'Employee Master')]: 1, 'Employee Directory': 1,
       'Dashboard': 1, 'Other Masters': 1, [k('Other Masters', 'Salary Head Master')]: 2, 'Task Management': 2, 'Reports & MIS': 1})},
 ]);
+/* The Driver Trainer login type (owner, 24 Dec 2026; login-types.mjs): fixed, never a role template. */
+export const DRIVER_TRAINER_ACCESS = Object.freeze(build(0, {[k('Employee Master', 'Trial Form')]: 2, 'Approval Management': 2, 'Task Management': 2}));
 
 /* ---- Which line a request needs -------------------------------------------------------------------------- */
 const EMPLOYEE_FORMS = [k('Employee Master', 'Corporate / HO'), k('Employee Master', 'OB / COAL'), k('Employee Master', 'Employee Management'), 'Employee Onboarding'];

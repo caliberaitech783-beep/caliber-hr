@@ -9,6 +9,7 @@ export const FIXED:Readonly<Record<string,string>>;
 export const KEYS:readonly string[];
 export const NONE:AccessCell;
 export const FULL:AccessCell;
+export const DRIVER_TRAINER_ACCESS:AccessCells;
 export const STARTING_ROLES:readonly {name:string;description:string;access:AccessCells}[];
 export function keyOf(menu:string,sub?:string):string;
 export function labelOf(key:string):string;

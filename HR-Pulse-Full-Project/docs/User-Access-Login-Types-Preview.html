@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User Access: login types — preview</title>
+<style>
+  :root{--ink:#241a33;--quiet:#6b6279;--line:#e6dff0;--soft:#f7f3fb;--brand:#522e90;--pink:#c2267a;--good:#1c7c4a;--goodbg:#e3f5ea;--warn:#8a5a00;--warnbg:#fdf0cf;--bad:#a8261d;--badbg:#fde5e2;--blue:#1d5fa8;--bluebg:#e2eefb}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:#faf7fd}
+  .wrap{max-width:1280px;margin:0 auto;padding:18px}
+  .note{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+  .hero{background:linear-gradient(100deg,#522e90,#a3257f 60%,#d8433b);color:#fff;border-radius:16px;padding:18px 22px;margin-bottom:14px}
+  .hero h1{margin:0;font-size:24px}.hero p{margin:4px 0 0;opacity:.9}
+  .tabs{display:flex;gap:26px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+  .tabs span{padding:8px 2px;color:var(--quiet);font-weight:600}.tabs .on{color:var(--brand);border-bottom:3px solid var(--brand)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+  .types{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .types button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
+  .types button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .types b{font-weight:700;margin-left:6px;opacity:.75}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  input[type=text],select{font:inherit;padding:8px 10px;border:1px solid #b9aecb;border-radius:8px;background:#fff;color:var(--ink)}
+  .bar input[type=text]{flex:1;min-width:220px}
+  .bulk{display:none;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:10px;gap:10px;align-items:center;flex-wrap:wrap}
+  .bulk.show{display:flex}
+  button.pri{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+  button.sec{background:#fff;color:var(--ink);border:1px solid #b9aecb;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
+  .scroll{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;min-width:900px}
+  th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;text-align:left;color:var(--quiet);background:var(--soft);padding:10px}
+  td{padding:10px;border-top:1px solid var(--line);vertical-align:middle}
+  .who{display:flex;gap:10px;align-items:center}.av{width:38px;height:38px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+  .who small,.q{color:var(--quiet);font-size:13px}
+  .chip{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+  .t-emp{background:#eee9f5;color:#4a3d63}.t-pm{background:var(--bluebg);color:var(--blue)}.t-dt{background:#e1f3f5;color:#0f6570}
+  .t-hr{background:var(--goodbg);color:var(--good)}.t-dir{background:#f6e3f0;color:#8c1c62}
+  .src-p{background:var(--warnbg);color:var(--warn)}.src-h{background:var(--goodbg);color:var(--good)}
+  .editor{display:none}.editor.show{display:block}
+  .grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr);gap:16px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0}
+  legend{font-weight:700;padding:0 6px}
+  .ticks{display:flex;gap:8px;flex-wrap:wrap}
+  .ticks label{border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--soft);cursor:pointer}
+  .sees{margin:8px 0 0;padding-left:18px}.sees li{margin:2px 0}
+  .alert{display:none;background:var(--badbg);color:var(--bad);border-radius:10px;padding:10px 12px;margin-top:12px}
+  .alert.show{display:block}
+  .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;display:none}
+  h2{font-size:18px;margin:0 0 10px}
+  ol.pts{padding-left:20px;margin:0}ol.pts li{margin-bottom:10px}
+  .sug{display:block;color:var(--good);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="note"><b>Preview only.</b> Sample people, nothing is saved. Press the type chips, tick people, press Open, change the Login type.</div>
+  <div class="hero"><h1>User Access</h1><p>Every login, its login type, its locations and its menus</p></div>
+  <div class="tabs"><span class="on">Users</span><span>Role templates</span><span>Change history</span><span>Settings</span></div>
+
+  <div class="card" id="list">
+    <div class="types" id="types"></div>
+    <div class="bar">
+      <input type="text" id="find" placeholder="Search a login, name or site" aria-label="Search">
+      <span class="q" id="showing"></span>
+    </div>
+    <div class="bulk" id="bulk">
+      <b id="ticked"></b>
+      <select id="bulkType" aria-label="Login type for ticked"></select>
+      <button class="pri" id="bulkSet">Set login type for ticked</button>
+      <button class="sec" id="bulkClear">Clear ticks</button>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th><input type="checkbox" id="all" aria-label="Tick all shown"></th><th>User</th><th>Login type</th><th>Decided by</th><th>Locations</th><th>Last changed</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+
+  <div class="card editor" id="editor">
+    <div class="bar"><button class="sec" id="back">← Back to users</button><h2 style="margin:0" id="edName"></h2></div>
+    <p class="q" id="edSub"></p>
+    <div class="grid">
+      <fieldset><legend>1 · Login type</legend>
+        <select id="edType" aria-label="Login type" style="width:100%"></select>
+        <p class="q" id="edDesc"></p>
+        <b>This login will see</b>
+        <ul class="sees" id="edSees"></ul>
+      </fieldset>
+      <fieldset><legend>2 · Locations</legend>
+        <div class="ticks" id="edSites"></div>
+        <p class="q">None ticked = the sites Pulse gives this login.</p>
+      </fieldset>
+    </div>
+    <p class="q" style="margin-top:12px">3 · For an HR type, the menu and sub menu table (No access / View / Edit, Delete, Print / Export, Import) opens below, as today.</p>
+    <div class="alert" id="edAlert"></div>
+    <div class="foot">
+      <input type="text" id="edReason" placeholder="Reason for the change (needed)" style="flex:1;min-width:220px" aria-label="Reason">
+      <button class="sec" id="edPulse">Back to as Pulse gives</button>
+      <button class="pri" id="edSave">Save</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Points to decide (my suggestion under each)</h2>
+    <ol class="pts">
+      <li><b>What went wrong.</b> Nobody was given PM access. The page writes one label, "PM / employee: as it is", on every login that is not an HR login; most of them are employee logins (Pulse Leave User) that see only their own leave forms.<span class="sug">Suggested: show each login's real type, as in the table above.</span></li>
+      <li><b>The login types.</b><span class="sug">Suggested: Employee, PM, Driver Trainer, Site HR, Office HR, Regional HR, Payroll, HR Head. The five HR types are today's role templates; more can be added under Role templates.</span></li>
+      <li><b>Who can be opened.</b><span class="sug">Suggested: every login, except a Director and your own.</span></li>
+      <li><b>Which wins, Pulse or HR Pulse.</b> Today Pulse's role decides whether a login is an employee, a PM or HR.<span class="sug">Suggested: a type set here wins inside HR Pulse. Until one is set, the login stays exactly as it is today ("Pulse").</span></li>
+      <li><b>One type or several for a login.</b> Pulse's screen gives a role for each group of sites.<span class="sug">Suggested: one type for a login, with its locations ticked. Menus cannot differ site by site inside one login.</span></li>
+      <li><b>Employee made HR.</b> An HR type can read other employees' Aadhaar, bank and salary.<span class="sug">Suggested: a reason is needed, a red warning is shown, and the Directors are told on Telegram.</span></li>
+      <li><b>Many at once.</b><span class="sug">Suggested: tick boxes and "Set login type for ticked", up to 50 logins under one reason.</span></li>
+      <li><b>Trial form steps.</b> Who approves a vehicle trial at a site (Driver Trainer, PM, Office HR…) is set in Approval Master › Trial Hierarchy.<span class="sug">Suggested: leave it there. The type here decides menus only; the PM and Driver Trainer types still approve only where Approval Master names them.</span></li>
+      <li><b>A login that has never signed in.</b> The list holds only logins that have opened HR Pulse.<span class="sug">Suggested: "Add a login" by its Pulse username, so its type is ready before the first sign-in.</span></li>
+    </ol>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TYPES = {
+  emp: {name:'Employee', cls:'t-emp', hr:false, desc:'Own requests only.', sees:['Own Leave / OD / Gate pass / C-Off','Own tasks']},
+  pm:  {name:'PM', cls:'t-pm', hr:false, desc:'Approves only. Cannot add or edit an employee.', sees:['Approval Management: Trial, Employee Verify, Transfer, Requisition','Own tasks']},
+  dt:  {name:'Driver Trainer', cls:'t-dt', hr:false, desc:'Vehicle trial results only.', sees:['Trial Form › Part 2 · Driver Trainer','Trial approvals waiting for them','Own tasks']},
+  site:{name:'Site HR', cls:'t-hr', hr:true, desc:'Own site: joining, trial form, leave and attendance. No payroll.', sees:['Employee Master, Trial Form, Leave / OD / Gate pass','Attendance Management','Approvals of the site']},
+  off: {name:'Office HR', cls:'t-hr', hr:true, desc:'Employee records, rectification and payroll working. No setup.', sees:['Employee Master','Biometric Attendance, Rectification','Payroll Management']},
+  rhr: {name:'Regional HR', cls:'t-hr', hr:true, desc:'People, attendance and approvals of the region. Setup to view.', sees:['Employee Master, Attendance, Approvals','Salary Hold','Master Configuration (view)']},
+  pay: {name:'Payroll', cls:'t-hr', hr:true, desc:'Payroll pages to edit; attendance and employees to view.', sees:['Payroll Management','Attendance and Employee Master (view)']},
+  head:{name:'HR Head', cls:'t-hr', hr:true, desc:'Everything, with Delete and Import.', sees:['Every menu']},
+  dir: {name:'Director', cls:'t-dir', hr:true, desc:'', sees:[]}
+};
+const SITES = ['Dhoptala OB 2nd','Dudhichua OB East','Dudhichua OB West','Gauri Pauni OB 2nd','Jayant OB','Lalpeth OB','Majri OB','Sasti OB','Chandrapur HO','Nagpur Corporate Office'];
+const people = [
+  ['Asha Verma','ashaverma','Pulse Leave User','emp',['Jayant OB']],
+  ['Bharat Solanki','bharatsolanki','HR Application User','head',['All sites']],
+  ['Chetan Rao','chetanrao','Pulse Leave User','emp',['Majri OB']],
+  ['Deepa Nair','deepanair','Pulse Leave User','emp',['Sasti OB']],
+  ['Eshan Kulkarni','eshank','Project Manager','pm',['Majri OB']],
+  ['Farid Sheikh','faridsheikh','HR Application User','site',['Dudhichua OB East']],
+  ['Gita Pawar','gitapawar','Pulse Leave User','emp',['Jayant OB']],
+  ['Harsh Tiwari','harshtiwari','Driver Trainer','dt',['Sasti OB','Majri OB']],
+  ['Indu Joshi','indujoshi','HR Application User','off',['Chandrapur HO']],
+  ['Jatin Mehra','jatinmehra','Pulse Leave User','emp',['Gauri Pauni OB 2nd']],
+  ['Kiran Dube','kirandube','HR Application User','rhr',['Majri OB','Sasti OB','Dhoptala OB 2nd','Gauri Pauni OB 2nd']],
+  ['Lata Bhonsle','latab','HR Application User','pay',['All sites']],
+  ['Mohan Director','mohandirector','Director','dir',['All sites']],
+  ['Nitin Sahu','nitinsahu','Pulse Leave User','emp',['Dudhichua OB West']]
+].map(([name,login,pulse,type,sites])=>({name,login,pulse,type,sites,was:type,set:false,changed:'',tick:false}));
+people[5].set=true;people[5].changed='18 Dec 2026, 16:20 · bharatsolanki';
+
+const $=id=>document.getElementById(id);
+let filter='',editing=null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const options=()=>Object.entries(TYPES).filter(([k])=>k!=='dir').map(([k,t])=>`<option value="${k}">${t.name}</option>`).join('');
+const shown=()=>{const q=$('find').value.trim().toLowerCase();return people.filter(p=>(!filter||p.type===filter)&&(!q||(p.name+' '+p.login+' '+p.sites.join(' ')).toLowerCase().includes(q)));};
+function toast(text){const t=$('toast');t.textContent=text;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600);}
+function draw(){
+  $('types').innerHTML=`<button class="${filter?'':'on'}" data-t="">All logins<b>${people.length}</b></button>`+Object.entries(TYPES).map(([k,t])=>{const n=people.filter(p=>p.type===k).length;return n?`<button class="${filter===k?'on':''}" data-t="${k}">${t.name}<b>${n}</b></button>`:'';}).join('');
+  const list=shown();
+  $('showing').textContent=`Showing ${list.length} of ${people.length}`;
+  $('rows').innerHTML=list.map(p=>{const t=TYPES[p.type],lock=p.type==='dir';return `<tr>
+    <td>${lock?'':`<input type="checkbox" data-tick="${p.login}" ${p.tick?'checked':''} aria-label="Tick ${esc(p.name)}">`}</td>
+    <td><div class="who"><span class="av">${p.name.split(' ').map(w=>w[0]).join('').slice(0,2)}</span><span><b>${esc(p.name)}</b><br><small>${p.login} · ${p.pulse}</small></span></div></td>
+    <td><span class="chip ${t.cls}">${t.name}</span></td>
+    <td>${lock?'<span class="q">Always everything</span>':p.set?'<span class="chip src-h">Set here</span>':'<span class="chip src-p">Pulse</span>'}</td>
+    <td class="q">${esc(p.sites.join(', '))}</td>
+    <td class="q">${p.changed||'—'}</td>
+    <td>${lock?'':`<button class="sec" data-open="${p.login}">Open</button>`}</td></tr>`;}).join('')||'<tr><td colspan="7" class="q">No login found.</td></tr>';
+  const n=people.filter(p=>p.tick).length;
+  $('bulk').classList.toggle('show',n>0);$('ticked').textContent=n+' ticked';
+  $('all').checked=list.some(p=>p.type!=='dir')&&list.filter(p=>p.type!=='dir').every(p=>p.tick);
+}
+function edDraw(){
+  const p=editing,k=$('edType').value,t=TYPES[k];
+  $('edDesc').textContent=t.desc;
+  $('edSees').innerHTML=t.sees.map(s=>`<li>${s}</li>`).join('');
+  const was=TYPES[p.type],a=$('edAlert');
+  if(!was.hr&&t.hr){a.className='alert show';a.innerHTML=`<b>${esc(p.name)} is ${was.name} today.</b> As ${t.name} this login will read other employees' records (Aadhaar, bank, salary) at the locations ticked. The Directors are told on Telegram.`;}
+  else if(was.hr&&!t.hr){a.className='alert show';a.innerHTML=`<b>${esc(p.name)} is ${was.name} today.</b> As ${t.name} this login loses every HR menu.`;}
+  else a.className='alert';
+}
+function open(login){
+  editing=people.find(p=>p.login===login);const p=editing;
+  $('edName').textContent=p.name;
+  $('edSub').textContent=`${p.login} · in Pulse: ${p.pulse} · today: ${TYPES[p.type].name} (${p.set?'set here':'as Pulse gives'})`;
+  $('edType').innerHTML=options();$('edType').value=p.type;
+  $('edSites').innerHTML=SITES.map(s=>`<label><input type="checkbox" value="${s}" ${p.sites.includes(s)?'checked':''}> ${s}</label>`).join('');
+  $('edReason').value='';edDraw();
+  $('list').style.display='none';$('editor').classList.add('show');scrollTo(0,0);
+}
+function close(){editing=null;$('editor').classList.remove('show');$('list').style.display='';draw();}
+const stamp=()=>'24 Dec 2026, 11:05 · you';
+$('types').onclick=e=>{const b=e.target.closest('button');if(!b)return;filter=b.dataset.t;people.forEach(p=>p.tick=false);draw();};
+$('find').oninput=()=>{people.forEach(p=>p.tick=false);draw();};
+$('rows').onclick=e=>{const o=e.target.dataset.open,t=e.target.dataset.tick;if(o)open(o);if(t){people.find(p=>p.login===t).tick=e.target.checked;draw();}};
+$('all').onchange=e=>{shown().forEach(p=>{if(p.type!=='dir')p.tick=e.target.checked;});draw();};
+$('bulkType').innerHTML=options();
+$('bulkClear').onclick=()=>{people.forEach(p=>p.tick=false);draw();};
+$('bulkSet').onclick=()=>{const k=$('bulkType').value,list=people.filter(p=>p.tick);list.forEach(p=>{p.type=k;p.set=true;p.changed=stamp();p.tick=false;});draw();toast(`${list.length} logins are now ${TYPES[k].name} (preview: nothing saved)`);};
+$('edType').onchange=edDraw;
+$('back').onclick=close;
+$('edSave').onclick=()=>{if($('edReason').value.trim().length<5){toast('Write the reason for the change.');return;}const p=editing;p.type=$('edType').value;p.set=true;p.changed=stamp();const s=[...document.querySelectorAll('#edSites input:checked')].map(i=>i.value);if(s.length)p.sites=s;const n=p.name;close();toast(`${n} saved as ${TYPES[p.type].name} (preview: nothing saved)`);};
+$('edPulse').onclick=()=>{const p=editing;p.type=p.was;p.set=false;p.changed=stamp();const n=p.name;close();toast(`${n} is back as Pulse gives`);};
+draw();
+</script>
+</body>
+</html>

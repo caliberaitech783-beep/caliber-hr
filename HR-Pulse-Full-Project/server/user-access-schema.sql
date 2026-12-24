@@ -23,3 +23,7 @@ INSERT INTO hr_user_access_settings(id) VALUES(true) ON CONFLICT DO NOTHING;
 -- (NULL = as in Pulse). menus false = only the locations are set here and the menus stay as before.
 ALTER TABLE hr_user_access ADD COLUMN IF NOT EXISTS sites text[];
 ALTER TABLE hr_user_access ADD COLUMN IF NOT EXISTS menus boolean NOT NULL DEFAULT true;
+-- Login types (owner, 24 Dec 2026, login-types.mjs): kind is the type given here ('' = as Pulse gives: employee, pm,
+-- trainer or hr). pulse_kind is what Pulse makes of the login, noted at its sign-in.
+ALTER TABLE hr_user_access ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT '';
+ALTER TABLE hr_user_access_logins ADD COLUMN IF NOT EXISTS pulse_kind text NOT NULL DEFAULT '';

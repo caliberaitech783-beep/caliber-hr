@@ -129,3 +129,111 @@ it('locations: one or more are ticked for a user and saved, with the menus left 
   expect(posts[0]).toMatchObject({action:'user',actor:'rakesh',menus:false,role:'',version:0});
   expect([...(posts[0].sites as string[])].sort()).toEqual(['WCL-GAURI','WCL-GAURI-PAUNI','WCL-MAJRI']);
 });
+
+/* Login types (owner, 24 Dec 2026): every login is opened and given a type; tick many; add a login by its username. */
+const typed=[
+ {actor:'asha',name:'Asha Verma',pulseRole:'Pulse Leave User',sites:['Jayant OB'],seenAt:'2026-12-20T05:00:00Z',kind:'fixed',type:'employee',kindSet:'',pulseKind:'employee',mode:'fixed',role:'',own:{},version:0,updatedBy:'',updatedAt:null},
+ {actor:'chetan',name:'Chetan Rao',pulseRole:'Pulse Leave User',sites:['Majri OB'],seenAt:'2026-12-20T05:00:00Z',kind:'fixed',type:'employee',kindSet:'',pulseKind:'employee',mode:'fixed',role:'',own:{},version:0,updatedBy:'',updatedAt:null},
+ {actor:'eshan',name:'Eshan Kulkarni',pulseRole:'Project Manager',sites:['Majri OB'],seenAt:'2026-12-20T05:00:00Z',kind:'fixed',type:'pm',kindSet:'',pulseKind:'pm',mode:'fixed',role:'',own:{},version:0,updatedBy:'',updatedAt:null},
+ {actor:'farid',name:'Farid Sheikh',pulseRole:'Pulse Leave User',sites:['Sasti OB'],seenAt:'2026-12-20T05:00:00Z',kind:'hr',type:'hr',kindSet:'hr',pulseKind:'employee',mode:'set',role:'Site HR',own:{},version:2,updatedBy:'hrhead',updatedAt:'2026-12-22T05:00:00Z'},
+ ...users.slice(2),
+];
+function typedServer(){
+  const posts:Record<string,unknown>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if(String(url).includes('user-access')&&options?.method==='POST')posts.push(JSON.parse(String(options.body)));
+    return Response.json({...page,users:typed,bulkMax:50});
+  }));
+  return posts;
+}
+it('shows each login\'s real type and who decided it; nobody is labelled "PM / employee"',async()=>{
+  typedServer();
+  render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
+  const asha=(await screen.findByText('Asha Verma')).closest('tr')!;
+  expect(within(asha).getByText('Employee')).toBeTruthy();
+  expect(within(asha).getByText('Pulse')).toBeTruthy();
+  expect(within(screen.getByText('Eshan Kulkarni').closest('tr')!).getByText('PM')).toBeTruthy();
+  const farid=screen.getByText('Farid Sheikh').closest('tr')!;
+  expect(within(farid).getByText('HR')).toBeTruthy();
+  expect(within(farid).getByText('Set here')).toBeTruthy();
+  expect(screen.queryByText(/PM \/ employee/)).toBeNull();
+  // The type chips count and filter.
+  const chips=screen.getByRole('group',{name:'Login types'});
+  expect(within(chips).getByRole('button',{name:'Employee 2'})).toBeTruthy();
+  fireEvent.click(within(chips).getByRole('button',{name:'PM 1'}));
+  expect(screen.queryByText('Asha Verma')).toBeNull();
+  expect(screen.getByText('Eshan Kulkarni')).toBeTruthy();
+});
+it('an employee login is opened and made HR: the warning, then the type, role and locations are sent',async()=>{
+  const posts=typedServer();
+  render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open Asha Verma'}));
+  const type=screen.getByLabelText('Login type') as HTMLSelectElement;
+  expect(type.value).toBe('');
+  expect(within(type).getByText('As Pulse gives: Employee')).toBeTruthy();
+  expect(screen.queryByLabelText('Role')).toBeNull();
+  expect(screen.getByText(/Own Leave \/ OD \/ Gate pass/)).toBeTruthy();
+  expect((screen.getByRole('button',{name:/Save changes/}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(type,{target:{value:'hr'}});
+  expect(screen.getByRole('alert').textContent).toMatch(/Asha Verma is Employee today.*Aadhaar, bank, salary.*Directors are told/);
+  fireEvent.change(screen.getByLabelText('Role'),{target:{value:'Site HR'}});
+  fireEvent.click(screen.getByRole('button',{name:/Save changes/}));
+  const dialog=screen.getByRole('dialog');
+  expect(dialog.textContent).toMatch(/Login type: Employee → HR/);
+  fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'Site HR of Jayant'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(posts.length).toBe(1));
+  expect(posts[0]).toMatchObject({action:'user',actor:'asha',kind:'hr',role:'Site HR',menus:true,version:0,reason:'Site HR of Jayant'});
+});
+it('an HR login made Employee: the warning, and no role or lines are sent',async()=>{
+  const posts=typedServer();
+  render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Open Farid Sheikh'}));
+  fireEvent.change(screen.getByLabelText('Login type'),{target:{value:'employee'}});
+  expect(screen.getByRole('alert').textContent).toMatch(/loses every HR menu/);
+  fireEvent.click(screen.getByRole('button',{name:/Save changes/}));
+  const dialog=screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'left the HR team'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(posts.length).toBe(1));
+  expect(posts[0]).toMatchObject({action:'user',actor:'farid',kind:'employee',role:'',menus:false,access:{},version:2});
+});
+it('tick many: one type under one reason; a Director and your own login have no tick',async()=>{
+  const posts=typedServer();
+  render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
+  await screen.findByText('Asha Verma');
+  expect(screen.queryByRole('checkbox',{name:'Tick Mohit Chadda'})).toBeNull();
+  expect(screen.queryByRole('checkbox',{name:'Tick HR Head'})).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox',{name:'Tick Asha Verma'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'Tick Chetan Rao'}));
+  const bar=screen.getByRole('group',{name:'Ticked logins'});
+  expect(within(bar).getByText('2 ticked')).toBeTruthy();
+  fireEvent.change(within(bar).getByLabelText('Login type for ticked'),{target:{value:'hr:Payroll'}});
+  fireEvent.click(within(bar).getByRole('button',{name:'Set login type for ticked'}));
+  const dialog=screen.getByRole('dialog',{name:'Set login type'});
+  expect(dialog.textContent).toMatch(/Set 2 logins to HR · Payroll\?/);
+  expect(dialog.textContent).toMatch(/Asha Verma, Chetan Rao/);
+  expect(dialog.textContent).toMatch(/Directors are told/);
+  fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'payroll team'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(posts.length).toBe(1));
+  expect(posts[0]).toEqual({action:'bulk',actors:['asha','chetan'],kind:'hr',role:'Payroll',menus:true,reason:'payroll team'});
+  await waitFor(()=>expect(screen.queryByRole('group',{name:'Ticked logins'})).toBeNull());
+});
+it('Add a login: a Pulse username that has not signed in yet is opened and saved with its type',async()=>{
+  const posts=typedServer();
+  render(<UserAccess grant={grant} profile={profile} notice={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Add a login'}));
+  fireEvent.change(screen.getByLabelText('Pulse username'),{target:{value:'New.Trainer'}});
+  fireEvent.click(screen.getByRole('button',{name:'Open'}));
+  const type=screen.getByLabelText('Login type') as HTMLSelectElement;
+  expect(within(type).getByText('As Pulse gives (not signed in yet)')).toBeTruthy();
+  fireEvent.change(type,{target:{value:'trainer'}});
+  expect(screen.getByText(/Never opens employee records/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/Save changes/}));
+  const dialog=screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox'),{target:{value:'new trainer at Sasti'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save'}));
+  await waitFor(()=>expect(posts.length).toBe(1));
+  expect(posts[0]).toMatchObject({action:'user',actor:'new.trainer',kind:'trainer',menus:false,version:0});
+});

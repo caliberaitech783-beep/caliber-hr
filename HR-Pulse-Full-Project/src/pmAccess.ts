@@ -10,6 +10,9 @@ export type PmApprovalMenu=typeof pmApprovalMenus[number];
 
 type Assignment={role?:unknown};
 export function isProjectManager(profile:Profile){
+ /* A login type set in User Access wins over Pulse's role (owner, 24 Dec 2026; server/login-types.mjs). */
+ const type=(profile as {loginType?:string}).loginType;
+ if(type)return type==='pm';
  const role=String(profile.assignedRole||'').toLowerCase().replace(/[^a-z]+/g,' ').trim();
  if(/\bproject manager\b|\bpm\b/.test(role))return true;
  const assignments=(profile.permissions as {hrTrialAssignments?:unknown}).hrTrialAssignments;
