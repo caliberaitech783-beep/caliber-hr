@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Copy,ExternalLink,FileCheck2,ImagePlus,RefreshCw,ShieldCheck,X} from 'lucide-react';
 import {api} from './api';
+import {copyText} from './copyText';
 import {checkedAt,type LicenceCheck} from './LicenceUpdate';
 
 /* Checked on Parivahan, by hand and free (owner, 23 Dec 2026, docs/Parivahan-Check-Preview.html with seven questions and
@@ -42,7 +43,8 @@ export function ParivahanForm({grant,person,info,onSaved}:{grant:string;person:P
   const [busy,setBusy]=useState(false),[problem,setProblem]=useState(''),[done,setDone]=useState<ParivahanDone|null>(null),input=useRef<HTMLInputElement>(null);
   useEffect(()=>{setFound(true);setName('');setStatus('Active');setTill('');setTillTransport('');setClasses(new Set());setFile(null);setDone(null);setProblem('');},[person.id]);
   const copy=async(what:'dl'|'dob')=>{const text=what==='dl'?person.dlNo.replace(/\s+/g,''):info.dobLabel;
-    try{await navigator.clipboard.writeText(text);setCopied(what);window.setTimeout(()=>setCopied(''),1500);}catch{setProblem(`Copy did not work here: type ${text} on Parivahan.`);}};
+    setProblem('');
+    if(await copyText(text)){setCopied(what);window.setTimeout(()=>setCopied(''),1500);}else setProblem(`Copy did not work here: type ${text} on Parivahan.`);};
   function take(picked:File|null|undefined){
     setProblem('');
     if(!picked)return;
