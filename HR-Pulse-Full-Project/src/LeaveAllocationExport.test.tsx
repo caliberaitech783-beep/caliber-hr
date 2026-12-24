@@ -8,7 +8,7 @@ vi.mock('./excelFiles',async original=>({...await original<typeof import('./exce
 afterEach(()=>vi.resetAllMocks());
 const fields=[['code','text'],['name','text'],['employeeId','reference'],['leaveTypeId','reference'],['periodId','reference'],['allocated','number']].map(([key,type])=>({key,label:key,type}));
 const module:Module={title:'Leave Allocation',menu:'Master Configuration',canWrite:true,fields};
-const headers=['Employee','Name','Leave type','Allocated','Used','Pending','Balance','Period','Status','Last updated'];
+const headers=['Employee ID','Employee','Leave type','Allocated','Used','Pending','Balance','Period','Status','Last updated'];
 it('filters leave allocations by Site / Office',async()=>{
  const refs=[{id:'site-1',kind:'sites',code:'S1',name:'Sasti OC'}];
  vi.mocked(api).mockImplementation(async(_grant,path)=>path==='lookups'?refs as never:{rows:[],total:0,page:1,pageSize:50} as never);
@@ -60,15 +60,15 @@ it.each([0,2])('exports the visible allocation columns with %i records',async co
  const rows=parseCsv(contents);
  expect(rows).toHaveLength(count);
  if(count){
-  expect(rows[0]).toMatchObject({Employee:'Sample Employee',Name:'Allocation 1','Leave type':'Sick Leave',Allocated:'10',Used:'2',Pending:'0',Balance:'8',Period:'LEAVE YEAR 2026',Status:'ACTIVE'});
-  expect(rows[1].Name).toBe('Allocation 2');
+  expect(rows[0]).toMatchObject({'Employee ID':'E001',Employee:'Sample Employee','Leave type':'Sick Leave',Allocated:'10',Used:'2',Pending:'0',Balance:'8',Period:'LEAVE YEAR 2026',Status:'ACTIVE'});
+  expect(rows[1]['Employee ID']).toBe('E001'); // the ID alone in its column, so Excel's filter finds it (owner, 24 Dec 2026)
   expect(rows[0]['Last updated']).toBe(new Date('2026-11-20T10:00:00Z').toLocaleString('en-IN'));
  }
  const template=screen.getByRole('button',{name:'Download Template'});
  const importer=screen.getByRole('button',{name:'Import Excel'});
  expect(template.compareDocumentPosition(importer)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  fireEvent.click(template);
- expect(vi.mocked(downloadExcel).mock.calls[1]).toEqual(['leaveAllocations-template.xlsx',['Employee','Name','Leave type','Allocated','Period'],[]]);
+ expect(vi.mocked(downloadExcel).mock.calls[1]).toEqual(['leaveAllocations-template.xlsx',['Employee ID','Employee','Leave type','Allocated','Period'],[]]);
  fireEvent.click(importer);
- expect(screen.getByText(/Import uses Employee, Name, Leave type, Allocated and Period/)).toBeInTheDocument();
+ expect(screen.getByText(/Import uses Employee ID, Employee, Leave type, Allocated and Period/)).toBeInTheDocument();
 });

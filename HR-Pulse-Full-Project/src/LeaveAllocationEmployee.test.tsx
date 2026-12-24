@@ -38,7 +38,7 @@ it('Leave Allocation searches the whole Employee Master and saves the balance ag
  expect(screen.getByText('Showing 30 of 200 matches. Type to narrow your search.')).toBeInTheDocument();
  fireEvent.change(employee,{target:{value:'18327'}});
  fireEvent.click(screen.getByRole('option',{name:'CMLL18327 · Staff 327'}));
- expect(employee).toHaveValue('CMLL18327 · Staff 327');
+ expect(employee).toHaveValue('CMLL18327'); // the ID alone; the name is in the Employee box beside it (owner, 24 Dec 2026)
  expect(employeeName).toHaveValue('Staff 327');
  fireEvent.change(form.getByRole('combobox',{name:/Leave type/}),{target:{value:'type'}});
  fireEvent.change(form.getByRole('combobox',{name:/Period/}),{target:{value:'period'}});

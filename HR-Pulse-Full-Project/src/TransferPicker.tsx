@@ -3,7 +3,7 @@ import {useEffect,useId,useState} from 'react';
 type Props={
   label:string;
   value:string;
-  options:{label:string;value:string;employeeCode?:string}[];
+  options:{label:string;value:string;employeeCode?:string;chosen?:string}[];
   placeholder:string;
   disabled:boolean;
   required?:boolean;
@@ -22,7 +22,9 @@ export default function TransferPicker({label,value,options,placeholder,disabled
   const [query,setQuery]=useState<string|null>(null);
   const [active,setActive]=useState(-1);
   const open=query!==null&&!disabled;
-  const selected=options.find(option=>option.value===value)?.label||savedLabel||'';
+  const picked=options.find(option=>option.value===value);
+  // `chosen` is what the box holds once the option is picked, where that is shorter than the line in the list.
+  const selected=picked?.chosen||picked?.label||savedLabel||'';
   const search=normalize(query||'');
   const terms=search.split(/\s+/);
   const exactEmployees=open&&search?options.filter(option=>{
