@@ -22,13 +22,21 @@ describe('reading an OD sheet',()=>{
     expect(odSheetLines([OD_TEMPLATE_HEADINGS])).toEqual([]);
   });
 
-  it('exports each OD with readable names and its approval steps',()=>{
+  it('exports each OD with readable names and its approval steps',async()=>{
     const row={id:'1',kind:'outDutyRequests',code:'OD12/2026',name:'Ramesh',status:'PENDING',version:2,updated_at:'2026-12-01T05:00:00Z',
       data:{employeeId:'reg-1',empCode:'CMPL101',name:'Ramesh Yadav',companyId:'c1',siteId:'s1',department:'Operations',designation:'Dumper Operator',outDutyDate:'2026-12-02',toDate:'2026-12-03',visitLocation:'Nagpur',purpose:'Medical',authorityName:'R. Kumar',authoritySignature:'S. Rao'},
       progress:{state:'PENDING',stage:1,steps:[{label:'HOD (concerned)',at:'2026-12-01T06:00:00Z'},{label:'Regional HR'}]}} as unknown as RecordRow;
     const byId=new Map([['c1',{id:'c1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics Limited'}],['s1',{id:'s1',kind:'sites',code:'MAJ',name:'Majri OB'}]]);
     const [line]=odExportRows([row],byId);
     expect(Object.keys(line)).toEqual(OD_EXPORT_HEADINGS);
+    const {excelBuffer}=await import('./excelFiles');
+    const {read,utils}=await import('xlsx');
+    const bytes=await excelBuffer(OD_EXPORT_HEADINGS,[line]);
+    const book=read(new Uint8Array(bytes),{type:'array'});
+    const [headers,values]=utils.sheet_to_json<string[]>(book.Sheets[book.SheetNames[0]],{header:1});
+    const column=headers.indexOf('Place to visit')+1;
+    expect(headers[column]).toBe('Purpose of out duty');
+    expect(values[column]).toBe('Medical');
     expect(line).toMatchObject({'OD reference':'OD12/2026','Employee ID':'CMPL101','Employee name':'Ramesh Yadav','Company':'Caliber Mining and Logistics Limited','Site':'Majri OB','Duty type':'On duty','From date':'02-12-2026','To date':'03-12-2026','Reporting to':'S. Rao','Status':'PENDING','Approval':'Pending · step 3 of 3'});
     expect(line['Approval steps']).toMatch(/^Submitted ✓ → HOD \(concerned\) ✓ .+ → Regional HR \(waiting\)$/);
   });

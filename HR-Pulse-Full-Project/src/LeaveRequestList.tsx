@@ -50,7 +50,7 @@ export default function LeaveRequestList({kind='leaveRequests',rows,byId,loading
   const startOf=(row:RecordRow)=>String((leave?row.data.fromDate:od?row.data.outDutyDate:row.data.passDate)||'');
   /* Third column: days of leave, the place and duty of an OD, the out and return times of a gate pass. */
   const thirdOf=(row:RecordRow)=>leave?Number(row.data.days)||0:od?[row.data.dutyType==='VTC training'?`VTC training${row.data.vtcCentre?' · '+String(row.data.vtcCentre):''}`:'',String(row.data.visitLocation||'')].filter(Boolean).join(' · '):`${row.data.outTime||'—'} → ${row.data.returnTime||'—'}`;
-  const{sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='employee'?nameOf(row):key==='dates'?startOf(row):key==='third'?thirdOf(row):row.status);
+  const{sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='employee'?nameOf(row):key==='dates'?startOf(row):key==='third'?thirdOf(row):key==='purpose'?String(row.data.purpose||''):row.status);
 
   const selectable=rows.filter(row=>canSubmit(row)||canDelete(row));
   const chosen=rows.filter(row=>ticked.includes(row.id)),submitting=chosen.filter(canSubmit),deleting=chosen.filter(canDelete);
@@ -79,7 +79,9 @@ export default function LeaveRequestList({kind='leaveRequests',rows,byId,loading
     {loading?<p role="status" className="empty">Loading records…</p>:rows.length===0?<div className="empty"><h3>No records found</h3><p>Try another search, status or filter, or add a record.</p></div>:<div className="leave-table-wrap"><table className="leave-table">
       <thead><tr>
         <th className="leave-tick">{selectable.length>0&&<input type="checkbox" aria-label="Select all on this page" disabled={busy} checked={chosen.length===selectable.length} onChange={event=>setTicked(event.target.checked?selectable.map(row=>row.id):[])}/>}</th>
-        <SortableHeader label="Employee" sortKey="employee" sort={sort} onSort={onSort}/><SortableHeader label={kind==='gatePasses'?'Date':'Dates'} sortKey="dates" sort={sort} onSort={onSort}/><SortableHeader label={leave?'Days':od?'Place / duty':'Out → back'} sortKey="third" sort={sort} onSort={onSort}/><SortableHeader label="Status" sortKey="status" sort={sort} onSort={onSort}/><th scope="col" className="row-action-heading">Actions</th>
+        <SortableHeader label="Employee" sortKey="employee" sort={sort} onSort={onSort}/><SortableHeader label={kind==='gatePasses'?'Date':'Dates'} sortKey="dates" sort={sort} onSort={onSort}/><SortableHeader label={leave?'Days':od?'Place / duty':'Out → back'} sortKey="third" sort={sort} onSort={onSort}/>
+        {od&&<SortableHeader label="Purpose of out duty" sortKey="purpose" sort={sort} onSort={onSort}/>}
+        <SortableHeader label="Status" sortKey="status" sort={sort} onSort={onSort}/><th scope="col" className="row-action-heading">Actions</th>
       </tr></thead>
       <tbody>{sorted.map(row=>{const{view,word,where}=statusOf(row,kind),who=[codeOf(row),nameOf(row)].filter(Boolean).join(' · '),detail=leave?[codeOf(row),byId.get(String(row.data.leaveTypeId||''))?.name]:[row.code,codeOf(row),kind==='gatePasses'?String(row.data.passType||''):''],expanded=open===row.id;return <Fragment key={row.id}>
         <tr aria-label={`${who}: ${view.summary}`}>
@@ -87,10 +89,11 @@ export default function LeaveRequestList({kind='leaveRequests',rows,byId,loading
           <td><b>{nameOf(row)}</b><small>{detail.filter(Boolean).join(' · ')}</small>{row.data.__importDraft==='true'&&<small className="rfs-error">Needs review: {String(row.data.__importIssue)}</small>}</td>
           <td>{kind==='gatePasses'?day(row.data.passDate):`${day(startOf(row))} → ${day(row.data.toDate)}`}</td>
           <td>{thirdOf(row)||'—'}{kind==='gatePasses'&&row.data.purpose?<small>{String(row.data.purpose)}</small>:null}</td>
+          {od&&<td>{String(row.data.purpose||'')}</td>}
           <td>{view.steps.length>1?<button type="button" className="leave-status" aria-expanded={expanded} title="Show approval steps" onClick={()=>setOpen(expanded?'':row.id)}><span className={'request-progress-summary tone-'+view.tone}>{word}</span></button>:<span className={'request-progress-summary tone-'+view.tone}>{word}</span>}{where&&<small>{where}</small>}</td>
           <td><div className="leave-actions row-actions">{actions(row)}</div></td>
         </tr>
-        {expanded&&<tr className="leave-steps"><td/><td colSpan={5}><ProgressSteps steps={view.steps}/></td></tr>}
+        {expanded&&<tr className="leave-steps"><td/><td colSpan={od?6:5}><ProgressSteps steps={view.steps}/></td></tr>}
       </Fragment>;})}</tbody>
     </table></div>}
     {confirming&&<div className="modal-backdrop"><section className="modal small-modal" role="dialog" aria-modal="true" aria-labelledby="leave-submit-title"><h2 id="leave-submit-title">Submit {submitting.length} {requestNoun(kind,submitting.length)} for approval?</h2><p>Each one goes to its first approver. Editing is locked while approval is pending.</p><div className="form-actions"><button onClick={()=>setConfirming(false)}>Cancel</button><button className="primary" onClick={()=>void submitChosen()}>Confirm</button></div></section></div>}
