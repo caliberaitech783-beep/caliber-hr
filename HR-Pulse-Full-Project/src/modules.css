@@ -57,13 +57,14 @@
   text-transform: none;
 }
 .employee-approvals .approval-table th:first-child { min-width: 150px; }
-.employee-approvals .approval-table th:nth-child(4) { min-width: 138px; }
-.employee-approvals .approval-table th:nth-child(5) { min-width: 116px; }
-.employee-approvals .approval-table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(n + 6)) {
+.employee-approvals .approval-table th:nth-child(2) { min-width: 120px; }
+.employee-approvals .approval-table th:nth-child(5) { min-width: 138px; }
+.employee-approvals .approval-table th:nth-child(6) { min-width: 116px; }
+.employee-approvals .approval-table :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(n + 7)) {
   width: 1%;
   white-space: nowrap;
 }
-.employee-approvals .approval-table :is(th, td):nth-child(n + 6) { text-align: center; }
+.employee-approvals .approval-table :is(th, td):nth-child(n + 7) { text-align: center; }
 .employee-approvals .approval-table td { color: #372b42; word-break: normal; }
 .employee-approvals .approval-table tbody tr:nth-child(even),
 .local-employee-review-form .joining-table tbody tr:nth-child(even) { background: #faf7fc; }

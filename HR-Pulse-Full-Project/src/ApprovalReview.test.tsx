@@ -39,3 +39,17 @@ for(const [completed,path] of [[true,'/api/approvals/completed-employees'],[fals
  expect(new URL(urls[0],'http://x').pathname).toBe(path);
  if(completed)expect(screen.getByText(/Every fully approved employee in your sites/)).toBeTruthy();
 });
+
+for(const completed of [false,true])it('shows and sorts by site after Record on '+(completed?'Completed Form':'Employee Verify'),async()=>{
+ const rows=[{siteId:'WCL-SASTI · Sasti OC'},{officeData:{'Site *':'Jayant OB West'}}].map((data,i)=>({
+  id:String(i),kind:'employees',code:'E'+i,name:'Employee '+i,state:completed?'APPROVED':'PENDING',stage:0,approvers:['reviewer'],requested_by:'maker',history:[],data
+ }));
+ vi.stubGlobal('fetch',async()=>new Response(JSON.stringify(rows)));
+ render(<Approvals grant="test" actor="reviewer" kind="employees" completed={completed} notice={()=>{}}/>);
+ await screen.findByText('Sasti OB');
+ expect(screen.getAllByRole('columnheader').slice(0,3).map(h=>h.textContent)).toEqual(['Record','Site Name','Module']);
+ fireEvent.click(screen.getByRole('button',{name:/Site Name/i}));
+ const first=screen.getAllByRole('row')[1] as HTMLTableRowElement;
+ expect(first.cells[0].textContent).toContain('E1');
+ expect(first.cells[1].textContent).toBe('Jayant OB');
+});
