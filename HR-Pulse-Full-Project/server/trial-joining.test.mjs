@@ -26,7 +26,7 @@ const employee={code:'EMP-1',name:'Sample Candidate',joiningDate:'2026-11-12',ca
   'Designation *':'Tipper Driver','Employee Category':'Driver','Reporting To':'Site Manager','Joining Date *':'2026-11-12','Shift *':'General','Working Hours *':'12 hours',
   'Employment Type':'Permanent','Salary Type':'HPC','Site / Project':'Jayant OB East','PT State':'Madhya Pradesh','Skill Category':'1341',
   'A-Form No.':'A-1','Driving Licence No.':'DL123','DL Issue Date':'2020-01-01','DL Valid Upto':'2030-01-01','Mess Plan':'NO',
-  'Trial Form No.':trial.formNo,'Candidate photo':'photo.jpg','Aadhaar (masked display)':'aadhaar.pdf','Driving licence':'licence.pdf','Driving licence check consent':'consent.pdf',
+  'Trial Form No.':trial.formNo,'Candidate photo':'photo.jpg','Aadhaar (masked display)':'aadhaar.pdf','Driving licence':'licence.pdf',
  }};
 
 test('only a completed trial in the matching post can use direct employee save',async()=>{
