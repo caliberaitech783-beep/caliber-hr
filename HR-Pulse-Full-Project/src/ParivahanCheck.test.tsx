@@ -55,7 +55,9 @@ it('the licence box checks the licence on Parivahan: copy, open, screenshot, wha
   const box=await screen.findByRole('region',{name:'Update licence'});
   fireEvent.click(await within(box).findByRole('button',{name:'Check on Parivahan'}));
   const form=within(box).getByRole('group',{name:'Check on Parivahan'});
-  expect((within(form).getByRole('link',{name:'Open Parivahan Sarathi'}) as HTMLAnchorElement).href).toBe(info.url);
+  const open=within(form).getByRole('button',{name:'Open Sarathi · Maharashtra'});
+  const post=open.closest('form') as HTMLFormElement;
+  expect([post.method,post.action,post.target,(post.elements.namedItem('stName') as HTMLInputElement).value]).toEqual(['post','https://sarathi.parivahan.gov.in/sarathiservice/stateSelectBean.do','_blank','MH']);
   expect(within(form).getByText(/Others › DL Search/)).toBeTruthy();
   expect(within(form).getByText('Maharashtra')).toBeTruthy();
   expect(within(form).getByText(/14-03-1986/)).toBeTruthy();

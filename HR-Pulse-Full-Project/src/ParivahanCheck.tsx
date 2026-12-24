@@ -15,7 +15,14 @@ export type ParivahanDone=LicenceCheck&{source?:string;sourceLabel?:string;shot?
 export const SHOT_MAX=2*1024*1024;
 /** The state of a licence from its first two letters (JH02… → Jharkhand), as Sarathi's state list names it. */
 const STATES:Record<string,string>={AN:'Andaman and Nicobar',AP:'Andhra Pradesh',AR:'Arunachal Pradesh',AS:'Assam',BR:'Bihar',CH:'Chandigarh',CG:'Chhattisgarh',DL:'Delhi',GA:'Goa',GJ:'Gujarat',HR:'Haryana',HP:'Himachal Pradesh',JK:'Jammu and Kashmir',JH:'Jharkhand',KA:'Karnataka',KL:'Kerala',LA:'Ladakh',LD:'Lakshadweep',MP:'Madhya Pradesh',MH:'Maharashtra',MN:'Manipur',ML:'Meghalaya',MZ:'Mizoram',NL:'Nagaland',OD:'Odisha',OR:'Odisha',PY:'Pondicherry',PB:'Punjab',RJ:'Rajasthan',SK:'Sikkim',TN:'Tamil Nadu',TG:'Telangana',TS:'Telangana',TR:'Tripura',DD:'UT of DNH and DD',DN:'UT of DNH and DD',UP:'Uttar Pradesh',UK:'Uttarakhand',UA:'Uttarakhand',WB:'West Bengal'};
-export const dlState=(dlNo:string)=>STATES[String(dlNo||'').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase()]||'';
+const prefixOf=(dlNo:string)=>String(dlNo||'').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase();
+export const dlState=(dlNo:string)=>STATES[prefixOf(dlNo)]||'';
+/** Sarathi's own code of the state (its state list), where it differs from the DL number's two letters. */
+const SARATHI_CODE:Record<string,string>={OR:'OD',TS:'TG',UA:'UK',DN:'DD'};
+export const sarathiState=(dlNo:string)=>{const p=prefixOf(dlNo);return STATES[p]?SARATHI_CODE[p]||p:'';};
+/* Sarathi takes the state chosen by a form posted to it (checked 24 Dec 2026 from hrpulse.cmll.in), so the button opens Sarathi
+   on the licence's state. DL Search itself cannot be linked to: Sarathi answers 403 unless it is clicked in its own menu. */
+const SARATHI_STATE_POST='https://sarathi.parivahan.gov.in/sarathiservice/stateSelectBean.do';
 const dmy=(iso?:string)=>iso&&/^\d{4}-\d{2}-\d{2}$/.test(iso)?iso.split('-').reverse().join('-'):'';
 
 /** Opens the screenshot kept with a check in a new tab. */
@@ -75,10 +82,13 @@ export function ParivahanForm({grant,person,info,onSaved}:{grant:string;person:P
     <div className="pv-steps">
       <button type="button" onClick={()=>void copy('dl')}><Copy aria-hidden="true"/>{copied==='dl'?'Copied':'Copy DL number'}</button>
       <button type="button" onClick={()=>void copy('dob')}><Copy aria-hidden="true"/>{copied==='dob'?'Copied':'Copy date of birth'}</button>
-      <a className="pv-open" href={info.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true"/>Open Parivahan Sarathi</a>
+      {sarathiState(person.dlNo)
+        ?<form method="post" action={SARATHI_STATE_POST} target="_blank" rel="noopener" className="pv-open-form"><input type="hidden" name="stName" value={sarathiState(person.dlNo)}/>
+          <button type="submit" className="pv-open"><ExternalLink aria-hidden="true"/>Open Sarathi · {dlState(person.dlNo)}</button></form>
+        :<a className="pv-open" href={info.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true"/>Open Parivahan Sarathi</a>}
     </div>
     <ol className="dash-note pv-how">
-      <li>On Sarathi, choose the state <b>{dlState(person.dlNo)||'of the licence (its first two letters)'}</b>.</li>
+      <li>{dlState(person.dlNo)?<>Sarathi opens on <b>{dlState(person.dlNo)}</b> (close its notice with ✕ if one shows).</>:<>On Sarathi, choose the state of the licence (its first two letters).</>}</li>
       <li>In the menu, open <b>Others › DL Search</b>. Sarathi asks a mobile number and its OTP once: use your own office mobile.</li>
       <li>Paste the DL number and the date of birth, type the captcha and search.</li>
       <li>Take a screenshot of the answer (Windows: Win + Shift + S) and paste it here.</li>

@@ -24,3 +24,10 @@ it('falls back to the clipboard API, and says false when neither works',async()=
   vi.stubGlobal('navigator',{clipboard:{writeText:async()=>{throw new Error('no');}}});
   expect(await copyText('x')).toBe(false);
 });
+
+it('names the state and Sarathi code of a licence, and none for an unknown one',async()=>{
+  const {dlState,sarathiState}=await import('./ParivahanCheck');
+  expect([dlState('JH02 20130073721'),sarathiState('JH02 20130073721')]).toEqual(['Jharkhand','JH']);
+  expect([dlState('OR-05 123'),sarathiState('OR-05 123'),sarathiState('TS09 1'),sarathiState('MP66R-2021-0114372')]).toEqual(['Odisha','OD','TG','MP']);
+  expect([dlState('XX12 1'),sarathiState('XX12 1')]).toEqual(['','']);
+});
