@@ -1,7 +1,13 @@
 import {prepareImport,type Field} from './api';
 import {excelImportSource} from './excelFiles';
-const reportColumns=[{key:'employeeId',label:'Employee'},{key:'name',label:'Name'},{key:'leaveTypeId',label:'Leave type'},{key:'allocated',label:'Allocated'},{key:'periodId',label:'Period'},{key:'used',label:'Used'},{key:'reserved',label:'Pending'},{key:'balance',label:'Balance'}];
+/* The headings of the list and its Excel (owner, 24 Dec 2026): Employee ID holds the ID alone and Employee the name.
+   A file made before has Employee (the ID) and Name: it is read the old way when it has no Employee ID heading. */
+const oldColumns=[{key:'employeeId',label:'Employee'},{key:'name',label:'Name'}];
+const newColumns=[{key:'employeeId',label:'Employee ID'},{key:'name',label:'Employee'},{key:'name',label:'Name'}];
+const restColumns=[{key:'leaveTypeId',label:'Leave type'},{key:'allocated',label:'Allocated'},{key:'periodId',label:'Period'},{key:'used',label:'Used'},{key:'reserved',label:'Pending'},{key:'balance',label:'Balance'}];
 export function prepareAllocationImport(source:string,fields:Field[]){
+ const headings=source.replace(/^\uFEFF/,'').split(/\r?\n/)[0].split(',').map(heading=>heading.replace(/"/g,'').trim().toLowerCase());
+ const reportColumns=[...(headings.some(heading=>heading==='employee id'||heading==='employeeid')?newColumns:oldColumns),...restColumns];
  const calculated=['used','reserved','balance'].filter(key=>!fields.some(field=>field.key===key)).map(key=>({key,label:key,type:'number'}));
  const parsed=prepareImport(source,[...fields,...calculated],reportColumns);
  if(!parsed.length)throw new Error('This file has column headings but no allocation rows. Add data below the headings, or choose a populated Excel file.');

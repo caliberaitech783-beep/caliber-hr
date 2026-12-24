@@ -1,3 +1,13 @@
+# Leave Allocation: the Employee ID alone, in its own column (24 December 2026)
+
+Owner, 24 December 2026, with Add leave allocation showing "CMLL20611 · AADIL KHAN" in Employee ID: "in employee id only keep employee id not the name because after downloading the excel in employee id there is the name also comming sso the filter does not gget applied in excel so plz discuss and implement it". Built without a preview; the choices below are the build's, change them on his word.
+
+- **The cause**: the form's box held "ID · name" (so the form's Print/Export wrote both under Employee ID), the list put the name and the ID in one cell (so Smart Print's Excel had one mixed column), and Export Excel wrote the name under "Employee" and no ID at all.
+- **The form**: once a person is picked the Employee ID box holds the ID alone (`codeOnly` of `src/RequestEmployeePicker.tsx`, `chosen` of a `TransferPicker` option); the name is in the read-only Employee box beside it. The list to pick from still shows "ID · name" and is searched by either. Leave and OD forms are not changed (not asked).
+- **The list, Smart Print, Export Excel and the template**: two columns, **Employee ID** (the ID alone) and **Employee** (the name), in place of Employee and Name (`cols` in `src/LeaveMaster.tsx`, `LeaveAllocationTable`, `exportAll` and `recordValue` in `src/Modules.tsx`). Never put the name back into the ID's cell.
+- **Import** (`src/leaveAllocationImport.ts`): a file with an Employee ID heading is read the new way (Employee = the name); a file made before, with Employee (the ID) and Name, is still read the old way. So an exported file can now be imported back.
+- Checked by tests only (`src/LeaveAllocationExport.test.tsx`, `src/LeaveAllocationEmployee.test.tsx`, `src/leaveAllocationImport.test.ts`); not opened on the live data,.
+
 # HR Analytics: the driving licence checked on Parivahan, by hand and free (23 December 2026)
 
 Owner, 23 December 2026, with a Cashfree plan for 6,000 drivers: "is it possible to go with this ... or is there any other provision for free ... for maharastra and MP?". Told that NIC stopped private access to Sarathi from 1 Oct 2026 (so a paid service may have no live record) and that Parivahan's own DL Status page is free but one licence at a time with a captcha, he asked for the preview and a document (`HR-Pulse-Full-Project/docs/Parivahan-Check-Preview.html`, `docs/Parivahan-Check-Proposal.docx`, sample people) with seven questions and a suggested answer each, then a video, and said "Yes, build it": the seven suggestions are the rules below. Change them only on his word.

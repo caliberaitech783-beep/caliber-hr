@@ -44,13 +44,14 @@ export function LeaveBlockList({rows,byId,actions}:RecordListView){
   <tbody>{rows.map(row=>{const[label,tone]=span(row.data.fromDate,row.data.toDate,now);return <tr key={row.id} className={row.status==='INACTIVE'?'mp-off':''}><td><strong>{row.name}</strong></td><td>{dmy(row.data.fromDate)} → {dmy(row.data.toDate)}{label&&<div><span className={`mp-chip ${tone}`}>{label==='Current'?'Blocked now':label}</span></div>}</td><td>{byId.get(String(row.data.siteId))?.name||'All'}</td><td>{byId.get(String(row.data.departmentId))?.name||'All'}</td><td>{text(row.data.reason)}</td><td><StatusChip row={row}/></td><td><Acts>{actions(row)}</Acts></td></tr>;})}</tbody></table></div>;
 }
 
-const ALLOCATION_COLUMNS=[['Employee','employeeId'],['Leave type','leaveTypeId'],['Period','periodId'],['Allocated','allocated'],['Used','used'],['Pending','reserved'],['Balance','balance']] as const;
+/* Employee ID and the name are two columns (owner, 24 Dec 2026): in one cell the Excel's filter could not find an ID. */
+const ALLOCATION_COLUMNS=[['Employee ID','employeeId'],['Employee','name'],['Leave type','leaveTypeId'],['Period','periodId'],['Allocated','allocated'],['Used','used'],['Pending','reserved'],['Balance','balance']] as const;
 export function LeaveAllocationTable({rows,byId,actions,sort,onSort}:RecordListView){
  const num=(row:RecordRow,key:string)=>Number(row.data[key]||0);
- return <div className="table-scroll"><table className="mp-table"><thead><tr>{ALLOCATION_COLUMNS.map(([label,key],index)=><SortableHeader key={key} className={index>2?'mp-num':undefined} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}<th scope="col">Used so far</th><SortableHeader label="Status" sortKey="__status" sort={sort} onSort={onSort}/><th scope="col" className="row-action-heading">Actions</th></tr></thead>
+ return <div className="table-scroll"><table className="mp-table"><thead><tr>{ALLOCATION_COLUMNS.map(([label,key],index)=><SortableHeader key={key} className={index>3?'mp-num':undefined} label={label} sortKey={key} sort={sort} onSort={onSort}/>)}<th scope="col">Used so far</th><SortableHeader label="Status" sortKey="__status" sort={sort} onSort={onSort}/><th scope="col" className="row-action-heading">Actions</th></tr></thead>
   <tbody>{rows.map(row=>{const employee=byId.get(String(row.data.employeeId)),allocated=num(row,'allocated'),balance=num(row,'balance'),draft=row.data.__importDraft==='true';
    const share=(key:string)=>allocated>0?Math.min(100,Math.max(0,num(row,key)/allocated*100)):0;
-   return <tr key={row.id}><td className="mp-who"><strong>{employee?.name||String(row.data.name||'—')}</strong><span>{employee?.code||String(row.data.employeeId||'')}</span></td>
+   return <tr key={row.id}><td>{employee?.code||String(row.data.employeeId||'—')}</td><td><strong>{employee?.name||String(row.data.name||'—')}</strong></td>
     <td>{byId.get(String(row.data.leaveTypeId))?.name??text(row.data.leaveTypeId)}</td><td>{byId.get(String(row.data.periodId))?.name??text(row.data.periodId)}</td>
     <td className="mp-num">{text(row.data.allocated)}</td><td className="mp-num">{text(row.data.used)}</td><td className="mp-num">{text(row.data.reserved)}</td>
     <td className="mp-num"><strong className={draft?'':balance>0?'hl-good':'hl-bad'}>{text(row.data.balance)}</strong></td>
