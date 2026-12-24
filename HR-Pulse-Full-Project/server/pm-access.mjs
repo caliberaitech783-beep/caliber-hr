@@ -3,6 +3,8 @@
    Same rule as isProjectManager in src/pmAccess.ts. */
 export const PM_EMPLOYEE_WRITE_ERROR='A PM login can only approve employees. Site HR adds and edits employees.';
 export function isProjectManager(profile){
+ /* A login type set in User Access wins over Pulse's role (owner, 24 Dec 2026; login-types.mjs). */
+ if(profile?.loginType)return profile.loginType==='pm';
  const role=String(profile?.assignedRole||'').toLowerCase().replace(/[^a-z]+/g,' ').trim();
  if(/\bproject manager\b|\bpm\b/.test(role))return true;
  const assignments=profile?.permissions?.hrTrialAssignments;

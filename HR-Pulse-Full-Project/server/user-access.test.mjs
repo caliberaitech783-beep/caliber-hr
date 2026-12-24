@@ -2,9 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {CATALOG, FIXED, KEYS, STARTING_ROLES, cell, cleanAccess, effective, keyOf, pulseMenus, refusal, routeNeed} from './user-access-catalog.mjs';
-import {createUserAccess, canManage, changes} from './user-access.mjs';
+import {createUserAccess, canManage, changes, BULK_MAX} from './user-access.mjs';
+import {asKind, pulseKindOf} from './login-types.mjs';
+import {isHrStaff} from './hr-staff-access.mjs';
+import {isProjectManager} from './pm-access.mjs';
 import {SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
-import {modules} from './modules.mjs';
+import {modules, selfOnly, canWrite} from './modules.mjs';
 
 const KIND_MENUS = Object.fromEntries(Object.entries(modules).map(([kind, m]) => [kind, m.menu]));
 const LOAN = keyOf('Payroll Management', 'Loan and Advances'), LEAVE = keyOf('Employee Master', 'Leave / OD / Gatepass / VTC');
@@ -13,20 +16,21 @@ const admin = {actor: 'hrhead', role: 'super', permissions: {application: 'HR', 
 const director = {actor: SITE_STAFF_DIRECTORS[0].username, permissions: {application: 'HR', hrDesktopAccess: ['Employee Master']}};
 
 function database({users = [], roles = STARTING_ROLES.map(r => ({...r, version: 1})), newFrom = null, logins = [], people = []} = {}) {
-  const state = {users: new Map(users.map(u => [u.actor, {version: 1, access: {}, ...u}])), roles: new Map(roles.map(r => [r.name, r])), settings: {newFrom, telegram: true}, logins: new Map(logins), audit: [], told: [], committed: 0};
+  const state = {users: new Map(users.map(u => [u.actor, {version: 1, access: {}, ...u}])), roles: new Map(roles.map(r => [r.name, r])), settings: {newFrom, telegram: true}, logins: new Map(logins.map(([actor, firstSeen, pulseKind = '']) => [actor, {firstSeen, pulseKind}])), audit: [], told: [], committed: 0};
   const query = async (sql, p = []) => {
     if (/^(BEGIN|SAVEPOINT|RELEASE|ROLLBACK)/.test(sql)) return {rows: []};
     if (sql === 'COMMIT') { state.committed++; return {rows: []}; }
     if (sql.includes('INSERT INTO hr_audit')) { state.audit.push({actor: p[0], action: p[1], detail: JSON.parse(p[2])}); return {rows: []}; }
     if (sql.includes("FROM hr_audit")) return {rows: state.audit.map(a => ({...a, at: '2026-12-18T05:00:00Z'})).reverse()};
     if (sql.includes('DELETE FROM hr_user_access ')) { state.users.delete(p[0]); return {rows: []}; }
-    if (sql.includes('INSERT INTO hr_user_access(')) { const old = state.users.get(p[0]); state.users.set(p[0], {actor: p[0], role: p[1], access: JSON.parse(p[2]), menus: p[3], sites: p[4], version: (old?.version || 0) + 1, updatedBy: p[5]}); return {rows: []}; }
+    if (sql.includes('INSERT INTO hr_user_access(')) { const old = state.users.get(p[0]); state.users.set(p[0], {actor: p[0], role: p[1], access: JSON.parse(p[2]), menus: p[3], sites: p[4], kind: p[6] || '', version: (old?.version || 0) + 1, updatedBy: p[5]}); return {rows: []}; }
     if (sql.includes('INSERT INTO hr_user_access_roles')) { const old = state.roles.get(p[0]); state.roles.set(p[0], {name: p[0], description: p[1], access: JSON.parse(p[2]), version: (old?.version || 0) + 1}); return {rows: []}; }
-    if (sql.includes('INSERT INTO hr_user_access_logins')) { if (!state.logins.has(p[0])) state.logins.set(p[0], new Date().toISOString()); return {rows: []}; }
+    if (sql.includes('INSERT INTO hr_user_access_logins')) { state.logins.set(p[0], {firstSeen: state.logins.get(p[0])?.firstSeen || new Date().toISOString(), pulseKind: p[1] || ''}); return {rows: []}; }
     if (sql.includes('UPDATE hr_user_access_settings')) { state.settings = {newFrom: p[0] ? state.settings.newFrom || new Date().toISOString() : null, telegram: p[1]}; return {rows: []}; }
     if (sql.includes('FROM hr_user_access_settings')) return {rows: [state.settings]};
     if (sql.includes('FROM hr_user_access_roles')) return {rows: [...state.roles.values()]};
-    if (sql.includes('FROM hr_user_access_logins')) return {rows: [...state.logins].map(([actor, firstSeen]) => ({actor, firstSeen}))};
+    if (sql.includes('FROM hr_user_access_logins WHERE actor=$1')) return {rows: [state.logins.get(p[0])].filter(Boolean)};
+    if (sql.includes('FROM hr_user_access_logins')) return {rows: [...state.logins].map(([actor, v]) => ({actor, ...v}))};
     if (sql.includes('count(*)') && sql.includes('hr_user_access')) return {rows: [{n: [...state.users.values()].filter(u => u.role === p[0]).length}]};
     if (sql.includes('FROM hr_user_access WHERE actor=$1')) return {rows: [state.users.get(p[0])].filter(Boolean)};
     if (sql.includes('FROM hr_user_access')) return {rows: [...state.users.values()]};
@@ -36,7 +40,7 @@ function database({users = [], roles = STARTING_ROLES.map(r => ({...r, version: 
     throw new Error('Unexpected SQL: ' + sql);
   };
   const pool = {query, connect: async () => ({query, release() {}})};
-  const service = createUserAccess(pool, {notify: async (db, key, actors, message, bot) => { state.told.push({actors, message, bot}); }});
+  const service = createUserAccess(pool, {notify: async (db, key, actors, message, bot) => { state.told.push({actors, message, bot, key}); }});
   return {state, service};
 }
 
@@ -120,7 +124,7 @@ test('"New logins need a role": a login first seen after the switch gets nothing
   assert.throws(() => service.gate(fresh, 'GET', '/api/loans'), {status: 403});
   assert.ok(state.logins.has('fresh'));
 });
-test('only a Director or an all-site Admin changes access, never their own, never a Director or a PM / employee login', async () => {
+test('only a Director or an all-site Admin changes access, never their own, never a Director', async () => {
   const {service} = database({people: [{actor: 'pm1', hr: false}]});
   assert.equal(canManage(admin), true); assert.equal(canManage(director), true); assert.equal(canManage(hr('neha')), false);
   // Owner, 18 Dec 2026 ("Add my login"): a named manager changes others' access, never its own.
@@ -130,7 +134,6 @@ test('only a Director or an all-site Admin changes access, never their own, neve
   await assert.rejects(service.act(hr('neha'), {action: 'user', actor: 'x', reason: 'because'}), {status: 403});
   await assert.rejects(service.act(admin, {action: 'user', actor: 'hrhead', role: 'Site HR', reason: 'because'}), /your own access/);
   await assert.rejects(service.act(admin, {action: 'user', actor: director.actor, role: 'Site HR', reason: 'because'}), /Director always/);
-  await assert.rejects(service.act(admin, {action: 'user', actor: 'pm1', role: 'Site HR', reason: 'because'}), /PM or employee/);
   await assert.rejects(service.act(admin, {action: 'user', actor: 'neha', role: 'Site HR', access: {}, reason: 'no'}), /reason/);
   await assert.rejects(service.act(admin, {action: 'user', actor: 'neha', role: 'Nobody', access: {}, reason: 'because'}), /role from the list/);
   assert.equal((await service.read(hr('neha'))).canWrite, false);
@@ -209,4 +212,96 @@ test('locations: one or more per login, replacing the sites Pulse gives, with or
   state.users.set(admin.actor, {actor: admin.actor, role: '', access: {}, menus: false, sites: ['WCL-MAJRI'], version: 1});
   await service.act(director, {action: 'settings', newNeedRole: false, telegram: false, reason: 'refresh the reading'}).catch(() => {});
   assert.notDeepEqual((await service.apply(admin)).permissions?.site, ['wcl-majri']);
+});
+
+/* Login types (owner, 24 Dec 2026): every login can be given a type, and the type wins over Pulse's role. */
+const employee = actor => ({actor, name: actor, assignedRole: 'Pulse Leave User', permissions: {application: 'HR', leaveOnly: true, hrDesktopAccess: ['Leave / OD / Gatepass']}});
+const pm = actor => ({actor, name: actor, assignedRole: 'Project Manager', permissions: {application: 'HR', hrDesktopAccess: ['Approval Management', 'Employee Master']}});
+test('what Pulse makes of a login, and a profile as each type', () => {
+  assert.equal(pulseKindOf(employee('e')), 'employee'); assert.equal(pulseKindOf(pm('p')), 'pm'); assert.equal(pulseKindOf(hr('h')), 'hr');
+  assert.equal(pulseKindOf({actor: 't', permissions: {application: 'HR', hrTrialAssignments: [{role: 'Driver Trainer'}]}}), 'trainer');
+  const asHr = asKind(employee('e'), 'hr');
+  assert.equal(isHrStaff(asHr), true); assert.equal(selfOnly(asHr), false); assert.equal(isProjectManager(asHr), false);
+  assert.ok(asHr.permissions.hrDesktopAccess.includes('Payroll Management'));
+  const asEmployee = asKind(hr('h'), 'employee');
+  assert.equal(isHrStaff(asEmployee), false); assert.equal(selfOnly(asEmployee), true);
+  assert.deepEqual(asEmployee.permissions.hrDesktopAccess, ['Leave / OD / Gatepass']);
+  const asPm = asKind(hr('h'), 'pm');
+  assert.equal(isProjectManager(asPm), true); assert.equal(isHrStaff(asPm), false); assert.equal(canWrite(asPm, 'employees'), false);
+  // A PM by Pulse's role made HR here is no PM any more, whatever its role is called.
+  const pmAsHr = asKind(pm('p'), 'hr');
+  assert.equal(isProjectManager(pmAsHr), false); assert.equal(isHrStaff(pmAsHr), true);
+  assert.equal(asKind(hr('h'), 'boss').loginType, undefined);
+});
+test('a type set here is applied at sign-in; with none the login stays as Pulse gives it', async () => {
+  const {service, state} = database({users: [{actor: 'asha', kind: 'hr', role: 'Site HR'}, {actor: 'ravi', kind: 'employee', menus: false, role: ''},
+    {actor: 'hari', kind: 'trainer', menus: false, role: ''}, {actor: 'lata', kind: 'hr', menus: false, role: '', sites: ['WCL-MAJRI']}, {actor: 'boss', kind: 'pm', menus: false, role: ''}]});
+  const plain = await service.apply(employee('gita'));
+  assert.equal(plain.loginType, undefined); assert.equal(plain.userAccess, null); assert.equal(selfOnly(plain), true);
+  assert.equal(state.logins.get('gita').pulseKind, 'employee', 'what Pulse makes of it is noted');
+  const asha = await service.apply(employee('asha'));
+  assert.equal(asha.loginType, 'hr'); assert.equal(asha.userAccess.role, 'Site HR'); assert.equal(isHrStaff(asha), true);
+  service.gate(asha, 'GET', '/api/records/employees');
+  assert.throws(() => service.gate(asha, 'GET', '/api/payroll'), {status: 403});
+  const ravi = await service.apply(hr('ravi'));
+  assert.equal(selfOnly(ravi), true); assert.equal(ravi.userAccess, null); assert.equal(canWrite(ravi, 'employees'), false);
+  const hari = await service.apply(employee('hari'));
+  assert.equal(hari.userAccess.role, 'Driver Trainer');
+  service.gate(hari, 'GET', '/api/approvals');
+  assert.throws(() => service.gate(hari, 'GET', '/api/records/employees'), {status: 403});
+  assert.throws(() => service.gate(hari, 'GET', '/api/payroll'), {status: 403});
+  const lata = await service.apply(employee('lata'));
+  assert.equal(lata.userAccess, null, 'HR with every menu'); assert.deepEqual(lata.permissions.site, ['wcl-majri']);
+  // An all-site Admin given the PM type no longer changes User Access.
+  const boss = await service.apply({...admin, actor: 'boss'});
+  assert.equal(isProjectManager(boss), true); assert.equal(canManage(boss), false);
+  assert.equal((await service.apply(director)).loginType, undefined);
+});
+test('any login is opened and given a type; an employee made HR tells the Directors; back to as Pulse gives', async () => {
+  const {service, state} = database({logins: [['gita', '2026-12-01T00:00:00Z', 'employee'], ['pm1', '2026-12-01T00:00:00Z', 'pm']],
+    people: [{actor: 'gita', name: 'Gita Pawar', hr: false, role: 'Pulse Leave User', sites: [], scope: 'sites', seenAt: '2026-12-20T00:00:00Z'}, {actor: 'pm1', name: 'PM One', hr: false, role: 'Project Manager', sites: [], scope: 'sites', seenAt: '2026-12-20T00:00:00Z'}]});
+  let page = await service.read(admin);
+  assert.deepEqual(page.users.map(u => [u.actor, u.type, u.kindSet, u.kind]), [['gita', 'employee', '', 'fixed'], ['pm1', 'pm', '', 'fixed']]);
+  await assert.rejects(service.act(admin, {action: 'user', actor: 'gita', kind: 'boss', reason: 'because'}), /login type from the list/);
+  page = await service.act(admin, {action: 'user', actor: 'gita', kind: 'hr', role: 'Site HR', access: STARTING_ROLES.find(r => r.name === 'Site HR').access, sites: ['WCL-MAJRI'], version: 0, reason: 'Site HR of Majri now'});
+  const gita = page.users.find(u => u.actor === 'gita');
+  assert.deepEqual([gita.type, gita.kindSet, gita.pulseKind, gita.kind, gita.mode, gita.role], ['hr', 'hr', 'employee', 'hr', 'set', 'Site HR']);
+  assert.deepEqual(gita.locations, ['WCL-MAJRI']);
+  const set = state.audit.at(-1);
+  assert.equal(set.action, 'SET_USER_ACCESS'); assert.equal(set.detail.kind, 'hr'); assert.equal(set.detail.typeBefore, 'employee');
+  const toDirectors = state.told.find(t => t.actors.includes(SITE_STAFF_DIRECTORS[0].username.toLowerCase()));
+  assert.match(toDirectors.message, /Gita Pawar \(gita\): Employee → HR · Site HR · Majri OC/);
+  assert.match(toDirectors.message, /Reason: Site HR of Majri now/);
+  assert.ok(state.told.some(t => t.actors[0] === 'gita' && /Login type: HR · Site HR/.test(t.message)));
+  assert.equal(new Set(state.told.map(t => t.key)).size, state.told.length, 'each note has its own key');
+  // PM → Employee: no Directors' note; the same again changes nothing.
+  state.told.length = 0;
+  page = await service.act(admin, {action: 'user', actor: 'pm1', kind: 'employee', sites: [], version: 0, reason: 'not a PM any more'});
+  assert.equal(page.users.find(u => u.actor === 'pm1').type, 'employee');
+  assert.deepEqual(state.told.map(t => t.actors), [['pm1']]);
+  await assert.rejects(service.act(admin, {action: 'user', actor: 'pm1', kind: 'employee', sites: [], version: 1, reason: 'not a PM any more'}), /Nothing was changed/);
+  // As Pulse gives again: the line goes.
+  page = await service.act(admin, {action: 'user', actor: 'pm1', kind: '', sites: [], version: 1, reason: 'PM again'});
+  assert.equal(state.users.has('pm1'), false);
+  assert.deepEqual([page.users.find(u => u.actor === 'pm1').type, page.users.find(u => u.actor === 'pm1').kindSet], ['pm', '']);
+});
+test('many at once: one type and one reason, each login keeps its locations; a Director or oneself stops the lot', async () => {
+  const {service, state} = database({users: [{actor: 'c', kind: 'pm', menus: false, role: '', sites: ['WCL-SASTI']}], logins: [['a', '2026-12-01T00:00:00Z', 'employee'], ['b', '2026-12-01T00:00:00Z', 'employee'], ['c', '2026-12-01T00:00:00Z', 'employee']]});
+  await assert.rejects(service.act(admin, {action: 'bulk', actors: [], kind: 'pm', reason: 'because'}), /Tick the logins/);
+  await assert.rejects(service.act(admin, {action: 'bulk', actors: Array.from({length: BULK_MAX + 1}, (_, i) => 'u' + i), kind: 'pm', reason: 'because'}), /At most 50/);
+  await assert.rejects(service.act(admin, {action: 'bulk', actors: ['a', director.actor], kind: 'pm', reason: 'because'}), /Director always/);
+  await assert.rejects(service.act(admin, {action: 'bulk', actors: ['a', 'hrhead'], kind: 'pm', reason: 'because'}), /your own access/);
+  assert.equal(state.users.has('a'), false, 'nothing was saved');
+  await assert.rejects(service.act(admin, {action: 'bulk', actors: ['c'], kind: 'pm', reason: 'because'}), /already are of this type/);
+  await service.act(admin, {action: 'bulk', actors: ['a', 'b', 'c'], kind: 'pm', reason: 'the three PMs'});
+  assert.deepEqual(['a', 'b', 'c'].map(x => state.users.get(x).kind), ['pm', 'pm', 'pm']);
+  assert.deepEqual(state.users.get('c').sites, ['WCL-SASTI']);
+  assert.equal(state.audit.filter(x => x.action === 'SET_USER_ACCESS' && x.detail.bulk).length, 2, 'c was a PM already');
+  state.told.length = 0;
+  await service.act(admin, {action: 'bulk', actors: ['a', 'b'], kind: 'hr', role: 'Payroll', reason: 'payroll team'});
+  assert.deepEqual(['a', 'b'].map(x => [state.users.get(x).kind, state.users.get(x).role, state.users.get(x).menus]), [['hr', 'Payroll', true], ['hr', 'Payroll', true]]);
+  const note = state.told.filter(t => t.actors.length > 1);
+  assert.equal(note.length, 1, 'one note to the Directors for the lot');
+  assert.match(note[0].message, /2 logins were made HR/);
+  assert.equal((await service.apply(employee('a'))).userAccess.role, 'Payroll');
 });

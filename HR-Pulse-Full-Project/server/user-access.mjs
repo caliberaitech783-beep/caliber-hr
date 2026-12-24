@@ -15,14 +15,19 @@
    7. The login is told on the CALIBER HR bot when its access changes, never the person who changed it.
    The server keeps every menu on a governed login (so the lists every page reads keep working) and refuses the
    requests of a line it has no right to (routeNeed in user-access-catalog.mjs, the gate in app.mjs).
+   Login types (owner, 24 Dec 2026, login-types.mjs; replaces rule 6 for a login given a type): every login but a
+   Director's and one's own can be opened and given a type (kind: employee, pm, trainer, hr). The type wins over
+   Pulse's role inside HR Pulse; with none set the login stays as Pulse gives it. One type for a login, with its
+   locations. A login made HR from another type needs a reason and the Directors are told. Many at once: 'bulk'.
    GET  /api/user-access → the page (managers) or the login's own access.
-   POST /api/user-access {action:'user'|'clear'|'role'|'settings', …} → managers only, audited (kind userAccess). */
+   POST /api/user-access {action:'user'|'bulk'|'clear'|'role'|'settings', …} → managers only, audited (kind userAccess). */
 import {isAllSiteAdmin} from './scope.mjs';
 import {isHrStaff} from './hr-staff-access.mjs';
 import {SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {modules} from './modules.mjs';
 import {queueTelegram} from './telegram.mjs';
-import {CATALOG, FIXED, KEYS, LEVELS, STARTING_ROLES, cleanAccess, effective, labelOf, refusal, routeNeed, sameCell} from './user-access-catalog.mjs';
+import {KIND_NAMES, LOGIN_KINDS, asKind, pulseKindOf} from './login-types.mjs';
+import {CATALOG, DRIVER_TRAINER_ACCESS, FIXED, KEYS, LEVELS, STARTING_ROLES, cleanAccess, effective, labelOf, refusal, routeNeed, sameCell} from './user-access-catalog.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const lower = value => String(value ?? '').trim().toLowerCase();
@@ -31,7 +36,11 @@ export const isDirector = profile => DIRECTORS.includes(lower(profile?.actor));
 /* Logins that change User Access besides the Directors and the all-site admins, each on the owner's word (18 Dec 2026,
    shown that his own login saw only "Your access": "Add my login"). Never their own access, never a Director's. */
 export const USER_ACCESS_NAMED_MANAGERS = Object.freeze(['stupal']);
-export const canManage = profile => isDirector(profile) || isAllSiteAdmin(profile) || USER_ACCESS_NAMED_MANAGERS.includes(lower(profile?.actor));
+/* A login given the Employee, PM or Driver Trainer type here never changes User Access, whatever Pulse gives it. */
+export const canManage = profile => isDirector(profile) || (!profile?.loginType || profile.loginType === 'hr') && (isAllSiteAdmin(profile) || USER_ACCESS_NAMED_MANAGERS.includes(lower(profile?.actor)));
+export const BULK_MAX = 50;
+const kindOf = value => LOGIN_KINDS.includes(value) ? value : '';
+const typeWords = (kind, role, menus) => kind === 'hr' ? (menus ? `HR · ${role || 'no role'}` : 'HR · every menu') : KIND_NAMES[kind] || 'as Pulse gives';
 const KIND_MENUS = Object.fromEntries(Object.entries(modules).map(([kind, m]) => [kind, m.menu]));
 const KEEP_MS = 15_000;
 const reasonOf = input => { const reason = String(input?.reason ?? '').trim().slice(0, 300); if (reason.length < 5) fail('Write the reason (5 letters at least).'); return reason; };
@@ -52,15 +61,15 @@ export async function seedUserAccess(db) {
 
 export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} = {}) {
   let kept = null, reading = null;
-  const seen = new Set();
+  const seen = new Map();
   async function load() {
     // One after another: the pool is small.
-    const users = await pool.query('SELECT actor,role,access,menus,sites,version,updated_by AS "updatedBy",updated_at AS "updatedAt" FROM hr_user_access');
+    const users = await pool.query('SELECT actor,role,access,menus,sites,kind,version,updated_by AS "updatedBy",updated_at AS "updatedAt" FROM hr_user_access');
     const roles = await pool.query('SELECT name,description,access,version FROM hr_user_access_roles ORDER BY name');
     const settings = await pool.query('SELECT new_from AS "newFrom",telegram FROM hr_user_access_settings WHERE id');
-    const logins = await pool.query('SELECT actor,first_seen AS "firstSeen" FROM hr_user_access_logins');
+    const logins = await pool.query('SELECT actor,first_seen AS "firstSeen",pulse_kind AS "pulseKind" FROM hr_user_access_logins');
     return {at: now(), users: new Map(users.rows.map(r => [r.actor, r])), roles: new Map(roles.rows.map(r => [r.name, r])),
-      settings: settings.rows[0] || {newFrom: null, telegram: true}, logins: new Map(logins.rows.map(r => [r.actor, r.firstSeen]))};
+      settings: settings.rows[0] || {newFrom: null, telegram: true}, logins: new Map(logins.rows.map(r => [r.actor, r]))};
   }
   /* The saved access, read at most every 15 seconds and at once after a save here. When it cannot be read the last
      reading stands; with none yet (the tables are missing) nobody is governed, as before this page existed. */
@@ -75,23 +84,31 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
   }
   const cellsOf = (s, row) => effective(s.roles.get(row.role)?.access, row.access);
 
-  /** The profile with userAccess: null (not governed: as before) or {role, cells}. Never fails a request. */
+  /** The profile as its login type (when one is set here), with userAccess: null (not governed: as before) or
+      {role, cells}. Never fails a request. */
   async function apply(profile) {
     try {
       const actor = lower(profile?.actor);
-      if (!actor || !isHrStaff(profile) || isDirector(profile)) return {...profile, userAccess: null};
+      if (!actor || isDirector(profile)) return {...profile, userAccess: null};
       const s = await state();
       if (!s) return {...profile, userAccess: null};
-      if (!s.logins.has(actor) && !seen.has(actor)) {
+      // What Pulse makes of the login is kept, so the page can say it and "as Pulse gives" can be shown.
+      const natural = pulseKindOf(profile), known = s.logins.get(actor);
+      if ((!known || known.pulseKind !== natural) && seen.get(actor) !== natural) {
         if (seen.size > 5000) seen.clear();
-        seen.add(actor);
-        pool.query('INSERT INTO hr_user_access_logins(actor) VALUES($1) ON CONFLICT DO NOTHING', [actor]).catch(() => seen.delete(actor));
+        seen.set(actor, natural);
+        pool.query('INSERT INTO hr_user_access_logins(actor,pulse_kind) VALUES($1,$2) ON CONFLICT(actor) DO UPDATE SET pulse_kind=EXCLUDED.pulse_kind', [actor, natural]).catch(() => seen.delete(actor));
       }
-      const saved = s.users.get(actor), row = saved && saved.menus !== false ? saved : null;
+      const saved = s.users.get(actor), kind = kindOf(saved?.kind), admin = isAllSiteAdmin(profile);
+      if (kind) profile = asKind(profile, kind);
       // Locations set here replace the sites Pulse gives (never for a login of every site at Admin level).
-      if (saved?.sites?.length && !isAllSiteAdmin(profile)) profile = {...profile, pulseSite: profile.permissions?.site ?? null, permissions: {...profile.permissions, site: saved.sites.map(lower)}};
+      if (saved?.sites?.length && !admin) profile = {...profile, pulseSite: profile.permissions?.site ?? null, permissions: {...profile.permissions, site: saved.sites.map(lower)}};
+      if (kind === 'trainer') return {...profile, userAccess: {role: KIND_NAMES.trainer, cells: effective(DRIVER_TRAINER_ACCESS, {})}};
+      if (!isHrStaff(profile)) return {...profile, userAccess: null};
+      const row = saved && saved.menus !== false ? saved : null;
       if (row) return {...profile, userAccess: {role: row.role, cells: cellsOf(s, row)}};
-      const from = s.settings.newFrom ? new Date(s.settings.newFrom).getTime() : null, first = s.logins.get(actor);
+      if (kind === 'hr') return {...profile, userAccess: null};
+      const from = s.settings.newFrom ? new Date(s.settings.newFrom).getTime() : null, first = known?.firstSeen;
       const isNew = from != null && (!first || new Date(first).getTime() > from);
       return {...profile, userAccess: isNew ? {role: '', cells: effective({}, {}), waiting: true} : null};
     } catch { return {...profile, userAccess: null}; }
@@ -99,6 +116,8 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
   /** Throws 403 when the login's access does not allow the request. This page's own route is never refused. */
   function gate(profile, method, path) {
     if (!profile?.userAccess) return;
+    // The employee list is a lookup every governed login may read; a Driver Trainer never reads employee records.
+    if (profile.loginType === 'trainer' && /^\/api\/records\/employees(\/|$)/.test(path)) fail('A Driver Trainer login does not open employee records.', 403);
     const message = refusal(profile.userAccess.cells, routeNeed(method, path, KIND_MENUS));
     if (message) fail(message, 403);
   }
@@ -112,19 +131,25 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
     const people = (await pool.query('SELECT actor,name,role,sites,scope,hr,seen_at AS "seenAt" FROM hr_task_people ORDER BY name').catch(() => ({rows: []}))).rows;
     const known = new Set(people.map(p => p.actor));
     for (const actor of s.users.keys()) if (!known.has(actor)) people.push({actor, name: actor, role: '', sites: [], scope: 'none', hr: true, seenAt: null});
+    people.sort((a, b) => String(a.name || a.actor).localeCompare(String(b.name || b.actor)));
     const from = s.settings.newFrom ? new Date(s.settings.newFrom).getTime() : null;
     const users = people.map(p => {
       const saved = s.users.get(p.actor), row = saved && saved.menus !== false ? saved : null, director = DIRECTORS.includes(p.actor);
-      const kind = director ? 'director' : p.hr === false ? 'fixed' : 'hr';
-      const first = s.logins.get(p.actor), waiting = kind === 'hr' && !row && from != null && (!first || new Date(first).getTime() > from);
+      // What Pulse makes of the login: as noted at its sign-in; before that, as the task list last saw it.
+      const kindSet = director ? '' : kindOf(saved?.kind), noted = s.logins.get(p.actor)?.pulseKind;
+      const pulseKind = director ? 'hr' : kindOf(noted) || (kindSet || p.seenAt === null && !noted ? '' : p.hr === false ? (/\bproject manager\b|\bpm\b/i.test(String(p.role || '').replace(/[^a-z]+/gi, ' ')) ? 'pm' : 'employee') : 'hr');
+      const type = kindSet || pulseKind || 'hr';
+      const kind = director ? 'director' : type === 'hr' ? 'hr' : 'fixed';
+      const first = s.logins.get(p.actor)?.firstSeen, waiting = kind === 'hr' && !kindSet && !row && from != null && (!first || new Date(first).getTime() > from);
       return {actor: p.actor, name: p.name || p.actor, pulseRole: p.role || '', sites: p.scope === 'all' ? ['All sites'] : (p.sites || []), seenAt: p.seenAt, kind,
+        type, kindSet, pulseKind,
         mode: kind !== 'hr' ? 'fixed' : row ? 'set' : waiting ? 'waiting' : 'asBefore', menus: !!row,
-        role: row?.role || '', own: row ? cleanAccess(row.access, {sparse: true}) : {}, version: saved?.version || 0,
-        locations: kind === 'hr' && saved?.sites?.length ? saved.sites : null, updatedBy: saved?.updatedBy || '', updatedAt: saved?.updatedAt || null};
+        role: kind === 'hr' && row ? row.role : '', own: kind === 'hr' && row ? cleanAccess(row.access, {sparse: true}) : {}, version: saved?.version || 0,
+        locations: !director && saved?.sites?.length ? saved.sites : null, updatedBy: saved?.updatedBy || '', updatedAt: saved?.updatedAt || null};
     });
     const history = (await pool.query("SELECT actor,action,detail,created_at AS at FROM hr_audit WHERE kind='userAccess' ORDER BY id DESC LIMIT 300")).rows;
     const sites = (await pool.query("SELECT code,name FROM hr_records WHERE kind='sites' AND code<>'' ORDER BY name")).rows;
-    return {canWrite: true, me: lower(profile.actor), own, catalog: CATALOG, fixed: FIXED, levels: LEVELS, sites,
+    return {canWrite: true, me: lower(profile.actor), own, catalog: CATALOG, fixed: FIXED, levels: LEVELS, sites, bulkMax: BULK_MAX, trainerAccess: DRIVER_TRAINER_ACCESS,
       roles: [...s.roles.values()].map(r => ({name: r.name, description: r.description, access: cleanAccess(r.access), version: r.version})),
       users, settings: {newNeedRole: from != null, newFrom: s.settings.newFrom, telegram: s.settings.telegram !== false}, history};
   }
@@ -133,35 +158,37 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
     if (!canManage(profile)) fail('Only a Director, an all-site Admin login or a named manager changes User Access.', 403);
     const me = lower(profile.actor), action = String(input?.action || '');
     const db = await pool.connect();
-    let told = null;
+    const told = [];
     try {
       await db.query('BEGIN');
       const audit = (name, detail) => db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,'userAccess',NULL,$3)", [me, name, JSON.stringify(detail)]);
       const roles = new Map((await db.query('SELECT name,description,access,version FROM hr_user_access_roles FOR UPDATE')).rows.map(r => [r.name, r]));
       const telegram = (await db.query('SELECT telegram FROM hr_user_access_settings WHERE id')).rows[0]?.telegram !== false;
-      if (action === 'user' || action === 'clear') {
-        const actor = lower(input.actor);
+      const back = 'Your HR Pulse access was put back as Pulse gives it: your login type, menus and locations are those of Caliber Pulse.';
+      const check = actor => {
         if (!/^[-a-z0-9_.@]{1,100}$/.test(actor)) fail('Choose the user.');
         if (actor === me) fail('You cannot change your own access. Ask another Director or all-site Admin.', 403);
         if (DIRECTORS.includes(actor)) fail('A Director always has every menu: it is not set here.');
-        const person = (await db.query('SELECT hr FROM hr_task_people WHERE actor=$1', [actor]).catch(() => ({rows: []}))).rows[0];
-        if (person && person.hr === false) fail('This is a PM or employee login: its access stays as it is and is not set here.');
-        const reason = reasonOf(input);
-        const row = (await db.query('SELECT role,access,menus,sites,version FROM hr_user_access WHERE actor=$1 FOR UPDATE', [actor])).rows[0];
-        if ((row?.version || 0) !== Number(input.version || 0)) fail('This user was changed by someone else meanwhile. Open the user again.', 409);
-        const before = row && row.menus !== false ? effective(roles.get(row.role)?.access, row.access) : null;
+      };
+      /* One login. In a bulk save its locations and version are kept as they are. Gives what happened, or null when
+         nothing differs. */
+      async function setUser(actor, input, bulk) {
+        const row = (await db.query('SELECT role,access,menus,sites,kind,version FROM hr_user_access WHERE actor=$1 FOR UPDATE', [actor])).rows[0];
+        if (!bulk && (row?.version || 0) !== Number(input.version || 0)) fail('This user was changed by someone else meanwhile. Open the user again.', 409);
+        const person = (await db.query('SELECT name,hr FROM hr_task_people WHERE actor=$1', [actor]).catch(() => ({rows: []}))).rows[0];
+        const noted = (await db.query('SELECT pulse_kind AS "pulseKind" FROM hr_user_access_logins WHERE actor=$1', [actor]).catch(() => ({rows: []}))).rows[0]?.pulseKind;
+        const kindBefore = kindOf(row?.kind), natural = kindOf(noted) || (kindBefore || !person ? '' : person.hr === false ? 'employee' : 'hr');
+        if (input.kind !== undefined && input.kind !== '' && !kindOf(input.kind)) fail('Choose a login type from the list.');
+        const kind = input.kind === undefined ? kindBefore : kindOf(input.kind);
+        const typeBefore = kindBefore || natural || 'hr', type = kind || natural || 'hr', isHr = type === 'hr';
+        const menus = isHr && input.menus !== false, role = menus ? String(input.role || '').trim() : '';
+        if (role && !roles.has(role)) fail('Choose a role from the list.');
+        const before = row && row.menus !== false && typeBefore === 'hr' ? effective(roles.get(row.role)?.access, row.access) : null;
         const sitesBefore = row?.sites?.length ? [...row.sites].sort() : null;
-        const back = 'Your HR Pulse access was put back as before User Access: every menu, and the locations Pulse gives you.';
-        if (action === 'clear') {
-          if (!row) fail('This user has no access set.', 409);
-          await db.query('DELETE FROM hr_user_access WHERE actor=$1', [actor]);
-          await audit('CLEAR_USER_ACCESS', {user: actor, reason, role: row.role, before, sitesBefore});
-          told = telegram && {actor, text: back};
-        } else {
-          const menus = input.menus !== false, role = menus ? String(input.role || '').trim() : '';
-          if (role && !roles.has(role)) fail('Choose a role from the list.');
-          // Locations: Site Master codes, kept as Site Master writes them; none = as in Pulse.
-          let sites = null, siteNames = '';
+        // Locations: Site Master codes, kept as Site Master writes them; none = as in Pulse.
+        let sites = sitesBefore, siteNames = '';
+        if (!bulk) {
+          sites = null;
           if (Array.isArray(input.sites) && input.sites.length) {
             const known = new Map((await db.query("SELECT code,name FROM hr_records WHERE kind='sites' AND code<>''")).rows.map(r => [lower(r.code), r]));
             const wanted = [...new Set(input.sites.map(lower).filter(Boolean))];
@@ -170,29 +197,76 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
             sites = wanted.map(code => known.get(code).code).sort();
             siteNames = [...new Set(wanted.map(code => known.get(code).name))].join(', ');
           }
-          const sitesChanged = JSON.stringify(sites) !== JSON.stringify(sitesBefore);
-          if (!menus && !sites) {
-            // Nothing left to keep here: the same as Back to as before.
-            if (!row) fail('Nothing was changed.', 409);
-            await db.query('DELETE FROM hr_user_access WHERE actor=$1', [actor]);
-            await audit('CLEAR_USER_ACCESS', {user: actor, reason, role: row.role, before, sitesBefore});
-            told = telegram && {actor, text: back};
-          } else {
-            const base = effective(roles.get(role)?.access, {}), wanted = menus ? cleanAccess(input.access) : {};
-            const own = menus ? Object.fromEntries(Object.entries(wanted).filter(([key, value]) => !sameCell(value, base[key]))) : {};
-            const after = effective(base, own), lines = menus && before ? changes(before, after) : [];
-            if (row && (row.menus !== false) === menus && row.role === role && !lines.length && !sitesChanged) fail('Nothing was changed.', 409);
-            await db.query(`INSERT INTO hr_user_access(actor,role,access,menus,sites,updated_by) VALUES($1,$2,$3,$4,$5,$6)
-              ON CONFLICT(actor) DO UPDATE SET role=EXCLUDED.role,access=EXCLUDED.access,menus=EXCLUDED.menus,sites=EXCLUDED.sites,version=hr_user_access.version+1,updated_by=EXCLUDED.updated_by,updated_at=now()`,
-              [actor, role, JSON.stringify(own), menus, sites, me]);
-            await audit('SET_USER_ACCESS', {user: actor, reason, role, roleBefore: before ? row.role : null, first: menus && !before, menus, changes: lines.slice(0, 200), own,
-              ...(sitesChanged ? {sites, sitesBefore} : {})});
-            const open = KEYS.filter(key => after[key]?.lv > 0).length;
-            const menuText = menus ? `Role: ${role || 'none'}\nMenus and sub menus open to you: ${open}${lines.length ? '\n' + lines.slice(0, 12).map(l => '• ' + l).join('\n') : ''}${lines.length > 12 ? `\n… and ${lines.length - 12} more` : ''}` : before ? 'Menus: every menu, as before.' : '';
-            const siteText = sitesChanged ? `Locations: ${sites ? siteNames : 'as set in Pulse'}` : '';
-            told = telegram && {actor, text: ['Your HR Pulse access was changed.', menuText, siteText].filter(Boolean).join('\n')};
-          }
         }
+        const sitesChanged = JSON.stringify(sites) !== JSON.stringify(sitesBefore);
+        const name = person?.name || actor;
+        if (!menus && !sites && !kind) {
+          // Nothing left to keep here: the same as Back to as Pulse gives.
+          if (!row) return null;
+          await db.query('DELETE FROM hr_user_access WHERE actor=$1', [actor]);
+          await audit('CLEAR_USER_ACCESS', {user: actor, reason, role: row.role, before, sitesBefore, ...(kindBefore ? {kindBefore} : {})});
+          if (telegram) told.push({actors: [actor], text: back});
+          return {actor, name, type, typeBefore, role: ''};
+        }
+        const base = effective(roles.get(role)?.access, {}), wanted = menus ? cleanAccess(input.access) : {};
+        const own = menus ? Object.fromEntries(Object.entries(wanted).filter(([key, value]) => !sameCell(value, base[key]))) : {};
+        const after = effective(base, own), lines = menus && before ? changes(before, after) : [];
+        const menusBefore = !!row && row.menus !== false && typeBefore === 'hr';
+        if (row && kind === kindBefore && menusBefore === menus && (row.role || '') === role && !lines.length && !sitesChanged && (menus || !menusBefore)) return null;
+        await db.query(`INSERT INTO hr_user_access(actor,role,access,menus,sites,updated_by,kind) VALUES($1,$2,$3,$4,$5,$6,$7)
+          ON CONFLICT(actor) DO UPDATE SET role=EXCLUDED.role,access=EXCLUDED.access,menus=EXCLUDED.menus,sites=EXCLUDED.sites,kind=EXCLUDED.kind,version=hr_user_access.version+1,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+          [actor, role, JSON.stringify(own), menus, sites, me, kind]);
+        const typeChanged = type !== typeBefore || kind !== kindBefore;
+        await audit('SET_USER_ACCESS', {user: actor, reason, role, roleBefore: before ? row.role : null, first: menus && !before, menus, changes: lines.slice(0, 200), own,
+          ...(sitesChanged ? {sites, sitesBefore} : {}), ...(typeChanged ? {kind, kindBefore, type, typeBefore} : {}), ...(bulk ? {bulk: true} : {})});
+        const open = KEYS.filter(key => after[key]?.lv > 0).length;
+        const typeText = typeChanged ? `Login type: ${typeWords(type, role, menus)}${kind ? '' : ' (as Pulse gives)'}` : '';
+        const menuText = !isHr ? '' : menus ? `Role: ${role || 'none'}\nMenus and sub menus open to you: ${open}${lines.length ? '\n' + lines.slice(0, 12).map(l => '• ' + l).join('\n') : ''}${lines.length > 12 ? `\n… and ${lines.length - 12} more` : ''}` : before ? 'Menus: every menu, as before.' : '';
+        const siteText = sitesChanged ? `Locations: ${sites ? siteNames : 'as set in Pulse'}` : '';
+        if (telegram) told.push({actors: [actor], text: ['Your HR Pulse access was changed.', typeText, menuText, siteText].filter(Boolean).join('\n')});
+        return {actor, name, type, typeBefore, role, menus, siteNames: sites ? siteNames || sites.join(', ') : ''};
+      }
+      /* A login made HR from another type reads other employees' records: the Directors are told, whatever the
+         Telegram switch says, never the Director who did it. */
+      const tellDirectors = (made, why) => {
+        const list = made.filter(m => m && m.type === 'hr' && m.typeBefore !== 'hr');
+        if (!list.length) return;
+        told.push({actors: DIRECTORS.filter(d => d !== me), text: [`${list.length === 1 ? 'A login was' : list.length + ' logins were'} made HR in HR Pulse by ${me}.`,
+          ...list.slice(0, 50).map(m => `• ${m.name} (${m.actor}): ${KIND_NAMES[m.typeBefore] || m.typeBefore} → ${typeWords('hr', m.role, m.menus)}${m.siteNames ? ' · ' + m.siteNames : ''}`),
+          'An HR login reads other employees\' records at its locations.', `Reason: ${why}`].join('\n')});
+      };
+      let reason = '';
+      if (action === 'user' || action === 'clear') {
+        const actor = lower(input.actor);
+        check(actor);
+        reason = reasonOf(input);
+        if (action === 'clear') {
+          const row = (await db.query('SELECT role,access,menus,sites,kind,version FROM hr_user_access WHERE actor=$1 FOR UPDATE', [actor])).rows[0];
+          if ((row?.version || 0) !== Number(input.version || 0)) fail('This user was changed by someone else meanwhile. Open the user again.', 409);
+          if (!row) fail('This user has no access set.', 409);
+          await db.query('DELETE FROM hr_user_access WHERE actor=$1', [actor]);
+          await audit('CLEAR_USER_ACCESS', {user: actor, reason, role: row.role, before: row.menus !== false ? effective(roles.get(row.role)?.access, row.access) : null,
+            sitesBefore: row.sites?.length ? [...row.sites].sort() : null, ...(kindOf(row.kind) ? {kindBefore: row.kind} : {})});
+          if (telegram) told.push({actors: [actor], text: back});
+          const noted = (await db.query('SELECT pulse_kind AS "pulseKind" FROM hr_user_access_logins WHERE actor=$1', [actor]).catch(() => ({rows: []}))).rows[0]?.pulseKind;
+          if (kindOf(row.kind) && row.kind !== 'hr' && noted === 'hr') tellDirectors([{actor, name: actor, type: 'hr', typeBefore: row.kind, role: '', menus: false}], reason);
+        } else {
+          const done = await setUser(actor, input, false);
+          if (!done) fail('Nothing was changed.', 409);
+          tellDirectors([done], reason);
+        }
+      } else if (action === 'bulk') {
+        // Many logins, one type, one reason (owner, 24 Dec 2026). Each keeps its own locations.
+        const actors = [...new Set((Array.isArray(input.actors) ? input.actors : []).map(lower).filter(Boolean))];
+        if (!actors.length) fail('Tick the logins first.');
+        if (actors.length > BULK_MAX) fail(`At most ${BULK_MAX} logins at once.`);
+        if (input.kind !== '' && !kindOf(input.kind)) fail('Choose a login type from the list.');
+        actors.forEach(check);
+        reason = reasonOf(input);
+        const made = [];
+        for (const actor of actors) made.push(await setUser(actor, {kind: input.kind, role: input.role, menus: input.menus, access: effective(roles.get(String(input.role || '').trim())?.access, {})}, true));
+        if (!made.some(Boolean)) fail('Nothing was changed: the ticked logins already are of this type.', 409);
+        tellDirectors(made, reason);
       } else if (action === 'role') {
         const name = String(input.name || '').trim().replace(/\s+/g, ' ');
         if (!/^[A-Za-z0-9][A-Za-z0-9 ()&/.,-]{1,59}$/.test(name)) fail('Role name: 2 to 60 letters, figures or spaces.');
@@ -213,10 +287,11 @@ export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} 
         await db.query('UPDATE hr_user_access_settings SET new_from=CASE WHEN $1 THEN COALESCE(new_from,now()) ELSE NULL END,telegram=$2,updated_by=$3,updated_at=now() WHERE id', [wantNew, wantTelegram, me]);
         await audit('SET_USER_ACCESS_SETTINGS', {newNeedRole: wantNew, telegram: wantTelegram, before: {newNeedRole: current.newFrom != null, telegram: current.telegram !== false}});
       } else fail('Unknown action.');
-      if (told) {
+      for (const [i, note] of told.entries()) {
+        if (!note.actors.length) continue;
         // On its own savepoint: a Telegram note that cannot be queued never undoes the save.
         await db.query('SAVEPOINT told');
-        try { await notify(db, `user-access:${told.actor}:${now()}`, [told.actor], '🔐 ' + told.text, 'mt'); await db.query('RELEASE SAVEPOINT told'); }
+        try { await notify(db, `user-access:${note.actors[0]}:${now()}:${i}`, note.actors, '🔐 ' + note.text, 'mt'); await db.query('RELEASE SAVEPOINT told'); }
         catch { await db.query('ROLLBACK TO SAVEPOINT told'); }
       }
       await db.query('COMMIT');
