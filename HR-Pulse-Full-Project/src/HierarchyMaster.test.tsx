@@ -2,6 +2,16 @@ import {it,expect,vi,afterEach} from 'vitest';
 import {render,screen,fireEvent} from '@testing-library/react';
 import HierarchyMaster from './HierarchyMaster';
 afterEach(()=>vi.unstubAllGlobals());
+it('shows the username of a filled step in place of "To be confirmed", and keeps a suggested name',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({canWrite:true,rows:[{code:'WCL-DHOPTALA',name:'Dhoptala OB',group:'WCL',enabled:true,version:1,steps:[
+  {stage:1,label:'HR Manager',suggested:'To be confirmed',approvers:['adapalakshmanarao']},
+  {stage:1,label:'Project Manager',suggested:'To be confirmed',approvers:[]},
+  {stage:2,label:'HR Manager — either one',suggested:'Virat Singh (employee 18114) — WCL sites',approvers:['viratsingh']}]}]})));
+ render(<HierarchyMaster grant={'a'.repeat(43)}/>);
+ const table=await screen.findByRole('table',{name:'Approval steps'});
+ const captions=[...table.querySelectorAll('td small:not(.hierarchy-fixed)')].map(node=>node.textContent);
+ expect(captions).toEqual(['adapalakshmanarao','To be confirmed','Virat Singh (employee 18114) — WCL sites']);
+});
 it('shows the assigned trainer name and never keeps a name for a different username',async()=>{
  const fetcher=vi.fn(async(url:string)=>Response.json(url.endsWith('/trial-trainer')
   ?{actor:'parsuramyadav',name:'Parsuram Yadav'}

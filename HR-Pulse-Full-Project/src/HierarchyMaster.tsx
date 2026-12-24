@@ -24,8 +24,9 @@ export default function HierarchyMaster({grant,onMissing}:{grant:string;onMissin
   return()=>{active=false;};
  },[grant,site,rows]);
  const stepCaption=(step:Step)=>{
-  if(step.label!=='Driver Trainer')return step.suggested;
   const users=step.approvers.map(user=>user.trim().toLowerCase()).filter(Boolean);
+  /* A template with no name says "To be confirmed": once a username is filled in, that is the person. */
+  if(step.label!=='Driver Trainer')return /to be confirmed/i.test(step.suggested)&&users.length?users.join(', '):step.suggested;
   return users.length?users.map(user=>trainer?.site===site&&trainer.actor===user&&trainer.name?trainer.name:user).join(', '):'No Driver Trainer assigned';
  };
   /* Office staff hierarchy has no Driver Trainer step; it is kept separately so office approvers can differ. */
