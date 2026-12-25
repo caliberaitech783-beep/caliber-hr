@@ -7,6 +7,15 @@ Asked on 25 December 2026, with CMLLHRBOT answering "This link has expired or wa
 - **A link that no longer works** (`MT_LINK_SPENT`): a Telegram already connected is told so; a Telegram account HR Pulse already knows from an earlier HR bot is connected anyway (as on the Leave Request bot, 20 Nov 2026; audit `TELEGRAM_LINKED` with `spentLink`); anybody else is told why a link stops and where to make a new one. The rule of 8 December 2026 stands: a link never replaces the Telegram a login already has.
 - **A person's own link** lasts 1 hour (was 10 minutes) and the screens say it works once; CMLLHRBOT › Connect my account also shows the link to copy to the phone.
 - `server/telegram.test.mjs` checks it. Not tried on the live bot.
+# Employee form waiting list: region wise, with a Driver / Operator filter (25 December 2026)
+
+Asked on 25 December 2026, on HR Analytics › Overview › Waiting for OTP: Site HR and RHR: "Region wise User driver operator should show"; asked which region and how: "WCL / NCL. Step 1 by region, then sites and employees, with a Driver / Operator filter".
+
+- **Server** (`waitingList` in `server/person-form.mjs`): each waiting change carries `region` (`personFormRegion`: the region of the site's one RHR, so Nagpur CO is NCL and Lalpet and Chandrapur main office are WCL, as their OTPs go; a site of both RHRs is "No region") and `group` (`personFormGroup`: Driver, Operator, else Other staff, from the Dashboard's group of the designation; a helper is Other staff).
+- **Screen** (`src/PersonFormWaiting.tsx`): **Step 1 · Regions** (WCL, NCL, a total), **Step 2 · Sites of <region>** under it for the region pressed, **Step 3 · Employees** of the region or the site pressed; each step line counts employees waiting, drivers, operators, waiting for the Site HR's OTP, for the RHR's OTP, OTP sent and sent back. The **Show** box (All employees, Drivers and operators, Drivers, Operators, Other staff) narrows all three; it opens on All employees. The employee list has Region and Category columns.
+- Tick all and Send OTP act only on the employees listed; ticks are cleared when the region, site or Show box changes, so an employee not on screen is never sent.
+- The build's choices: the box opens on All employees (other staff's changes are not hidden by default); with no region pressed every employee is listed, as before. The licence waiting list (Serial No. 4) sends no region and is drawn as before.
+- `server/person-form.test.mjs` and `src/PersonFormWaiting.test.tsx` check it. Not opened on the live data, and not looked at in a browser.
 
 # Employee form: the Site HR's one OTP takes all ticked employees (25 December 2026)
 

@@ -1,7 +1,7 @@
 // The employee's form on the HR Analytics person card (person-form.mjs). Every person and number below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personOtpMessages,firstStage,PERSON_FORM_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES,PERSON_OTP_MINUTES,PERSON_OTP_MAX} from './person-form.mjs';
+import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personFormRegion,personFormGroup,personOtpMessages,firstStage,PERSON_FORM_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES,PERSON_OTP_MINUTES,PERSON_OTP_MAX} from './person-form.mjs';
 import {personFormSiteHr,mobileOf,PERSON_FORM_SITE_HR} from './person-form-approvers.mjs';
 import {SCREEN_SOURCES} from './driver-master.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
@@ -371,6 +371,16 @@ test('one OTP of the Site HR takes every ticked employee of his site, and only t
   assert.deepEqual([a,b,c].map(one=>requests.find(row=>row.id===one.id).stage),['RHR','RHR','SITE']);
   // Another Site HR cannot enter it.
   await assert.rejects(service.personFormSave(manohar,{action:'verify',batch:lists[1].id,otp:otpOf(lists[1].id)}),/Only the person who asked/);
+});
+
+/* 25 Dec 2026: the waiting list is drawn region wise (WCL / NCL), with Driver / Operator / Other staff of each employee. */
+test('each waiting change carries its region and whether the employee is a driver or an operator',async()=>{
+  assert.deepEqual(['WCL-MAJRI','NCL-JAYANT','CMLL-CO','WCL-LALPETH','UNKNOWN'].map(personFormRegion),['WCL','NCL','NCL','WCL','No region']);
+  assert.deepEqual([{group:'Drivers'},{group:'Operators'},{group:'Helpers'},{group:'Other staff'},undefined].map(personFormGroup),['Driver','Operator','Other staff','Other staff','Other staff']);
+  const {service}=fake();
+  await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'CHANDRAPUR MAIN'}});
+  await service.personFormSave(hr,{person:'l3',line:1,form:null,fields:{refName:'Self'}});
+  assert.deepEqual((await list(service)).rows.map(row=>[row.code,row.region,row.group]),[['CMLL90011','WCL','Other staff'],['CMLL90013','NCL','Other staff']]);
 });
 
 test('sent back with a reason: the Site HR one at a time at the 1st OTP, the RHR one or many at the 2nd; corrected and sent again',async()=>{

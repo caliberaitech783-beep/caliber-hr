@@ -157,6 +157,14 @@ export function personFormRhr(siteCode) {
   const one = siteStaffRegionalHr(siteCode);
   return (one ? [one] : SITE_STAFF_REGIONAL_HR).map(r => ({name: r.name, username: r.username}));
 }
+/** The region of a site for the waiting list (25 Dec 2026): the region of its one RHR, so Nagpur CO is NCL and Lalpet and
+    Chandrapur main office are WCL, as their OTPs go; a site of no region (both RHRs) is 'No region'. */
+export function personFormRegion(siteCode) {
+  const rhr = personFormRhr(siteCode);
+  return rhr.length === 1 ? SITE_STAFF_REGIONAL_HR.find(one => one.username === rhr[0].username)?.region || 'No region' : 'No region';
+}
+/** Driver, Operator or Other staff, from the group the Dashboard reads of the designation (loadPeople). */
+export const personFormGroup = person => person?.group === 'Drivers' ? 'Driver' : person?.group === 'Operators' ? 'Operator' : 'Other staff';
 /** The first step of a change kept by this login at this site: the Site HR's OTP when a junior of the site fills it;
     straight to the RHR when the Site HR (or an RHR) fills it, or the site has no Site HR of its own (offices, Lalpet). */
 export function firstStage(actor, siteCode, siteHrOf = personFormSiteHr) {
@@ -238,11 +246,12 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const {rows} = await pool.query(`SELECT * FROM hr_person_form_requests WHERE status='WAITING' ORDER BY requested_at,id`);
     const mine = rows.filter(row => ids === null || ids.map(String).includes(String(row.site_id))), count = new Map();
     for (const row of mine) if (live.has(row.batch_id)) count.set(row.batch_id, (count.get(row.batch_id) || 0) + 1);
-    const contacts = new Map();
+    const contacts = new Map(), byId = new Map(list.map(person => [String(person.id), person]));
     for (const row of mine) if (!contacts.has(row.site_name)) contacts.set(row.site_name, {site: row.site_name, ...approversOf(list, row.site_code)});
     return {max: PERSON_OTP_MAX, minutes: PERSON_OTP_MINUTES, approvers: [...contacts.values()],
       rows: mine.map(row => ({id: row.id, person: row.person_id, code: row.employee_code, name: row.employee_name, site: row.site_name, rhr: personFormRhr(row.site_code).map(r => r.name), fields: labelsOf(row.changes),
         stage: stageOf(row), siteHr: siteHrOf(row.site_code)?.name || '', mayReject: mayReject(profile, row),
+        region: personFormRegion(row.site_code), group: personFormGroup(byId.get(String(row.person_id))),
         requestedBy: row.requested_name || row.requested_by, at: showTime(row.requested_at), note: row.note || '', batch: live.has(row.batch_id) ? row.batch_id : null})),
       batches: [...count].map(([id, n]) => batchView(live.get(id), profile, n))};
   }
