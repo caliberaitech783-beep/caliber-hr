@@ -7,6 +7,15 @@ Asked on 25 December 2026, with CMLLHRBOT answering "This link has expired or wa
 - **A link that no longer works** (`MT_LINK_SPENT`): a Telegram already connected is told so; a Telegram account HR Pulse already knows from an earlier HR bot is connected anyway (as on the Leave Request bot, 20 Nov 2026; audit `TELEGRAM_LINKED` with `spentLink`); anybody else is told why a link stops and where to make a new one. The rule of 8 December 2026 stands: a link never replaces the Telegram a login already has.
 - **A person's own link** lasts 1 hour (was 10 minutes) and the screens say it works once; CMLLHRBOT › Connect my account also shows the link to copy to the phone.
 - `server/telegram.test.mjs` checks it. Not tried on the live bot.
+# Employee form: boxes typed are kept when a licence is saved from the card (25 December 2026)
+
+Asked on 25 December 2026, with the employee form of CMLL18079 showing "6 boxes changed" above the Update licence box: "after entering the information and i am saving license above entry is not saving please fix it".
+
+- **The cause**: Save licence saves only the licence; the card is then read again, which drew the employee form anew and emptied the boxes typed and not yet sent.
+- The side panel (`Drill` in `src/Dashboard.tsx`, `draft`) keeps the boxes typed in `src/PersonForm.tsx` (`draft`, `onDraft`) and hands them back after the card is read again. The line after the save says only the licence was saved and how many boxes still wait for Send OTP to RHR or Keep in waiting list.
+- **Not changed**: the form's boxes are still saved only after the OTP; a licence save never sends them. The kept boxes go when another card or list is opened, or the form is sent.
+- `src/PersonForm.test.tsx` checks it. Not opened on the live data.
+
 # Employee form waiting list: region wise, with a Driver / Operator filter (25 December 2026)
 
 Asked on 25 December 2026, on HR Analytics › Overview › Waiting for OTP: Site HR and RHR: "Region wise User driver operator should show"; asked which region and how: "WCL / NCL. Step 1 by region, then sites and employees, with a Driver / Operator filter".

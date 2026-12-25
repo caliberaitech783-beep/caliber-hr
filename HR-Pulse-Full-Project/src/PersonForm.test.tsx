@@ -126,3 +126,21 @@ it('a driver\'s form shows the driving licence, and its button opens the one Upd
   expect((await screen.findByRole('status')).textContent).toContain('Saved, first entry: the licence of CMLL90011 SAMPLE DRIVER is now MH34 20240091234, valid upto 20-12-2046');
   expect(calls.some(call=>call.body?.action==='verify')).toBe(false);
 });
+
+it('boxes typed in the form are still there after a licence is saved from it, and are then sent for the OTP',async()=>{
+  const calls=server({licence:true});panel();
+  let form=await screen.findByRole('region',{name:'Employee form'});
+  await within(form).findByText('Driving licence');
+  fireEvent.change(within(form).getByLabelText(/Reference name/),{target:{value:'TRANSFER FROM LALPET'}});
+  fireEvent.click(within(form).getByRole('button',{name:'Enter licence'}));
+  const box=await screen.findByRole('region',{name:'Update licence'});
+  await within(box).findByText(/First entry/);
+  fireEvent.change(within(box).getByLabelText('New DL number'),{target:{value:'mh34 20240091234'}});
+  fireEvent.change(within(box).getByLabelText('New DL valid upto'),{target:{value:'2046-12-20'}});
+  fireEvent.click(within(box).getByRole('button',{name:'Save licence'}));
+  expect((await screen.findByRole('status')).textContent).toContain('Only the licence was saved: the 1 box changed in the employee form is still there and not saved yet');
+  form=await screen.findByRole('region',{name:'Employee form'});
+  await waitFor(()=>expect((within(form).getByLabelText(/Reference name/) as HTMLInputElement).value).toBe('TRANSFER FROM LALPET'));
+  fireEvent.click(within(form).getByRole('button',{name:/Send OTP to/}));
+  await waitFor(()=>expect(calls.some(call=>call.url.includes('person-form')&&(call.body?.fields as Record<string,string>|undefined)?.refName==='TRANSFER FROM LALPET')).toBe(true));
+});

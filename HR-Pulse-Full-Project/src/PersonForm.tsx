@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {FilePenLine,IdCard,ListPlus,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
@@ -38,16 +38,20 @@ const CATEGORIES=['Staff','Worker','Driver','Operator','Security','Contract'];
 const EMPTY:Values={designation:'',department:'',category:'',workingHours:'',resident:'',uan:'',pan:'',bankName:'',ifscCode:'',branch:'',accountNo:'',vtcNo:'',vtcTill:'',refType:'',refName:''};
 const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.values(departmentStructureFor(group)).flatMap(one=>one.designations)).map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
 
-export default function PersonForm({grant,person,onSaved,onLicence}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void}){
+/* draft / onDraft: the boxes typed and not sent yet. The card is read again when a licence is saved from it, which
+   draws this form anew; the panel keeps the typed boxes and hands them back, so they are not lost (25 Dec 2026). */
+export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
+  const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [reason,setReason]=useState(''),[backing,setBacking]=useState(false);
   const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState('');
   useEffect(()=>{
     let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);
-    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{})});setOtp('');})
+    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');})
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     return()=>{live=false;};
   },[grant,person,again]);
   const changed=useMemo(()=>view&&typed?(Object.keys(typed) as Field[]).filter(field=>typed[field].trim()!==view.values[field]):[],[view,typed]);
+  useEffect(()=>{if(view&&typed&&(!view.waiting||view.waiting.stage==='BACK'))tell.current?.(Object.fromEntries(changed.map(field=>[field,typed[field]])));},[view,typed,changed]);
   const set=(field:Field,value:string)=>setTyped(current=>current?{...current,[field]:value}:current);
   const rhr=view?.rhr?.join(' / ')||'the RHR',wait=view?.waiting||null,sentBack=wait?.stage==='BACK';
   /* Who gives the OTPs of this login's change: the Site HR first for the site's HR team, then the RHR. */

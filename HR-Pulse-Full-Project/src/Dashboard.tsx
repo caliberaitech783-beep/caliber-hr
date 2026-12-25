@@ -1,4 +1,4 @@
-import {Fragment,useCallback,useEffect,useMemo,useState,type ReactNode} from 'react';
+import {Fragment,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {AlertTriangle,ArrowLeft,CalendarDays,ChevronRight,Clock,Download,FileText,Fingerprint,IdCard,IndianRupee,Package,RefreshCw,ShieldCheck,TrendingUp,Users,X} from 'lucide-react';
 import {api} from './api';
@@ -293,7 +293,11 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   },[grant,hasLicence,again]);
   const personOf=(row:Row)=>String(row.open?.id||'');
   const licenceAct=hasLicence?{label:'Licence',cell:(row:Row)=>row.licence&&personOf(row)?<button type="button" className="dash-licbtn" aria-label={`Update licence of ${String(row.code||'')} ${String(row.name||'')}`.trim()} onClick={()=>{setSaved('');setLicence(personOf(row));}}><IdCard aria-hidden="true"/>{waiting.get(personOf(row))==='otp'?'Enter RHR OTP':waiting.get(personOf(row))==='kept'?'Kept, OTP not sent':'Update licence'}</button>:null}:undefined;
-  const licenceSaved=(done:LicenceDone)=>{setLicence('');setSaved(`${licenceWords(done)} The ${data?.detail?'card':'list below'} is read again.`);setAgain(count=>count+1);};
+  /* The boxes typed in the employee form and not sent yet: kept while the card is read again after a licence save. */
+  const draft=useRef<{person:string;values:Record<string,string>}>({person:'',values:{}});
+  useEffect(()=>{draft.current={person:'',values:{}};},[asked]);
+  const licenceSaved=(done:LicenceDone)=>{setLicence('');const boxes=draft.current.person===licence?Object.keys(draft.current.values).length:0;
+    setSaved(`${licenceWords(done)} The ${data?.detail?'card':'list below'} is read again.${boxes?` Only the licence was saved: the ${boxes} box${boxes===1?'':'es'} changed in the employee form ${boxes===1?'is':'are'} still there and not saved yet. Press Send OTP to RHR or Keep in waiting list for ${boxes===1?'it':'them'}.`:''}`);setAgain(count=>count+1);};
   const licenceBox=licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,state)=>setWaiting(current=>new Map(current).set(person,state))} onChecked={(person,check)=>{if(!check.noDob)setChecks(current=>({...current,[person]:check}));}} onSaved={licenceSaved}/>;
   const back=useCallback(()=>setTrail(current=>current.length>1?current.slice(0,-1):current),[]);
   useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(trail.length>1)back();else close();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[close,back,trail.length]);
@@ -341,7 +345,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
       <div className="dash-pbody">
         {error?<p role="alert" className="error">{error}</p>:!data?<p role="status">Reading…</p>:detail?<>
           {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
-          {detail.form&&<PersonForm key={detail.form+':'+again} grant={grant} person={detail.form} onSaved={message=>{setSaved(message);setAgain(count=>count+1);}} onLicence={()=>{setSaved('');setLicence(detail.form||'');}}/>}
+          {detail.form&&<PersonForm key={detail.form+':'+again} grant={grant} person={detail.form} draft={draft.current.person===detail.form?draft.current.values:undefined} onDraft={values=>{draft.current={person:detail.form||'',values};}} onSaved={message=>{draft.current={person:'',values:{}};setSaved(message);setAgain(count=>count+1);}} onLicence={()=>{setSaved('');setLicence(detail.form||'');}}/>}
           {licenceBox}
           <DetailView detail={detail} open={push}/></>:<>
           {(data.breakups||[]).map(group=><div className="dash-psec" key={group.title}><h4>{group.title} · click one to narrow down</h4><Bars items={group.items} open={push}/></div>)}
