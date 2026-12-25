@@ -92,7 +92,7 @@ it('the Site HR sees the 1st OTP step, who gives each OTP with mobiles, and send
   expect(within(list).getByText(/Waiting for RHR's OTP/)).toBeTruthy();
   expect(list.textContent).toContain('Site HR Manohar Sheshrao Deoke (9000000001)');
   expect(list.textContent).toContain('valid for 1 hour');
-  expect(list.textContent).toContain('the RHR\'s one OTP takes any number');
+  expect(list.textContent).toContain('one OTP takes all ticked employees of a Site HR, or of an RHR');
   fireEvent.click(within(list).getByRole('button',{name:'Send back CMLL90011 SAMPLE PERSON 1'}));
   const box=within(list).getByRole('group',{name:'Send back with a reason'});
   const go=within(box).getByRole('button',{name:'Send back'}) as HTMLButtonElement;

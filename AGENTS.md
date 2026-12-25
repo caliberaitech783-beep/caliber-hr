@@ -1,3 +1,11 @@
+# Employee form: the Site HR's one OTP takes all ticked employees (25 December 2026)
+
+Asked on 25 December 2026 by a Site HR, on HR Analytics › Overview › Waiting for OTP: Site HR and RHR, after ticking two employees gave "The Site HR's OTP is asked one employee at a time": "If I select multiple people I am receiving multiple OTP. What I need is, if I select multiple persons, still one OTP for all, only for the selected persons", "for that persons who has access now". Told that it replaces the owner's words of 22–23 Dec ("only rhr can do multiple sanction with single otp") and asked whether the owner had agreed: "Yes, owner agreed. Build one OTP for all ticked employees of a Site HR".
+
+- `send` in `server/person-form.mjs` no longer refuses more than one change at the Site HR step. The ticked changes make one list and one OTP for each Site HR (so for each site) and one for each RHR; changes not ticked are in no list. This replaces "one employee at a time" in the section of 23 December below.
+- Not changed: who may open the list and send (Edit on Employee Master, the sites of the login), the Site HR's OTP saving nothing and passing the changes to the RHR, one request a minute, 1 hour, 5 wrong tries, and **Send back by the Site HR, still one employee at a time** (not asked).
+- `server/person-form.test.mjs` and `src/PersonFormWaiting.test.tsx` check it. Not opened on the live data.
+
 # Employee Master ends at Assets (24 December 2026)
 
 The owner permanently removed Other imported columns because it duplicated details. This supersedes earlier instructions to show it in the list, View, downloads or import choices. Leave unassigned headings out of those screens and files. Ignore saved import targets of "other" while allowing head office to map unknown headings to existing fields. Keep saved records and the original workbooks intact.

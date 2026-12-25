@@ -94,7 +94,7 @@ export default function PersonForm({grant,person,onSaved,onLicence}:{grant:strin
             <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:wait.batch!.id},reload)}>Cancel this request</button></>}
         </div>:<div className="dash-pform-foot">
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)} onClick={()=>void act('send',{action:'send',ids:[wait.id]},reload)}><Send aria-hidden="true"/>{busy==='send'?'Sending…':wait.stage==='SITE'?'Send OTP to Site HR':'Send OTP to RHR'}</button>
-          <span>{wait.stage==='SITE'?'The Site HR\'s OTP is asked one employee at a time.':'Or send it with others from "Waiting for OTP" under Serial No. 1.'}</span></div>}
+          <span>{wait.stage==='SITE'?'Or send it with others of this site from "Waiting for OTP" under Serial No. 1: one OTP of the Site HR for all ticked.':'Or send it with others from "Waiting for OTP" under Serial No. 1.'}</span></div>}
         {wait.mayReject&&(backing?<div className="dash-lic-otp" role="group" aria-label="Send back with a reason">
           <input aria-label="Reason for sending back" maxLength={300} placeholder="Reason (needed)" value={reason} disabled={Boolean(busy)} onChange={event=>setReason(event.target.value)}/>
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)||reason.trim().length<5} onClick={()=>void act('reject',{action:'reject',ids:[wait.id],reason},()=>onSaved(`Sent back with the reason: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was saved.`))}>{busy==='reject'?'Sending back…':'Send back'}</button>

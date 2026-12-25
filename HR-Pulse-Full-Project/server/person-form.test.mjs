@@ -306,14 +306,13 @@ test('the Site HR list: seven mines by code, the offices and Lalpet with none, a
   assert.ok(PERSON_FORM_SITE_HR.every(one=>!('mobile' in one)),'no mobile number is kept in the code');
 });
 
-test('a junior\'s change: the Site HR\'s OTP (one at a time), then the RHR\'s for many; nothing is saved before the RHR',async()=>{
+test('a junior\'s change: the Site HR\'s OTP (one employee), then the RHR\'s for many; nothing is saved before the RHR',async()=>{
   const {service,sent,updates,otpOf,later,requests,lines}=fake({siteHr:personFormSiteHr,mobiles:[{code:'CMLL8151',mobile:'9000000001'},{code:'CMLL18114',mobile:'9000000002'}]});
   const view=await service.personForm(hr,get('l1'));
   assert.equal(view.siteHr,'Manohar Sheshrao Deoke','the form says the Site HR gives the 1st OTP');
   const a=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'CHANDRAPUR MAIN'}});
   const b=await service.personFormSave(hr,{person:'l2',line:1,form:null,fields:{uan:'100200300499'}});
   assert.equal(a.stage,'SITE');assert.equal(a.siteHr,'Manohar Sheshrao Deoke');
-  await assert.rejects(service.personFormSave(hr,{action:'send',ids:[a.id,b.id]}),/one employee at a time/);
   const first=(await service.personFormSave(hr,{action:'send',ids:[a.id]})).batches[0];
   assert.equal(first.step,'SITE');assert.deepEqual(first.sentTo,['Manohar Sheshrao Deoke']);
   assert.deepEqual(sent[0].usernames,['manoharsheshraodeoke']);assert.match(sent[0].message,/as Site HR is needed \(1st OTP\)/);assert.match(sent[0].message,/Valid for 1 hour/);
@@ -342,6 +341,36 @@ test('the Site HR\'s own change and an office\'s go straight to the RHR: one OTP
   const own=await service.personFormSave(manohar,{person:'l1',line:3,form:null,send:true,fields:{branch:'CHANDRAPUR MAIN'}});
   assert.equal(own.stage,'RHR');assert.equal(own.batch.step,'RHR');assert.deepEqual(sent[0].usernames,['viratsingh']);
   assert.equal((await service.personForm(manohar,get('l2'))).siteHr,null,'no 1st OTP for the Site HR');
+});
+
+/* Owner, 25 Dec 2026 (asked by a Site HR who got one OTP for each employee): one OTP of the Site HR for all ticked
+   employees of his site, only the ticked ones; another site's Site HR gets his own list and OTP. */
+test('one OTP of the Site HR takes every ticked employee of his site, and only the ticked ones',async()=>{
+  const {service,sent,updates,otpOf,later,requests}=fake({siteHr:personFormSiteHr});
+  const a=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'CHANDRAPUR MAIN'}});
+  const b=await service.personFormSave(hr,{person:'l2',line:1,form:null,fields:{uan:'100200300499'}});
+  const c=await service.personFormSave(hr,{person:'l3',line:1,form:null,fields:{refName:'Self'}});
+  // Only one is ticked: the other two are in no list.
+  const one=(await service.personFormSave(hr,{action:'send',ids:[a.id]})).batches;
+  assert.equal(one.length,1);assert.equal(one[0].count,1);
+  assert.equal(requests.find(row=>row.id===b.id).batch_id??null,null);assert.equal(requests.find(row=>row.id===c.id).batch_id??null,null);
+  later(61_000);sent.length=0;
+  // All three ticked: Majri's two make ONE list and ONE OTP of its Site HR; Jayant's one goes to its own Site HR.
+  const lists=(await service.personFormSave(hr,{action:'send',ids:[a.id,b.id,c.id]})).batches;
+  assert.deepEqual(lists.map(list=>[list.step,list.sentTo.join(),list.count]),[['SITE','Manohar Sheshrao Deoke',2],['SITE','Amit Singh Raghuwanshi',1]]);
+  const otps=sent.filter(one=>one.key.startsWith('person-form-otp:'));
+  assert.equal(otps.length,2,'one message, with one OTP, for each Site HR');
+  assert.deepEqual(otps[0].usernames,['manoharsheshraodeoke']);
+  assert.match(otps[0].message,/2 employees/);assert.match(otps[0].message,/CMLL90011/);assert.match(otps[0].message,/CMLL90012/);assert.doesNotMatch(otps[0].message,/CMLL90013/);
+  assert.equal(otps[0].message.match(/OTP: \d{6}/g).length,1);
+  // The first OTP, of one employee, no longer works: the new list replaced it.
+  await assert.rejects(service.personFormSave(manohar,{action:'verify',batch:one[0].id,otp:'123456'}),/closed/);
+  // The Site HR's one OTP passes both on to the RHR; nothing is saved, and Jayant's still waits for its Site HR.
+  const ok=await service.personFormSave(manohar,{action:'verify',batch:lists[0].id,otp:otpOf(lists[0].id)});
+  assert.deepEqual(ok.forwarded.map(one=>one.code),['CMLL90011','CMLL90012']);assert.equal(updates.length,0);
+  assert.deepEqual([a,b,c].map(one=>requests.find(row=>row.id===one.id).stage),['RHR','RHR','SITE']);
+  // Another Site HR cannot enter it.
+  await assert.rejects(service.personFormSave(manohar,{action:'verify',batch:lists[1].id,otp:otpOf(lists[1].id)}),/Only the person who asked/);
 });
 
 test('sent back with a reason: the Site HR one at a time at the 1st OTP, the RHR one or many at the 2nd; corrected and sent again',async()=>{

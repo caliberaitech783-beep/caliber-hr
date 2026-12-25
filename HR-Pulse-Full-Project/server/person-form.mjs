@@ -143,7 +143,7 @@ export function personFormValues(line, form) {
 /* Owner, 22 Dec 2026: an OTP is valid 1 hour (was 15 minutes); 5 wrong tries, then a new OTP; the RHR's one OTP takes any
    number of employees (was 60 at most): PERSON_OTP_MAX 0 means no limit. */
 export const PERSON_OTP_MINUTES = 60, PERSON_OTP_TRIES = 5, PERSON_OTP_RESEND_SECONDS = 60, PERSON_OTP_MAX = 0;
-/* The steps of a kept change (hr_person_form_requests.stage): SITE waits for the Site HR's OTP (one employee at a time),
+/* The steps of a kept change (hr_person_form_requests.stage): SITE waits for the Site HR's OTP (one or many of his site with one OTP, 25 Dec 2026),
    RHR for the RHR's OTP (one or many), BACK was sent back with a reason and waits to be corrected and sent again. */
 export const STAGE_SITE = 'SITE', STAGE_RHR = 'RHR', STAGE_BACK = 'BACK';
 export const PERSON_OTP_SOURCE = 'HR Analytics person form (RHR OTP)';
@@ -390,7 +390,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     try { return {...out, batch: (await send(profile, {ids: [id]})).batches[0]}; } catch (error) { return {...out, notSent: error.message}; }
   }
 
-  /** One OTP for the ticked changes: a list, and an OTP, for each RHR. */
+  /** One OTP for the ticked changes: a list, and an OTP, for each Site HR (1st OTP) and each RHR (2nd OTP). */
   async function send(profile, input) {
     editor(profile);
     const ids = [...new Set((Array.isArray(input?.ids) ? input.ids : []).map(String))];
@@ -403,8 +403,8 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (allowed !== null && rows.some(row => !allowed.map(String).includes(String(row.site_id)))) fail('An employee ticked is not at a site assigned to your login.', 403);
       const back = rows.find(row => stageOf(row) === STAGE_BACK);
       if (back) fail(`${back.employee_code} ${back.employee_name} was sent back. Open the form, correct it and send it again.`, 409);
-      // The Site HR gives the 1st OTP one employee at a time; only the RHR's OTP takes many.
-      if (rows.some(row => stageOf(row) === STAGE_SITE) && rows.length > 1) fail('The Site HR\'s OTP is asked one employee at a time. Tick one employee waiting for the Site HR; the RHR\'s list is sent on its own.');
+      // Owner, 25 Dec 2026: the Site HR's one OTP takes every ticked employee of his site, as the RHR's does (it was one
+      // employee at a time). The ticked changes make one list, and one OTP, for each Site HR and each RHR.
       const last = (await db.query('SELECT requested_at FROM hr_person_form_batches WHERE requested_by=$1 ORDER BY requested_at DESC LIMIT 1', [actor])).rows[0];
       if (last && now() - new Date(last.requested_at).getTime() < PERSON_OTP_RESEND_SECONDS * 1000) fail('You asked for an OTP less than a minute ago. Wait a minute; the changes stay in the waiting list.', 429);
       const groups = new Map();

@@ -11,7 +11,8 @@ import {otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
    The OTP of a list is entered here; it saves every employee of the list (server/person-form.mjs). Shown only to a
    login that may edit Employee Master: the server refuses the others and nothing is drawn.
    The same list, with its own words, is Licences waiting for RHR's OTP under Serial No. 4 (LicenceWaiting.tsx).
-   Owner, 22–23 Dec 2026 (mockup Sr 3): a junior HR's change waits first for the Site HR's OTP, one employee at a time;
+   Owner, 22–23 Dec 2026 (mockup Sr 3): a junior HR's change waits first for the Site HR's OTP (one employee at a time until 25 Dec 2026; now one OTP for all
+   ticked employees of the Site HR, owner's word);
    then for the RHR's, one or many with one OTP. The Site HR (1st OTP) or the RHR (2nd OTP) can send it back with a
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
    A licence row has no stage: it is at the RHR. */
@@ -117,7 +118,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:batch.id},()=>{setSaid('The OTP request was cancelled. Its changes are still in the list.');reload();})}>Cancel this request</button></>}
       </div>)}
       {count?<>
-        <div className="dm-wait-bar"><span><b>{ticked.size}</b> ticked of {free.length} not sent yet · {data.max?`one OTP takes ${data.max} employees of an RHR at most`:'the RHR\'s one OTP takes any number; the Site HR\'s, one employee at a time'}</span>
+        <div className="dm-wait-bar"><span><b>{ticked.size}</b> ticked of {free.length} not sent yet · {data.max?`one OTP takes ${data.max} employees of an RHR at most`:'one OTP takes all ticked employees of a Site HR, or of an RHR'}</span>
           <span><button type="button" disabled={Boolean(busy)||!free.length} onClick={()=>setTicked(new Set(free.map(row=>row.id)))}>Tick all</button>
             <button type="button" disabled={Boolean(busy)||!ticked.size} onClick={()=>setTicked(new Set())}>Clear</button>
             <button type="button" className="dash-lic-go" disabled={Boolean(busy)||!ticked.size} onClick={send}><Send aria-hidden="true"/>{busy==='send'?'Sending…':`Send OTP for ${ticked.size} ticked`}</button>
@@ -138,7 +139,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           </tr>)}</tbody></table></div>
       </>:<p className="dash-empty">{words.empty}</p>}
       {Boolean(data.approvers?.length)&&<p className="dash-note">Who gives the OTP: {data.approvers!.map(one=><span key={one.site}> <b>{one.site}</b>: {one.siteHr?<>Site HR {tel(one.siteHr)} (1st OTP, for a change filled by the site's HR team), then </>:''}RHR {one.rhr.map(tel).join(' / ')}.</span>)}</p>}
-      {words.twoSteps?<p className="dash-note">Nothing here is in the Employee Master yet. A change filled by the site's HR team needs the Site HR's OTP first (one employee at a time); one filled by the Site HR goes straight to the RHR. NCL sites and Nagpur CO go to Vinod Pinjarkar; WCL sites, Lalpet and Chandrapur main office to Virat Singh. Ticked employees of two RHRs make two lists, each with its own OTP. The OTP is valid for {validFor(data.minutes)}; {words.note}</p>
+      {words.twoSteps?<p className="dash-note">Nothing here is in the Employee Master yet. A change filled by the site's HR team needs the Site HR's OTP first (one OTP for all ticked employees of his site); one filled by the Site HR goes straight to the RHR. NCL sites and Nagpur CO go to Vinod Pinjarkar; WCL sites, Lalpet and Chandrapur main office to Virat Singh. Ticked employees of two Site HRs or two RHRs make two lists, each with its own OTP. The OTP is valid for {validFor(data.minutes)}; {words.note}</p>
         :<p className="dash-note">Nothing here is in the Employee Master yet. NCL sites go to Vinod Pinjarkar, WCL sites to Virat Singh; a site of no region goes to both. Ticked employees of two regions make two lists, each with its own OTP. The OTP is valid for {validFor(data.minutes)}; {words.note}</p>}
       {words.twoSteps&&<SetupCheck grant={grant}/>}
     </section>}
