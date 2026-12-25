@@ -44,7 +44,10 @@ export function withSiteStaffRouting(data,officeOf){
    (an HR executive, for example) still needs the site HR Manager's approval first. */
 export function initiatedSteps(steps,requester){
  const first=steps?.[0],actor=String(requester||'').trim().toLowerCase();
- if(first?.label===SITE_HR_LABEL&&first.stage===1&&first.approvers?.length===1&&first.approvers[0]===actor&&steps.length>1)return steps.slice(1);
+ if(first?.label===SITE_HR_LABEL&&first.stage===1&&first.approvers?.includes(actor)&&steps.length>1){
+  const approvers=first.approvers.filter(a=>a!==actor);
+  return approvers.length?[{...first,approvers},...steps.slice(1)]:steps.slice(1);
+ }
  return steps;
 }
 /* Short role names for messages and the in-app pop-up. */

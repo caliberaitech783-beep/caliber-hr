@@ -102,3 +102,28 @@ test('saved trainer moves before PM while preserving assignments and pending app
   assert.deepEqual(approvalSteps({approval_steps:saved.steps}),saved.steps);
  }
 });
+
+test('HR Managers share one step on both site tabs and in both offices',async()=>{
+ const {employeeTrackSteps}=await import('./employee-track.mjs');
+ const {initiatedSteps}=await import('./site-staff-routing.mjs');
+ const managers=Array.from({length:12},(_,i)=>'manager'+i);
+ for(const code of ['NCL-DUDE','CMLL-HO','CMLL-CO']){
+  const template=hierarchyTemplates.find(t=>t.code===code);
+  const steps=template.steps.map((s,i)=>({...s,approvers:s.label==='HR Manager'?managers:['user'+i]}));
+  const officeSteps=steps.filter(s=>s.label!=='Driver Trainer').map(s=>s.label==='HR Manager'?{...s,approvers:['alice','bob']}:s);
+  const saved=validateHierarchy({...template,steps,enabled:true,...(code==='NCL-DUDE'?{officeSteps}:{})});
+  if(saved.officeSteps){
+   assert.deepEqual(saved.officeSteps[0].approvers,['alice','bob']);
+   assert.deepEqual(initiatedSteps(saved.officeSteps,'Alice')[0].approvers,['bob']);
+   assert.deepEqual(saved.officeSteps.at(-2).approvers,['vinodpinjarkar']);
+   for(const i of [1,2])assert.throws(()=>validateHierarchy({...saved,steps:steps.map((s,j)=>i===j?{...s,approvers:['one','two']}:s)}),/exactly one/);
+  }
+  const route=employeeTrackSteps({code,steps:saved.steps,requester:'manager0'});
+  assert.deepEqual(route[0].approvers,managers.slice(1));
+  const a={approval_steps:route,stage:0,requested_by:'manager0'};
+  assert.throws(()=>nextApproval(a,'manager0','APPROVED'),/self-approval/);
+  assert.equal(nextApproval(a,'manager1','REJECTED').state,'REJECTED');
+  a.stage=nextApproval(a,'manager11','APPROVED').stage;
+  assert.throws(()=>nextApproval(a,'manager1','APPROVED'),/current assigned/);
+ }
+});

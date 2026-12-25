@@ -46,8 +46,8 @@ export function employeeTrackSteps({code,steps=[],requester=''}){
  const directors=SITE_STAFF_DIRECTORS.map(d=>d.username);
  const extra=office?{office:office.office}:{};
  const route=[
-  /* Site HR initiating: their submission is the Site HR step. */
-  ...(siteHr.length&&!siteHr.includes(me)?[{label:SITE_HR_LABEL,approvers:siteHr,...extra}]:[]),
+  /* Other assigned managers can still review a manager's submission. */
+  {label:SITE_HR_LABEL,approvers:siteHr.filter(a=>a!==me),...extra},
   /* OB / COAL: Site PM, then Office HR, approve normally. */
   {label:PM_LABEL,approvers:pm.filter(a=>a!==me)},
   {label:OFFICE_HR_LABEL,approvers:officeHr.filter(a=>a!==me)},

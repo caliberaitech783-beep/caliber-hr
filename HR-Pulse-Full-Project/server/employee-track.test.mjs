@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {employeeTrackSteps,missingTrackApprovers,employeeTrackRoster,employeeTrackInvite,trackOtpMessage,trackMarkup,queueTrackStep,otpEnterers,isEmployeeTrack,DIRECTORS_OTP_LABEL,otpClosedNote,otpReplacedNote,alreadyDecided} from './employee-track.mjs';
-import {createTelegram,deliverTelegram,additionBot,closedOtpText,closeTelegramMessages} from './telegram.mjs';
+import {queueTelegram,createTelegram,deliverTelegram,additionBot,closedOtpText,closeTelegramMessages} from './telegram.mjs';
 import {nextApproval} from './joining-hierarchy.mjs';
 import {createService} from './service.mjs';
 
@@ -135,7 +135,10 @@ function trackDb(){
   if(s.startsWith('UPDATE hr_records SET status=$1')){state.record.status=v[0];return {rows:[]};}
   return {rows:[],rowCount:1};
  }};
- return {state,service:createService({connect:async()=>db},{closeMessages:async(_pool,input)=>{state.closed.push(input);}})};
+ return {state,db,service:createService({connect:async()=>db,query:async(sql,args)=>{
+  if(sql.includes('FROM hr_telegram_accounts'))return {rows:[{actor:state.linkedActor}]};
+  return db.query(sql,args);
+ }},{closeMessages:async(_pool,input)=>{state.closed.push(input);}})};
 }
 test('Regional HR\'s approval sends the Directors the OTP; the right OTP makes the employee Active',async()=>{
  await withEnv(botEnv,async()=>{
@@ -281,4 +284,33 @@ test('a tap on a button of a decided step is answered with who decided, and chan
  assert.equal(alreadyDecided({state:'REJECTED',history:[{actor:'rahulchadda',decision:'REJECTED'}]}),'Already rejected by rahulchadda. Nothing was changed.');
  assert.match(alreadyDecided({state:'PENDING',history:[]}),/this step is done and the form has moved on/);
  assert.match(alreadyDecided({state:'CANCELLED',history:[]}),/Already closed \(cancelled\)/);
+});
+
+test('Telegram shares the HR Manager step and accepts only the first decision at sites and offices',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({ok:true}));
+ await withEnv(botEnv,async()=>{
+  for(const code of ['NCL-JAYANT','CMLL-CO','CMLL-HO'])for(const reject of [false,true]){
+   const {state,service,db}=trackDb();
+   const managers=['hr.one','hr.two'];
+   const steps=employeeTrackSteps({code,steps:[{label:'HR Manager',approvers:managers},...siteSteps.slice(1)],requester:'exec'});
+   Object.assign(state.approval,{stage:0,requested_by:'exec',approval_steps:steps,approvers:steps.flatMap(s=>s.approvers)});
+   await queueTrackStep(db,queueTelegram,'employee-track',{key:'test',approvalId,record,siteName:code,steps,stage:0,state:'SUBMITTED',requestedBy:'exec',sender:'exec'});
+   assert.deepEqual(state.outbox.map(m=>m.actor),managers);
+   let update=0;
+   async function tap(actor,index){
+    state.linkedActor=actor;
+    const data=state.outbox[index].markup.inline_keyboard[0][Number(reject)].callback_data;
+    await service.telegramWebhook('et-secret',{update_id:++update,callback_query:{id:'cb',from:{id:777},data}},'employee-track');
+   }
+   await tap('exec',0);
+   assert.equal(state.approval.history.length,0);
+   const winner=Number(!reject);
+   await tap(managers[winner],winner);
+   assert.equal(state.approval.state,reject?'REJECTED':'PENDING');
+   assert.equal(state.approval.stage,1);
+   assert.equal(state.approval.history[0].actor,managers[winner]);
+   await tap(managers[1-winner],1-winner);
+   assert.equal(state.approval.history.length,1);
+  }
+ });
 });

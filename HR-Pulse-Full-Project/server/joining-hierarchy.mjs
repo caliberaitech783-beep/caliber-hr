@@ -51,9 +51,31 @@ export const isDriverOperator=text=>/driver|operator|khalasi|cleaner/i.test(Stri
 export function validateHierarchy(input){
  const template=hierarchyTemplates.find(t=>t.code===input.code);if(!template)fail('Choose a supported joining site');
  if(!Array.isArray(input.steps)||input.steps.length!==template.steps.length)fail('Keep all required approval steps');
- const officeTemplate=officeStepsOf(template.steps);let officeSteps=null;
- if(Array.isArray(input.officeSteps)){if(input.officeSteps.length!==officeTemplate.length)fail('Keep all required office-staff approval steps');const seenO=new Set();const officeInput=withSiteStaffRouting({code:template.code,steps:template.steps,officeSteps:officeTemplate.map((s,i)=>({...s,approvers:input.officeSteps[i]?.approvers}))},officeStepsOf).officeSteps;officeSteps=officeInput.map((s,i)=>{if(!Array.isArray(s.approvers)||s.approvers.length>10)fail('Provide up to 10 usernames per step');const approvers=s.approvers.map(v=>String(v).trim().toLowerCase()).filter(Boolean);if(approvers.some(a=>!/^[-a-z0-9_.@]{1,100}$/.test(a)))fail('Enter valid Pulse usernames');for(const a of approvers){if(seenO.has(a))fail('Each approver must occur in only one office-staff step');seenO.add(a);}if(input.enabled&&(!approvers.length||(officeTemplate[i].stage===1&&approvers.length!==1)))fail(`Office staff step ${i+1} (${officeTemplate[i].label}): ${!approvers.length?'Assign at least one Pulse username':'Assign exactly one Pulse username for this site approval step'}`);return {...officeTemplate[i],approvers};});}
- const seen=new Set();const steps=input.steps.map((s,i)=>{if(!Array.isArray(s.approvers)||s.approvers.length>10)fail('Provide up to 10 usernames per step');const approvers=s.approvers.map(v=>String(v).trim().toLowerCase()).filter(Boolean);if(approvers.some(a=>!/^[-a-z0-9_.@]{1,100}$/.test(a)))fail('Enter valid Pulse usernames');for(const a of approvers){if(seen.has(a))fail('Each approver must occur in only one step');seen.add(a);}if(input.enabled&&(!approvers.length||(template.steps[i].stage===1&&approvers.length!==1)))fail(`Step ${i+1} (${template.steps[i].label}): ${!approvers.length?'Assign at least one Pulse username':'Assign exactly one Pulse username for this site approval step'}`);return {...template.steps[i],approvers};});
+ function validateSteps(expected,submitted,office=false){
+  const seen=new Set();
+  return expected.map((step,i)=>{
+   const manager=step.label==='HR Manager'||step.label==='HR Manager — either one';
+   const values=submitted[i]?.approvers;
+   if(!Array.isArray(values)||(!manager&&values.length>10))fail(manager?'Provide HR Manager usernames':'Provide up to 10 usernames per step');
+   const approvers=values.map(v=>String(v).trim().toLowerCase()).filter(Boolean);
+   if(approvers.some(a=>!/^[-a-z0-9_.@]{1,100}$/.test(a)))fail('Enter valid Pulse usernames');
+   for(const a of approvers){
+    if(seen.has(a))fail(office?'Each approver must occur in only one office-staff step':'Each approver must occur in only one step');
+    seen.add(a);
+   }
+   if(input.enabled&&(!approvers.length||(!manager&&step.stage===1&&approvers.length!==1)))
+    fail(`${office?'Office staff step':'Step'} ${i+1} (${step.label}): ${!approvers.length?'Assign at least one Pulse username':'Assign exactly one Pulse username for this site approval step'}`);
+   return {...step,approvers};
+  });
+ }
+ const steps=validateSteps(template.steps,input.steps);
+ let officeSteps=null;
+ if(Array.isArray(input.officeSteps)){
+  const expected=officeStepsOf(template.steps);
+  if(input.officeSteps.length!==expected.length)fail('Keep all required office-staff approval steps');
+  const submitted=expected.map((step,i)=>({...step,approvers:input.officeSteps[i]?.approvers}));
+  officeSteps=validateSteps(expected,withSiteStaffRouting({...template,officeSteps:submitted},officeStepsOf).officeSteps,true);
+ }
  return {...template,steps,...(officeSteps?{officeSteps}:{}),enabled:input.enabled===true};
 }
 export const approvalSteps=a=>a.approval_steps?.length?a.approval_steps:a.approvers.map(actor=>({stage:1,label:'Approval',approvers:[actor]}));
@@ -65,7 +87,11 @@ export function createHierarchies(pool){
  async hierarchies(profile){
   access(profile);
   const rows=(await pool.query("SELECT * FROM hr_records WHERE kind='joiningHierarchies'")).rows;
-  return {canWrite:assignedSites(profile)===null,rows:hierarchyTemplates.map(t=>{
+  const canWrite=assignedSites(profile)===null;
+  const people=canWrite?(await pool.query(`SELECT u.actor, p.name FROM
+    (SELECT actor FROM hr_task_people UNION SELECT actor FROM hr_user_access_logins UNION SELECT actor FROM hr_user_access) u
+    LEFT JOIN hr_task_people p ON p.actor=u.actor ORDER BY p.name,u.actor`)).rows:[];
+  return {canWrite,people,rows:hierarchyTemplates.map(t=>{
    const r=rows.find(r=>r.code===t.code);
    const data=withSiteStaffRouting(withOfficeHr(withDriverTrainer(currentHierarchy(r?.data??{...t,steps:t.steps}))),officeStepsOf);
    const group=data?.group==='CO/HO'?corporateOffice:data?.group??t.group;

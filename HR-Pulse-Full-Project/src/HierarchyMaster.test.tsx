@@ -37,3 +37,20 @@ it('blocks incomplete enabling and displays persisted status instead of unsaved 
  expect(screen.getByLabelText('HR Manager usernames 1').getAttribute('aria-invalid')).toBe('true');
  expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it('searches by name and saves multiple manager usernames together',async()=>{
+ const data={canWrite:true,people:[{actor:'second',name:'Second Manager'}],rows:[{code:'CMLL-HO',name:'Office',group:'HO',enabled:true,version:1,steps:[{stage:1,label:'HR Manager',suggested:'First',approvers:['first']}]}]};
+ let saved:string[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(_:string,options:RequestInit)=>{
+  if(options.method==='POST')saved=JSON.parse(String(options.body)).steps[0].approvers;
+  return Response.json(data);
+ }));
+ render(<HierarchyMaster grant={'a'.repeat(43)}/>);
+ fireEvent.click(await screen.findByText('Choose managers (1)'));
+ fireEvent.change(screen.getByLabelText('Find a manager'),{target:{value:'Manager'}});
+ fireEvent.click(screen.getByLabelText('Second Manager · second'));
+ expect((screen.getByLabelText('HR Manager usernames 1') as HTMLInputElement).value).toBe('first, second');
+ fireEvent.click(screen.getByText('Save hierarchy'));
+ await screen.findByText('Hierarchy enabled for new joining submissions.');
+ expect(saved).toEqual(['first','second']);
+});
