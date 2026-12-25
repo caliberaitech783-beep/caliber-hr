@@ -5,10 +5,13 @@ import './approvalMaster.css';
 
 type Roster={
  configured:boolean;
- people:{actor:string;roles:string[];connected:boolean}[];
+ people:{actor:string;roles:string[];connected:boolean;maybe?:string[]}[];
+ unlisted?:{actor:string;name:string;linkedAt:string}[];
  deliveries:{id:number;actor:string;state:string;last_error?:string}[];
 };
 type Account={mtConfigured:boolean;mtConnected:boolean;mtName?:string};
+
+const when=(at:string)=>{const d=new Date(at);return Number.isNaN(d.getTime())?'—':d.toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-');};
 
 export default function CmllBotConnections({grant}:{grant:string}){
  const [account,setAccount]=useState<Account>();
@@ -58,10 +61,17 @@ export default function CmllBotConnections({grant}:{grant:string}){
     <div className="am-table-wrap"><table className="am-table" aria-label="Approval connections">
      <thead><tr><th>Pulse username</th><th>Roles and locations</th><th>Connection</th><th>Invite</th></tr></thead>
      <tbody>{shown.map(p=><tr key={p.actor}>
-      <td><b>{p.actor}</b></td><td>{p.roles.join(' · ')}</td><td><span className={`am-pill ${p.connected?'ok':'warn'}`}>{p.connected?'Connected':'Not connected'}</span></td>
+      <td><b>{p.actor}</b></td><td>{p.roles.join(' · ')}</td><td><span className={`am-pill ${p.connected?'ok':'warn'}`}>{p.connected?'Connected':'Not connected'}</span>{p.maybe?.length?<p className="help-text">May be connected as <b>{p.maybe.join(', ')}</b>: check the username on the approval route.</p>:null}</td>
       <td>{!p.connected&&<button type="button" disabled={busy||!roster.configured} onClick={()=>void link(p.actor)}>Generate invite</button>}</td>
      </tr>)}</tbody>
     </table></div>
+    {roster.unlisted?.length?<details className="am-more" open={people.some(p=>p.maybe?.length)}><summary>Connected to CMLLHRBOT under a username that is on no approval route ({roster.unlisted.length})</summary>
+     <p className="help-text">These people are on the bot, but no approval route names this username, so nothing is sent to them. If one of them is a person shown Not connected above, the route holds another username for them: put the username below on the route.</p>
+     <div className="am-table-wrap"><table className="am-table" aria-label="Connected under another username">
+      <thead><tr><th>Pulse username</th><th>Name</th><th>Connected on</th></tr></thead>
+      <tbody>{roster.unlisted.map(u=><tr key={u.actor}><td><b>{u.actor}</b></td><td>{u.name||'—'}</td><td>{when(u.linkedAt)}</td></tr>)}</tbody>
+     </table></div>
+    </details>:null}
     <details className="am-more"><summary>Recent deliveries</summary>
      {roster.deliveries.length?<div className="am-table-wrap"><table className="am-table">
       <thead><tr><th>Recipient</th><th>Status</th><th>Details</th></tr></thead>

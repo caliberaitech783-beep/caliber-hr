@@ -355,6 +355,15 @@ async function joinMainBot(db,actor,telegram,detail){
  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINKED','telegram',NULL,$2)",[actor,{bot:'mt',telegram:String(telegram),first:false,...detail}]);
  return true;
 }
+/* Whether two usernames look like one person: one's letters inside the other's, or the first and last word of the name inside the username. A hint for a person to check, never used to connect anybody. */
+export function sameLogin(listed,other,name=''){
+ const letters=v=>String(v||'').toLowerCase().replace(/^trial:/,'').replace(/@.*$/,'').replace(/[^a-z]/g,'');
+ const a=letters(listed),b=letters(other);
+ if(a.length<5||!b)return false;
+ if(b.length>=5&&(a.includes(b)||b.includes(a)))return true;
+ const words=String(name||'').toLowerCase().split(/[^a-z]+/).filter(w=>w.length>=3),first=words[0],last=words.at(-1);
+ return Boolean(first&&last&&first!==last&&a.includes(first)&&a.includes(last));
+}
 /* Whether the main bot can write to this Telegram: true only when that Telegram has started the bot and not blocked it.
    "typing…" shows for a few seconds; no message is sent. */
 async function mainBotReaches(chat,signal){
@@ -663,7 +672,11 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const accounts=(await pool.query('SELECT actor FROM hr_telegram_accounts WHERE cmll_hr_connected AND actor = ANY($1)',[[...people.keys()]])).rows;
    const linked=new Set(accounts.map(a=>a.actor));
    const deliveries=(await pool.query("SELECT id,actor,state,last_error FROM hr_telegram_outbox WHERE bot='mt' ORDER BY id DESC LIMIT 30")).rows;
-   return {configured:cmllHrEnabled(),people:[...people].sort(([a],[b])=>a.localeCompare(b)).map(([actor,roles])=>({actor,roles:[...roles],connected:linked.has(actor)})),deliveries};
+   /* A Telegram connected under a username that is on no approval route (25 Dec 2026): the person is on the bot, yet the route's
+      own username stays Not connected and its OTPs reach nobody. Listed, and named on the row it looks like, so the username can be put right. */
+   const unlistedSql=join=>`SELECT a.actor,a.linked_at${join?',p.name':''} FROM hr_telegram_accounts a ${join?'LEFT JOIN hr_task_people p ON lower(p.actor)=a.actor':''} WHERE a.cmll_hr_connected AND NOT (a.actor = ANY($1)) ORDER BY a.linked_at DESC LIMIT 300`;
+   const unlisted=(await pool.query(unlistedSql(true),[[...people.keys()]]).catch(()=>pool.query(unlistedSql(false),[[...people.keys()]])).catch(()=>({rows:[]}))).rows.map(r=>({actor:r.actor,name:r.name||'',linkedAt:r.linked_at}));
+   return {configured:cmllHrEnabled(),people:[...people].sort(([a],[b])=>a.localeCompare(b)).map(([actor,roles])=>({actor,roles:[...roles],connected:linked.has(actor),...(linked.has(actor)?{}:{maybe:unlisted.filter(u=>sameLogin(actor,u.actor,u.name)).slice(0,3).map(u=>u.actor)})})),deliveries,unlisted};
   }
   if(route==='account'&&method==='GET'){
    const account=(await pool.query(`SELECT actor,leave_connected,${mainBotConnectionColumn()} AS mt_hr_enabled FROM hr_telegram_accounts WHERE actor=$1`,[profile.actor])).rows[0];

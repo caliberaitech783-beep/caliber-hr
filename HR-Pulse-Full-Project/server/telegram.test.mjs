@@ -116,7 +116,7 @@ test('leave templates distinguish intermediate approval and include verified dec
  const submitted=leaveMessage(record,'SUBMITTED',{siteName:'Jayant OB'});assert.match(submitted,/🏢 Site Name: Jayant OB/);assert.match(submitted,/Awaiting Site HR/);assert.doesNotMatch(submitted,/Approved By/);
 });
 import {nextApproval} from './joining-hierarchy.mjs';
-import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT,MT_NOT_CONNECTED,reconcileMainBot} from './telegram.mjs';
+import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT,MT_NOT_CONNECTED,reconcileMainBot,sameLogin} from './telegram.mjs';
 test('legacy leave routes require one director before final Regional HR',async()=>{
  for(const code of ['CMLL-CO','CMLL-HO','NCL-JAYANT']){
   const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data:{siteHr:'hod',regionalHr:'hr',directors:['director'],enabled:true}}]})},'site');
@@ -543,4 +543,14 @@ test('the CMLLHRBOT list connects the logins the bot can already reach, and only
   delete process.env.TELEGRAM_MT_BOT_USERNAME;
   assert.deepEqual(await reconcileMainBot(pool,['manohar'],async()=>{throw new Error('must not be asked');}),[]);
  }finally{for(const [k,v] of Object.entries(keep))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+});
+
+test('a username on a route is matched to a look-alike username that is on the bot, as a hint only',()=>{
+ assert.equal(sameLogin('manoharsheshraodeoke','manohardeoke','Manohar Deoke'),true);    /* the name's first and last word */
+ assert.equal(sameLogin('manoharsheshraodeoke','mdeoke','Manohar Sheshrao Deoke'),true);
+ assert.equal(sameLogin('manoharsheshraodeoke','manoharsheshraodeoke1'),true);          /* one inside the other */
+ assert.equal(sameLogin('manoharsheshraodeoke','manohar.s.deoke@cmll.in','') ,false);
+ assert.equal(sameLogin('manoharsheshraodeoke','deepaknoriya','Deepak Noriya'),false);
+ assert.equal(sameLogin('manoharsheshraodeoke','trial:9876543210',''),false);
+ assert.equal(sameLogin('amit','amitsingh','Amit Singh'),false);                         /* too short to say */
 });
