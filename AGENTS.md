@@ -1,3 +1,13 @@
+# Employee form waiting list: region wise, with a Driver / Operator filter (25 December 2026)
+
+Asked on 25 December 2026, on HR Analytics › Overview › Waiting for OTP: Site HR and RHR: "Region wise User driver operator should show"; asked which region and how: "WCL / NCL. Step 1 by region, then sites and employees, with a Driver / Operator filter".
+
+- **Server** (`waitingList` in `server/person-form.mjs`): each waiting change carries `region` (`personFormRegion`: the region of the site's one RHR, so Nagpur CO is NCL and Lalpet and Chandrapur main office are WCL, as their OTPs go; a site of both RHRs is "No region") and `group` (`personFormGroup`: Driver, Operator, else Other staff, from the Dashboard's group of the designation; a helper is Other staff).
+- **Screen** (`src/PersonFormWaiting.tsx`): **Step 1 · Regions** (WCL, NCL, a total), **Step 2 · Sites of <region>** under it for the region pressed, **Step 3 · Employees** of the region or the site pressed; each step line counts employees waiting, drivers, operators, waiting for the Site HR's OTP, for the RHR's OTP, OTP sent and sent back. The **Show** box (All employees, Drivers and operators, Drivers, Operators, Other staff) narrows all three; it opens on All employees. The employee list has Region and Category columns.
+- Tick all and Send OTP act only on the employees listed; ticks are cleared when the region, site or Show box changes, so an employee not on screen is never sent.
+- The build's choices: the box opens on All employees (other staff's changes are not hidden by default); with no region pressed every employee is listed, as before. The licence waiting list (Serial No. 4) sends no region and is drawn as before.
+- `server/person-form.test.mjs` and `src/PersonFormWaiting.test.tsx` check it. Not opened on the live data, and not looked at in a browser.
+
 # Employee form: the Site HR's one OTP takes all ticked employees (25 December 2026)
 
 Asked on 25 December 2026 by a Site HR, on HR Analytics › Overview › Waiting for OTP: Site HR and RHR, after ticking two employees gave "The Site HR's OTP is asked one employee at a time": "If I select multiple people I am receiving multiple OTP. What I need is, if I select multiple persons, still one OTP for all, only for the selected persons", "for that persons who has access now". Told that it replaces the owner's words of 22–23 Dec ("only rhr can do multiple sanction with single otp") and asked whether the owner had agreed: "Yes, owner agreed. Build one OTP for all ticked employees of a Site HR".

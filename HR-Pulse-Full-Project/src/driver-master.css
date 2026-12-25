@@ -72,3 +72,7 @@
 .em-table tfoot tr.em-left td{color:var(--dash-ink2);font-weight:500;font-size:12.5px}
 .dm-setup{margin-top:14px;border-top:1px dashed #d9cdef;padding-top:10px}.dm-setup>p>button{display:inline-flex;gap:6px;align-items:center}.dm-setup td div small{color:#6b5b85}
 .up-on{background:#ede3fe;border-radius:6px;padding:0 6px}
+.dm-wait-region{margin:0 0 12px}.dm-wait-show{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 8px;font-size:13.5px}.dm-wait-show small{color:var(--dash-ink2)}
+.dash .dm-wait-show select,.dash .dm-wait-show button{border:1px solid var(--dash-line);background:#fff;border-radius:10px;padding:7px 10px;font-weight:600}
+.dm-wait-step{margin:12px 0 4px;font-size:14px}.dm-wait-steps td:not(:first-child),.dm-wait-steps th:not(:first-child){text-align:right}
+.dash .dm-wait-steps tr.dm-wait-on{outline:2px solid #7c4ddb;outline-offset:-2px;background:#f6f1ff}.dash .dm-wait-steps tr.dm-wait-total{background:#f1eafc;font-weight:700}

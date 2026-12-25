@@ -17,7 +17,7 @@ import {otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
    A licence row has no stage: it is at the RHR. */
 type Stage='SITE'|'RHR'|'BACK';
-type Row={id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean};
+type Row={id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;region?:string;group?:string};
 type Contact={name:string;mobile:string};
 type Approvers={site:string;siteHr:Contact|null;rhr:Contact[]};
 type Data={max:number;minutes:number;rows:Row[];batches:OtpBatch[];approvers?:Approvers[]};
@@ -69,18 +69,44 @@ export function SetupCheck({grant}:{grant:Props['grant']}){
   </div>;
 }
 
+/* Region wise (asked 25 Dec 2026: "Region wise User driver operator should show"; "WCL / NCL. Step 1 by region, then sites
+   and employees, with a Driver / Operator filter"). Step 1 one line per region, Step 2 the sites of the region pressed,
+   Step 3 the employees; the Show box narrows all three. Only where the server sends a region (the employee form's list). */
+const SHOW=['All employees','Drivers and operators','Drivers','Operators','Other staff'] as const;
+type Show=typeof SHOW[number];
+const inShow=(row:Row,show:Show)=>show==='All employees'||(show==='Drivers and operators'?row.group==='Driver'||row.group==='Operator':show==='Drivers'?row.group==='Driver':show==='Operators'?row.group==='Operator':row.group!=='Driver'&&row.group!=='Operator');
+const REGION_ORDER=['WCL','NCL'];
+const tally=(rows:Row[])=>({all:rows.length,siteHr:rows.filter(row=>!row.batch&&row.stage==='SITE').length,rhr:rows.filter(row=>!row.batch&&row.stage!=='SITE'&&row.stage!=='BACK').length,
+  sent:rows.filter(row=>row.batch).length,back:rows.filter(row=>row.stage==='BACK').length,drivers:rows.filter(row=>row.group==='Driver').length,operators:rows.filter(row=>row.group==='Operator').length});
+function StepTable({title,first,keys,rowsOf,chosen,pick,print}:{title:string;first:string;keys:string[];rowsOf:(key:string)=>Row[];chosen:string;pick:(key:string)=>void;print:string}){
+  const cells=(rows:Row[])=>{const t=tally(rows);return <><td>{t.all}</td><td>{t.drivers}</td><td>{t.operators}</td><td>{t.siteHr}</td><td>{t.rhr}</td><td>{t.sent}</td><td>{t.back}</td></>;};
+  return <><h4 className="dm-wait-step">{title}</h4>
+    <div className="dash-scroll"><table className="dash-table dm-wait-steps" aria-label={title} data-smart-print="print" data-smart-print-list={print}>
+      <thead><tr><th>{first}</th><th>Employees waiting</th><th>Drivers</th><th>Operators</th><th>Waiting for Site HR's OTP</th><th>Waiting for RHR's OTP</th><th>OTP sent</th><th>Sent back</th></tr></thead>
+      <tbody>{keys.map(key=><tr key={key} className={key===chosen?'dm-wait-on':undefined}><td><button type="button" className="dash-link" aria-pressed={key===chosen} onClick={()=>pick(key)}>{key}</button></td>{cells(rowsOf(key))}</tr>)}
+        <tr className="dm-wait-total"><td><b>Total</b></td>{cells(keys.flatMap(rowsOf))}</tr></tbody></table></div></>;
+}
+
 export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:WaitingWords}){
   const [data,setData]=useState<Data|null>(null),[shown,setShown]=useState(false),[ticked,setTicked]=useState<Set<string>>(new Set()),[otps,setOtps]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[said,setSaid]=useState(''),[again,setAgain]=useState(0);
   const [back,setBack]=useState<string[]|null>(null),[reason,setReason]=useState('');
+  const [show,setShow]=useState<Show>('All employees'),[region,setRegion]=useState(''),[site,setSite]=useState('');
   useEffect(()=>{
     let live=true;
     api<Data>(grant,words.get).then(out=>{if(!live||!Array.isArray(out?.rows))return;setData(out);
       setTicked(current=>new Set([...current].filter(id=>out.rows.some(row=>row.id===id&&tickable(row)))));}).catch(()=>{if(live)setData(null);});
     return()=>{live=false;};
   },[grant,refresh,again,words.get]);
-  const free=useMemo(()=>(data?.rows||[]).filter(row=>!row.batch&&row.stage!=='BACK'),[data]);
+  const allFree=useMemo(()=>(data?.rows||[]).filter(row=>!row.batch&&row.stage!=='BACK'),[data]);
   if(!data)return null;
+  // What the Show box, the region and the site pressed leave: the employee list, Tick all and the OTP act on these only.
+  const byRegion=data.rows.some(row=>row.region),kind=data.rows.filter(row=>inShow(row,show));
+  const regions=[...new Set(kind.map(row=>row.region||'No region'))].sort((a,b)=>(REGION_ORDER.indexOf(a)+1||9)-(REGION_ORDER.indexOf(b)+1||9)||a.localeCompare(b));
+  const inRegion=region&&regions.includes(region)?kind.filter(row=>(row.region||'No region')===region):kind,sites=[...new Set(inRegion.map(row=>row.site))].sort();
+  const listed=byRegion?(site&&sites.includes(site)?inRegion.filter(row=>row.site===site):inRegion):data.rows;
+  const free=allFree.filter(row=>listed.includes(row));
+  const narrow=(next:()=>void)=>{next();setTicked(new Set());};
   const reload=()=>setAgain(count=>count+1);
   async function act(name:string,body:Record<string,unknown>,done:(out:unknown)=>void){
     setProblem('');setSaid('');setBusy(name);
@@ -118,6 +144,16 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:batch.id},()=>{setSaid('The OTP request was cancelled. Its changes are still in the list.');reload();})}>Cancel this request</button></>}
       </div>)}
       {count?<>
+        {byRegion&&<div className="dm-wait-region">
+          <p className="dm-wait-show"><label>Show <select aria-label="Show employees" value={show} disabled={Boolean(busy)} onChange={event=>narrow(()=>setShow(event.target.value as Show))}>{SHOW.map(one=><option key={one}>{one}</option>)}</select></label>
+            {(region||site)&&<button type="button" disabled={Boolean(busy)} onClick={()=>narrow(()=>{setRegion('');setSite('');})}>Show all regions</button>}
+            <small>Press a region to open its sites, and a site to open its employees. Ticks are cleared when the list changes.</small></p>
+          {kind.length?<>
+            <StepTable title="Step 1 · Regions" first="Region" keys={regions} rowsOf={key=>kind.filter(row=>(row.region||'No region')===key)} chosen={region} pick={key=>narrow(()=>{setRegion(key===region?'':key);setSite('');})} print={words.print+'-regions'}/>
+            {region&&regions.includes(region)&&<StepTable title={`Step 2 · Sites of ${region}`} first="Site" keys={sites} rowsOf={key=>inRegion.filter(row=>row.site===key)} chosen={site} pick={key=>narrow(()=>setSite(key===site?'':key))} print={words.print+'-sites'}/>}
+            <h4 className="dm-wait-step">{site&&sites.includes(site)?`Step 3 · Employees of ${site}`:region&&regions.includes(region)?`Step 3 · Employees of ${region}`:'Employees of all regions'}{show==='All employees'?'':` · ${show}`}</h4>
+          </>:<p className="dash-empty">No {show.toLowerCase()} waiting.</p>}
+        </div>}
         <div className="dm-wait-bar"><span><b>{ticked.size}</b> ticked of {free.length} not sent yet · {data.max?`one OTP takes ${data.max} employees of an RHR at most`:'one OTP takes all ticked employees of a Site HR, or of an RHR'}</span>
           <span><button type="button" disabled={Boolean(busy)||!free.length} onClick={()=>setTicked(new Set(free.map(row=>row.id)))}>Tick all</button>
             <button type="button" disabled={Boolean(busy)||!ticked.size} onClick={()=>setTicked(new Set())}>Clear</button>
@@ -129,11 +165,11 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)||reason.trim().length<5} onClick={()=>sendBack(back)}>{busy==='reject'?'Sending back…':'Send back'}</button>
           <button type="button" disabled={Boolean(busy)} onClick={()=>setBack(null)}>Close</button></div>}
         <div className="dash-scroll"><table className="dash-table" data-smart-print="print" data-smart-print-list={words.print}>
-          <thead><tr><th>Tick</th><th>Employee code</th><th>Name</th><th>Site</th><th>RHR</th><th>{words.what}</th><th>Asked by</th><th>Kept on</th><th>Status</th><th>Remove</th></tr></thead>
-          <tbody>{data.rows.map(row=><tr key={row.id}>
+          <thead><tr><th>Tick</th><th>Employee code</th><th>Name</th><th>Site</th>{byRegion&&<><th>Region</th><th>Category</th></>}<th>RHR</th><th>{words.what}</th><th>Asked by</th><th>Kept on</th><th>Status</th><th>Remove</th></tr></thead>
+          <tbody>{listed.map(row=><tr key={row.id}>
             <td>{tickable(row)&&<input type="checkbox" aria-label={`Tick ${row.code} ${row.name}`} checked={ticked.has(row.id)} disabled={Boolean(busy)} onChange={event=>tick(row.id,event.target.checked)}/>}</td>
             <td>{row.code}</td><td><button type="button" className="dash-link" title="Open the employee's card and form" onClick={()=>open({k:'person',id:row.person})}>{row.name}</button></td>
-            <td>{row.site}</td><td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}</td><td>{row.requestedBy}</td><td>{row.at}</td>
+            <td>{row.site}</td>{byRegion&&<><td>{row.region||'No region'}</td><td>{row.group||'Other staff'}</td></>}<td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}</td><td>{row.requestedBy}</td><td>{row.at}</td>
             <td>{stageChip(row)}{row.mayReject&&<> <button type="button" className="dash-link" aria-label={`Send back ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{setBack([row.id]);setReason('');}}>Send back</button></>}</td>
             <td><button type="button" className="dash-link" aria-label={`Remove the change of ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>void act('remove',{action:'remove',id:row.id},()=>{setSaid(`Removed from the waiting list: ${row.fields.join(', ')} of ${row.code} ${row.name}. Nothing was changed.`);reload();})}>Remove</button></td>
           </tr>)}</tbody></table></div>

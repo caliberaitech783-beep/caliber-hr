@@ -103,3 +103,44 @@ it('the Site HR sees the 1st OTP step, who gives each OTP with mobiles, and send
   expect(calls.find(call=>call.body?.action==='reject')!.body).toEqual({action:'reject',ids:['r1'],reason:'Wrong branch'});
   await waitFor(()=>expect(within(list).getByText(/Sent back by Manohar Sheshrao Deoke/)).toBeTruthy());
 });
+
+/* 25 Dec 2026: region wise. Step 1 WCL / NCL, Step 2 the sites of the region pressed, Step 3 its employees; the Show box
+   keeps drivers and operators; Tick all and the OTP take only what is listed. Stand-in answers, made-up people. */
+it('region wise: Step 1 regions, Step 2 sites, Step 3 employees, with a driver and operator filter',async()=>{
+  const calls:{body?:Record<string,unknown>}[]=[];
+  const rows=[{...row(1,'Majri OB','Virat Singh'),stage:'SITE',region:'WCL',group:'Driver'},{...row(2,'Majri OB','Virat Singh'),stage:'SITE',region:'WCL',group:'Other staff'},
+    {...row(3,'Sasti OB','Virat Singh'),stage:'RHR',region:'WCL',group:'Operator'},{...row(4,'Jayant OB','Vinod Pinjarkar'),stage:'SITE',region:'NCL',group:'Driver'}];
+  vi.stubGlobal('fetch',vi.fn(async(_url:string,init?:RequestInit)=>{
+    const body=init?.body?JSON.parse(String(init.body)):undefined;calls.push({body});
+    if(!body)return Response.json({max:0,minutes:60,rows,batches:[]});
+    return Response.json({batches:[{id:'b1',step:'SITE',sentTo:['Manohar Sheshrao Deoke'],count:1,requestedBy:'HR One',expires:'2026-12-25T08:00:00.000Z',triesLeft:5,mine:true}]});
+  }));
+  render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={()=>{}} onSaved={()=>{}}/></div>);
+  fireEvent.click(await screen.findByRole('button',{name:/Waiting for OTP: Site HR and RHR/}));
+  const list=screen.getByRole('region',{name:'Waiting for OTP: Site HR and RHR'});
+  const cellsOf=(table:HTMLElement)=>within(table).getAllByRole('row').slice(1).map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent));
+  // Step 1: WCL before NCL, with a total; every employee is listed until a region is pressed.
+  const step1=within(list).getByRole('table',{name:'Step 1 · Regions'});
+  expect(cellsOf(step1)).toEqual([['WCL','3','1','1','2','1','0','0'],['NCL','1','1','0','1','0','0','0'],['Total','4','2','1','3','1','0','0']]);
+  expect(within(list).queryByRole('table',{name:/Step 2/})).toBeNull();
+  expect(within(list).getAllByRole('checkbox').length).toBe(4);
+  // Step 2 opens under Step 1 for the region pressed; Step 3 lists that region's employees.
+  fireEvent.click(within(step1).getByRole('button',{name:'WCL'}));
+  const step2=within(list).getByRole('table',{name:'Step 2 · Sites of WCL'});
+  expect(cellsOf(step2).map(line=>line.slice(0,2))).toEqual([['Majri OB','2'],['Sasti OB','1'],['Total','3']]);
+  expect(within(list).getByRole('heading',{name:'Step 3 · Employees of WCL'})).toBeTruthy();
+  expect(within(list).getAllByRole('checkbox').length).toBe(3);
+  fireEvent.click(within(step2).getByRole('button',{name:'Majri OB'}));
+  expect(within(list).getByRole('heading',{name:'Step 3 · Employees of Majri OB'})).toBeTruthy();
+  expect(within(list).getAllByRole('checkbox').length).toBe(2);
+  // The filter: drivers and operators only, in every step; Tick all and the OTP take only the listed ones.
+  fireEvent.change(within(list).getByLabelText('Show employees'),{target:{value:'Drivers and operators'}});
+  expect(cellsOf(within(list).getByRole('table',{name:'Step 1 · Regions'})).map(line=>line.slice(0,2))).toEqual([['WCL','2'],['NCL','1'],['Total','3']]);
+  expect(within(list).getAllByRole('checkbox').length).toBe(1);
+  fireEvent.click(within(list).getByRole('button',{name:'Tick all'}));
+  fireEvent.click(within(list).getByRole('button',{name:'Send OTP for 1 ticked'}));
+  await waitFor(()=>expect(calls.find(call=>call.body?.action==='send')?.body).toEqual({action:'send',ids:['r1']}));
+  // Back to every region.
+  fireEvent.click(within(list).getByRole('button',{name:'Show all regions'}));
+  expect(within(list).getByRole('heading',{name:'Employees of all regions · Drivers and operators'})).toBeTruthy();
+});
