@@ -201,7 +201,7 @@ export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;
   {popup&&<div className="salary-ov" onClick={()=>closePopup()}><div className="salary-md tf-tg" role="dialog" aria-label="Telegram message" onClick={e=>e.stopPropagation()}>
    <div className="salary-mh"><h4><Send/> Trial notification</h4><button type="button" className="salary-x" aria-label="Close" onClick={()=>closePopup()}><X/></button></div>
    <pre className="tf-tg-msg">{popup.message}</pre>
-   <p className="tf-tg-status">{popup.configured===false?'Telegram setup is pending.':popup.recipients===0?'No one is assigned to the next step for this site – set it in Approval Master › Trial Hierarchy.':popup.connected.length?`Notification queued via @${popup.bot||'CMLLHRBOT'}.`:'Notification queued. Manage invites in Approval Master › CMLLHRBOT.'}</p>
+   <p className="tf-tg-status">{popup.configured===false?'Telegram setup is pending.':popup.recipients===0?'No one is assigned to the next step for this site – set it in Approval Master › Trial Hierarchy.':popup.connected.length?`Notification queued via @${popup.bot||'CMLLHRBOT'}.`:'Notification queued. Manage invites in Telegram Hierarchy › CMLLHRBOT.'}</p>
    <div className="joining-actions"><button type="button" className="next" onClick={()=>closePopup()}>OK</button></div></div></div>}
  </div>;}
 
@@ -225,7 +225,7 @@ export function TrialRecipients({stage='result'}:{stage?:'part1'|'result'}){
   const lines=[`Token set: ${d.tokenSet?'yes':'NO'} · Username set: ${d.usernameSet||'NO'} · Webhook secret set: ${d.secretSet?'yes':'NO'}`,`Bot check (getMe): ${d.me?d.me.ok?'OK – @'+d.me.result?.username:'FAILED – '+d.me.description:'skipped (no token)'}`,`Webhook: ${d.webhook?.ok?(d.webhook.result?.url||'(none)')+' · pending '+d.webhook.result?.pending_update_count+(d.webhook.result?.last_error_message?' · last error: '+d.webhook.result.last_error_message:''):'unknown'}`,`Re-register: ${d.registered?.ok?'OK':d.registered?.description||'—'}`,'Recent trial messages:',...(d.outbox.length?d.outbox.map(o=>`  ${o.actor} – ${o.state}${o.sent_at?' (sent)':''}${o.last_error?' – '+o.last_error:''}`):['  none yet'])];
   setDiag(lines.join('\n'));await load();}catch(e){setDiag('');setErr((e as Error).message);}};
  return <div className="joining-card tf-recipients"><h3><Send/> {stage==='part1'?'Legacy Part 1 list (the assigned Driver Trainer receives Part 1)':'Also told when a candidate is cleared to join'}</h3>
-  <p className="help-text">Telegram delivery{bot?` via @${bot}`:''}. Manage approval connections under Approval Master › CMLLHRBOT.{!configured&&' Telegram setup is pending.'}</p>
+  <p className="help-text">Telegram delivery{bot?` via @${bot}`:''}. Manage approval connections under Telegram Hierarchy › CMLLHRBOT.{!configured&&' Telegram setup is pending.'}</p>
   {err&&<p className="employee-import-error" role="alert">{err}</p>}{msg&&<p className="shift-success" role="status">{msg}</p>}
   <div className="tf-auto"><h4>From Approval Master › Hierarchy › Driver &amp; Operator</h4>
    <p className="help-text">{stage==='part1'?'Each site\'s Driver Trainer step.':'Stage by stage: trial result → Project Manager; PM approved → Office HR; Office HR approved → HR Manager — either one (Regional HR); Regional HR approved → Final approval (Directors); Directors approved → everyone in the chain + Site HR.'} These people receive the message for their own site only. The manual list below is for extra people.</p>

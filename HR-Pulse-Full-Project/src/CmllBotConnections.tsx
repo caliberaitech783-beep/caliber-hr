@@ -48,7 +48,9 @@ export default function CmllBotConnections({grant}:{grant:string}){
    {error&&<p className="error" role="alert">{error}</p>}
    {invite&&(invite.actor
     ?<label className="am-field">Personal invite for {invite.actor}<input readOnly value={invite.url} onFocus={event=>event.currentTarget.select()}/></label>
-    :<p><a href={invite.url} target="_blank" rel="noopener noreferrer">Open CMLLHRBOT and tap Start</a></p>)}
+    :<><p><a href={invite.url} target="_blank" rel="noopener noreferrer">Open CMLLHRBOT and tap Start</a></p>
+     <p className="help-text">The link works once and expires in 1 hour. Open it on the phone whose Telegram should get the messages; on a PC it opens the Telegram signed in on that PC. To use another device, copy it from here.</p>
+     <label className="am-field">Your connect link<input readOnly value={invite.url} onFocus={event=>event.currentTarget.select()}/></label></>)}
    {rosterError&&<p>{rosterError}</p>}
    {roster&&<>
     {!roster.configured&&<p role="alert">CMLLHRBOT setup is pending.</p>}

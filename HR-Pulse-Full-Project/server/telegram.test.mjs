@@ -116,7 +116,7 @@ test('leave templates distinguish intermediate approval and include verified dec
  const submitted=leaveMessage(record,'SUBMITTED',{siteName:'Jayant OB'});assert.match(submitted,/🏢 Site Name: Jayant OB/);assert.match(submitted,/Awaiting Site HR/);assert.doesNotMatch(submitted,/Approved By/);
 });
 import {nextApproval} from './joining-hierarchy.mjs';
-import {telegramLeaveFlow,additionBot,leaveBot,trialBot} from './telegram.mjs';
+import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT} from './telegram.mjs';
 test('legacy leave routes require one director before final Regional HR',async()=>{
  for(const code of ['CMLL-CO','CMLL-HO','NCL-JAYANT']){
   const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data:{siteHr:'hod',regionalHr:'hr',directors:['director'],enabled:true}}]})},'site');
@@ -471,4 +471,34 @@ test('joining uses only Pulse sites independently of trial roles',async()=>{
  assert.equal((await get('All Sites')).admin,true);
  for(const level of ['Regional','','HR'])assert.equal((await get(undefined,{adminLevel:level})).admin,true);
  assert.deepEqual(await codes(undefined,{adminLevel:'Regional',hrTrialAssignments:[{sites:[{code:'WCL-MAJRI'}]}]}),['WCL-MAJRI']);
+});
+
+/* 25 Dec 2026: a CMLLHRBOT link that no longer works must not leave a person stuck on "expired or already used". */
+const spentMtLink=async account=>{const keep={};for(const [k,v] of Object.entries({TELEGRAM_MT_BOT_TOKEN:'mt',TELEGRAM_MT_BOT_USERNAME:'CMLLHRBOT',TELEGRAM_MT_WEBHOOK_SECRET:'mt-secret'})){keep[k]=process.env[k];process.env[k]=v;}
+ const writes=[],sent=[];
+ const db={release(){},async query(s,v){writes.push([s,v]);if(s.startsWith('INSERT INTO hr_telegram_mt_updates'))return {rowCount:1};
+  if(s.startsWith('DELETE FROM hr_telegram_link_tokens WHERE hash'))return {rows:[]};
+  if(s.startsWith('SELECT actor,cmll_hr_connected AS on_bot'))return {rows:account?[account]:[]};
+  return {rows:[],rowCount:1};}};
+ const realFetch=globalThis.fetch;globalThis.fetch=async(url,init)=>{const body=JSON.parse(init.body);sent.push(body);return new Response(JSON.stringify({ok:true}));};
+ try{await createTelegram({connect:async()=>db}).telegramWebhook('mt-secret',{update_id:77,message:{chat:{type:'private',id:555},from:{id:555},text:'/start '+'f'.repeat(32)}},'mt');}
+ finally{globalThis.fetch=realFetch;for(const [k,v] of Object.entries(keep))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+ return {writes,sent};};
+test('a spent CMLLHRBOT link from a connected Telegram says it is connected already',async()=>{
+ const {sent,writes}=await spentMtLink({actor:'sitehr',on_bot:true});
+ assert.equal(sent.length,1);assert.match(sent[0].text,/CMLL HR is already connected to this Telegram account/);
+ assert.ok(!writes.some(([s])=>s.startsWith('UPDATE hr_telegram_accounts')));
+});
+test('a spent CMLLHRBOT link from a Telegram account HR already knows joins it anyway, on record',async()=>{
+ const {sent,writes}=await spentMtLink({actor:'sitehr',on_bot:false});
+ assert.deepEqual(sent,[]);
+ assert.ok(writes.some(([s,v])=>s.startsWith('UPDATE hr_telegram_accounts SET cmll_hr_connected=true')&&v[0]==='sitehr'));
+ assert.ok(writes.some(([s,v])=>s.includes("'TELEGRAM_LINKED'")&&v[0]==='sitehr'&&v[1].spentLink===true));
+ assert.ok(writes.some(([s,v])=>s.startsWith('INSERT INTO hr_telegram_outbox')&&v[1]==='sitehr'&&/CMLL HR is connected/.test(v[2])));
+});
+test('a spent CMLLHRBOT link from an unknown Telegram says how to get a new one, and the menu opens Telegram Hierarchy',async()=>{
+ const {sent,writes}=await spentMtLink(null);
+ assert.equal(sent.length,1);assert.equal(sent[0].text,MT_LINK_SPENT);
+ assert.match(JSON.stringify(sent[0].reply_markup),/#Telegram%20Hierarchy/);assert.doesNotMatch(JSON.stringify(sent[0].reply_markup),/#Approval%20Master/);
+ assert.ok(!writes.some(([s])=>s.startsWith('UPDATE hr_telegram_accounts')||s.startsWith('INSERT INTO hr_telegram_accounts')));
 });

@@ -342,9 +342,12 @@ const leaveRequestLink=async(db,actor)=>{const token=randomBytes(24).toString('b
 /* Security audit, 8 Dec 2026, finding 1 (see the link-opening guard in telegramWebhook). */
 const LINK_REFUSED='This HRMS login is already connected to another Telegram account, so this link was not used. The person must first open HRMS › Telegram Hierarchy › Disconnect my account, or ask the HR administrator to disconnect it, and then open a new link.';
 const LINK_REFUSED_WARNING='⚠️ Someone opened a connect link for your Caliber HR login from another Telegram account. It was refused and nothing changed. If this was not you, tell the HR administrator.';
+/* Told when a CMLLHRBOT / MT HR link no longer works (25 Dec 2026). */
+export const MT_LINK_SPENT='This connect link no longer works. A link works one time only, and stops when it was already opened (also from another phone or PC), when it is older than its time limit, or after Disconnect.\n\nTo connect: sign in to HRMS → Telegram Hierarchy → CMLLHRBOT → Connect my account, then open the new link on this phone and press Start.';
 const linkMadeFor=(db,profile,login,bot)=>login===profile.actor?null:db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINK_MADE','telegram',NULL,$2)",[profile.actor,{login,bot}]);
 const trialSiteNames=()=>hierarchyTemplates.filter(t=>!t.code.startsWith('CMLL-')).map(t=>t.name);
-async function cmllConnectLink(db,actor,minutes=10){
+/* A person's own link lasts an hour (25 Dec 2026; it was 10 minutes, and a link left open on the page had expired by the time it was pressed). */
+async function cmllConnectLink(db,actor,minutes=60){
  const token=randomBytes(24).toString('base64url');
  await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'mt',now()+$3::integer*interval '1 minute')",[hash('cmll:'+token),actor,minutes]);
  return {url:`https://t.me/${botUsername('mt')}?start=${token}`,botUsername:botUsername('mt')};
@@ -352,7 +355,7 @@ async function cmllConnectLink(db,actor,minutes=10){
 const workflowUrl=workflow=>hrmsUrl+'?hrWorkflow='+workflow+'#Employee%20Master';
 const mtMenu=()=>({inline_keyboard:cmllHrEnabled()?[
  ...workflowChatIds.map(bot=>[{text:workflowChats[bot].title,url:workflowUrl(workflowChats[bot].workflow)}]),
- [{text:'Link in HRMS',url:hrmsUrl+'#Approval%20Master'}]
+ [{text:'Link in HRMS',url:hrmsUrl+'#Telegram%20Hierarchy'}]   /* where Connect my account is (it was Approval Master, which has no connect button) */
 ]:[
  [{text:'Leave & Approvals',url:hrmsUrl+'#Employee%20Master'}],
  [{text:'Vehicle Trial Results',callback_data:'mt:trial'}],
@@ -1536,7 +1539,16 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     }
    }
    const workflowName=bot==='leave-request'?'Leave Request':bot==='employee-track'?'Employee Track':'Trial Status';
-   if(!link||link.bot!==bot){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:`This link has expired or was already used. Ask HR for a new ${workflowName} link.`,bot};if(mt)menu={chat:msg.chat.id,text:'This link has expired or was already used. Request a new link in HRMS.'};return;}
+   if(!link||link.bot!==bot){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:`This link has expired or was already used. Ask HR for a new ${workflowName} link.`,bot};if(mt){   /* a link works once: say whether this Telegram is connected already, else how to get a new one */
+     const mine=(await db.query(`SELECT actor,${connectedColumn} AS on_bot FROM hr_telegram_accounts WHERE telegram_user_id=$1`,[String(msg.from.id)])).rows[0];
+     if(mine&&!mine.on_bot){   /* a Telegram account HR already knows (from an earlier HR bot) joins anyway, as on the Leave Request bot */
+      await db.query(`UPDATE hr_telegram_accounts SET ${connectedColumn}=true,linked_at=now() WHERE actor=$1`,[mine.actor]);
+      await db.query("UPDATE hr_telegram_outbox SET next_attempt=now(),state='PENDING',attempts=0,last_error=NULL WHERE actor=$1 AND (bot IN ('leave','trial','joining','mt') OR ($2 AND bot='nagpur')) AND state IN ('PENDING','FAILED')",[mine.actor,cmllHrEnabled()]);
+      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINKED','telegram',NULL,$2)",[mine.actor,{bot,telegram:String(msg.from.id),first:false,spentLink:true}]);
+      await queueTelegram(db,'mt-linked:'+update.update_id,[mine.actor],`${name} is connected. Your HR notifications will appear here.`,'mt',mtMenu());return;
+     }
+     menu={chat:msg.chat.id,text:mine?.on_bot?`${name} is already connected to this Telegram account. Nothing more is needed: your HR notifications will appear here.`:MT_LINK_SPENT};}
+    return;}
    const taken=(await db.query('SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 OR chat_id=$1',[String(msg.from.id)])).rows[0];
    if(taken&&taken.actor!==link.actor){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS login.',bot};if(mt)menu={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS account.'};return;}
    /* Security audit, 8 Dec 2026, finding 1: a link never replaces the Telegram a login already has. Before this, any HR login

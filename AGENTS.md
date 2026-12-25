@@ -1,3 +1,13 @@
+# CMLLHRBOT: a connect link that no longer works (25 December 2026)
+
+Asked on 25 December 2026, with CMLLHRBOT answering "This link has expired or was already used. Request a new link in HRMS.": "The connect link is not working, fix it - also let me know why these four options are showing". The cause was not seen on the live data: a fresh link was tried on a stand-in database and connects. What follows is the build's choice.
+
+- **The four buttons** are CMLLHRBOT's menu (`mtMenu` in `server/telegram.mjs`), sent with every answer: Trial Status, Employee Track, Leave Request (each opens that work in HRMS) and Link in HRMS.
+- **Link in HRMS** opens Telegram Hierarchy, where Connect my account is. It opened Approval Master, which has no connect button.
+- **A link that no longer works** (`MT_LINK_SPENT`): a Telegram already connected is told so; a Telegram account HR Pulse already knows from an earlier HR bot is connected anyway (as on the Leave Request bot, 20 Nov 2026; audit `TELEGRAM_LINKED` with `spentLink`); anybody else is told why a link stops and where to make a new one. The rule of 8 December 2026 stands: a link never replaces the Telegram a login already has.
+- **A person's own link** lasts 1 hour (was 10 minutes) and the screens say it works once; CMLLHRBOT › Connect my account also shows the link to copy to the phone.
+- `server/telegram.test.mjs` checks it. Not tried on the live bot.
+
 # Employee form: the Site HR's one OTP takes all ticked employees (25 December 2026)
 
 Asked on 25 December 2026 by a Site HR, on HR Analytics › Overview › Waiting for OTP: Site HR and RHR, after ticking two employees gave "The Site HR's OTP is asked one employee at a time": "If I select multiple people I am receiving multiple OTP. What I need is, if I select multiple persons, still one OTP for all, only for the selected persons", "for that persons who has access now". Told that it replaces the owner's words of 22–23 Dec ("only rhr can do multiple sanction with single otp") and asked whether the owner had agreed: "Yes, owner agreed. Build one OTP for all ticked employees of a Site HR".
