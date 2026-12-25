@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {FilePenLine,IdCard,ListPlus,RefreshCw,Send,ShieldCheck} from 'lucide-react';
+import {FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
 
@@ -12,7 +12,7 @@ import {departmentStructureFor} from './joiningDepartments';
 
 type Values={designation:string;department:string;category:string;workingHours:string;resident:string;uan:string;pan:string;bankName:string;ifscCode:string;branch:string;accountNo:string;vtcNo:string;vtcTill:string;refType:string;refName:string};
 export type OtpBatch={id:string;step?:'SITE'|'RHR';sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
-type Waiting={id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;fields:string[];values:Partial<Values>;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
+type Waiting={id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Partial<Values>;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
 type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 type Kept={waiting:true;id:string;stage?:'SITE'|'RHR';siteHr?:string|null;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
 export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
@@ -24,6 +24,8 @@ export const otpWords=(out:OtpResult&{forwarded?:{code:string;name:string;rhr:st
   :[out.saved.length?`RHR's OTP accepted: saved ${out.saved.map(one=>`${one.code} ${one.name}`).join(', ')}. Employee Master now shows it.`:'RHR\'s OTP accepted, but nothing was saved.',
   ...out.refused.map(one=>`Not saved: ${one.code} ${one.name}: ${one.reason}`)].join(' ');
 type Field=keyof Values;
+/* The waiting list's Edit button of a person: the form of that person opens with its boxes open for editing. */
+export const editNext={person:''};
 
 const BOXES:{title:string;fields:[Field,string,{max?:number;hint?:string;upper?:boolean;digits?:boolean;date?:boolean}][]}[]=[
   {title:'Identity and statutory',fields:[['uan','UAN',{max:12,hint:'12 digits',digits:true}],['pan','PAN',{max:10,hint:'e.g. ABCPS1234K',upper:true}]]},
@@ -42,11 +44,12 @@ const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap
    draws this form anew; the panel keeps the typed boxes and hands them back, so they are not lost (25 Dec 2026). */
 export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
-  const [reason,setReason]=useState(''),[backing,setBacking]=useState(false);
+  const [reason,setReason]=useState(''),[backing,setBacking]=useState(false),[editing,setEditing]=useState(false);
   const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState('');
   useEffect(()=>{
-    let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);
-    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');})
+    let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);setEditing(false);
+    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');
+      if(editNext.person===person){editNext.person='';setEditing(Boolean(out.waiting?.mayEdit));}})
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     return()=>{live=false;};
   },[grant,person,again]);
@@ -76,7 +79,10 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     catch(error){setProblem((error as Error).message);setBusy('');}
   }
   const reload=()=>setAgain(count=>count+1);
-  const off=Boolean(busy)||Boolean(view?.person.gone)||(Boolean(wait)&&!sentBack);
+  /* Owner, 25 Dec 2026: a kept change is edited before its OTP is asked (Edit details); never once an OTP was given. */
+  const edit=editing&&Boolean(wait?.mayEdit),open=!wait||sentBack||edit;
+  const stopEdit=()=>{setEditing(false);setProblem('');if(view)setTyped({...view.values,...(wait?.values||{})});};
+  const off=Boolean(busy)||Boolean(view?.person.gone)||!open;
   const noBank=view&&!(view.values.accountNo&&view.values.ifscCode);
   const miss=(field:Field)=>view&&!view.values[field]?' miss':'';
   return <section className="dash-pform" aria-label="Employee form">
@@ -91,15 +97,17 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       {wait&&!sentBack&&<div className="dash-pform-wait" role="group" aria-label={wait.stage==='SITE'?'Waiting for Site HR\'s OTP':'Waiting for RHR\'s OTP'}>
         <p><b>{wait.stage==='SITE'?'Waiting for the Site HR\'s OTP (1st OTP), then the RHR\'s.':`Waiting for RHR's OTP (${rhr}).`}</b> {wait.fields.join(', ')} · asked by {wait.requestedBy} on {wait.at}. The boxes below show the change; it is not in the Employee Master yet.</p>
         {wait.note&&<p className="warn">Not saved at the last OTP: {wait.note}</p>}
-        {wait.batch?<div className="dash-lic-otp">
+        {edit?<p><b>Editing this change.</b> Correct the boxes below, then press Save changes or send the OTP. The corrected change takes the place of this one; nothing is in the Employee Master until the OTP.</p>
+        :wait.batch?<div className="dash-lic-otp">
           <p><ShieldCheck aria-hidden="true"/><span>{wait.batch.step==='SITE'?'1st OTP (Site HR) sent to':'OTP sent to'} <b>{wait.batch.sentTo.join(' / ')}</b> on Telegram, valid till {validTill(wait.batch.expires)}.{wait.batch.count>1?` It is one list of ${wait.batch.count} employees: the OTP saves all of them.`:''}{!wait.batch.mine?` Only ${wait.batch.requestedBy}, who asked, or ${wait.batch.step==='SITE'?'the Site HR':'the RHR'} can enter it.`:''}</span></p>
           {wait.batch.mine&&<><input aria-label="OTP from the RHR" inputMode="numeric" autoComplete="off" name={'pform-otp-'+wait.batch.id} maxLength={6} placeholder="6 digits" value={otp} disabled={Boolean(busy)} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/>
             <button type="button" className="dash-lic-go" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void act('verify',{action:'verify',batch:wait.batch!.id,otp},out=>onSaved(otpWords(out as OtpResult)))}>{busy==='verify'?'Saving…':wait.batch.step==='SITE'?'Verify and send to RHR':'Verify and save'}</button>
             <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:wait.batch!.id},reload)}>Cancel this request</button></>}
         </div>:<div className="dash-pform-foot">
+          {wait.mayEdit&&<button type="button" disabled={Boolean(busy)} onClick={()=>setEditing(true)}><Pencil aria-hidden="true"/>Edit details</button>}
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)} onClick={()=>void act('send',{action:'send',ids:[wait.id]},reload)}><Send aria-hidden="true"/>{busy==='send'?'Sending…':wait.stage==='SITE'?'Send OTP to Site HR':'Send OTP to RHR'}</button>
           <span>{wait.stage==='SITE'?'Or send it with others of this site from "Waiting for OTP" under Serial No. 1: one OTP of the Site HR for all ticked.':'Or send it with others from "Waiting for OTP" under Serial No. 1.'}</span></div>}
-        {wait.mayReject&&(backing?<div className="dash-lic-otp" role="group" aria-label="Send back with a reason">
+        {!edit&&wait.mayReject&&(backing?<div className="dash-lic-otp" role="group" aria-label="Send back with a reason">
           <input aria-label="Reason for sending back" maxLength={300} placeholder="Reason (needed)" value={reason} disabled={Boolean(busy)} onChange={event=>setReason(event.target.value)}/>
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)||reason.trim().length<5} onClick={()=>void act('reject',{action:'reject',ids:[wait.id],reason},()=>onSaved(`Sent back with the reason: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was saved.`))}>{busy==='reject'?'Sending back…':'Send back'}</button>
           <button type="button" disabled={Boolean(busy)} onClick={()=>setBacking(false)}>Close</button></div>
@@ -139,10 +147,11 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           {onLicence&&!view.person.gone&&<button type="button" disabled={Boolean(busy)} onClick={onLicence}><IdCard aria-hidden="true"/>{view.licence.dlTillLabel?'Update licence':'Enter licence'}</button>}
         </div></>}
       <div className="dash-pform-foot">
-        {(!wait||sentBack)&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
-          <button type="button" disabled={off||!changed.length} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':'Keep in waiting list'}</button></>}
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+          <button type="button" disabled={off||!changed.length} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
+          {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
-        {(!wait||sentBack)&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
+        {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
       </div>
     </>}
     {problem&&<p className="error" role="alert">{problem}</p>}

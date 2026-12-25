@@ -9,8 +9,8 @@ afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
 const values={designation:'TIPPER DRIVER',department:'',category:'',workingHours:'',resident:'',uan:'',pan:'',bankName:'',ifscCode:'',branch:'',accountNo:'',vtcNo:'',vtcTill:'',refType:'',refName:''};
 
-function server({form=true,refuse='',licence=false}={}){
-  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let saved=false,kept='';
+function server({form=true,refuse='',licence=false,start=''}={}){
+  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let saved=false,kept=start;
   const batch={id:'b1',sentTo:['Virat Singh'],count:1,requestedBy:'HR One',expires:'2026-12-21T06:15:00.000Z',triesLeft:5,mine:true};
   const bank={bankName:'State Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'};
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
@@ -19,7 +19,7 @@ function server({form=true,refuse='',licence=false}={}){
       sections:[{title:'Identity and statutory',items:[{label:'Bank account',value:saved?'On record':'Missing',tone:saved?'good':'warn'}]}],...(form?{form:'p1'}:{})}});
     if(url.includes('person-form')&&method==='GET')return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
       values:saved?{...values,...bank}:values,line:3,form:null,referenceTypes:['Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
-      waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',batch:kept==='sent'?batch:null}:null,...(licence?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
+      waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',mayEdit:kept==='kept',batch:kept==='sent'?batch:null}:null,...(licence?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
     if(url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',designation:'TIPPER DRIVER',dlNo:'',dlTill:'',dlTillLabel:''},rhr:['Virat Singh'],pending:null,minutes:15,today:'2026-12-21',firstEntry:true});
     if(url.includes('licence-updates')&&body?.action==='request')return Response.json({saved:true,first:true,code:'CMLL90011',name:'SAMPLE DRIVER',dlNo:'MH34 20240091234',dlTill:'2046-12-20',dlTillLabel:'20-12-2046'});
     if(url.includes('person-form')){
@@ -143,4 +143,32 @@ it('boxes typed in the form are still there after a licence is saved from it, an
   await waitFor(()=>expect((within(form).getByLabelText(/Reference name/) as HTMLInputElement).value).toBe('TRANSFER FROM LALPET'));
   fireEvent.click(within(form).getByRole('button',{name:/Send OTP to/}));
   await waitFor(()=>expect(calls.some(call=>call.url.includes('person-form')&&(call.body?.fields as Record<string,string>|undefined)?.refName==='TRANSFER FROM LALPET')).toBe(true));
+});
+
+/* Owner, 25 Dec 2026: "before sending for otp user should be able to edit employee details - give edit button for each
+   person - but after otp confirmation that button should not display". */
+it('a kept change is edited with Edit details before its OTP is asked; the button is gone once an OTP is out',async()=>{
+  const calls=server({start:'kept'});panel();
+  let wait=await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'});
+  const form=screen.getByRole('region',{name:'Employee form'});
+  expect((within(form).getByLabelText(/^Bank name/) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(within(wait).getByRole('button',{name:'Edit details'}));
+  expect(wait.textContent).toContain('Editing this change.');
+  const bank=within(form).getByLabelText(/^Bank name/) as HTMLInputElement;
+  expect(bank.disabled).toBe(false);expect(bank.value).toBe('State Bank');
+  // Cancel edit puts the kept change back and locks the boxes.
+  fireEvent.change(bank,{target:{value:'Wrong Bank'}});
+  fireEvent.click(within(form).getByRole('button',{name:'Cancel edit'}));
+  expect((within(form).getByLabelText(/^Bank name/) as HTMLInputElement).value).toBe('State Bank');
+  expect((within(form).getByLabelText(/^Bank name/) as HTMLInputElement).disabled).toBe(true);
+  fireEvent.click(within(wait).getByRole('button',{name:'Edit details'}));
+  fireEvent.change(within(form).getByLabelText(/^Bank name/),{target:{value:'Punjab National Bank'}});
+  fireEvent.click(within(form).getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('Kept in the waiting list'));
+  // The whole corrected change is sent: it takes the place of the one that waited.
+  expect(calls.find(call=>call.method==='POST')!.body).toEqual({person:'p1',line:3,form:null,fields:{bankName:'Punjab National Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'}});
+  wait=await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'});
+  fireEvent.click(within(wait).getByRole('button',{name:'Send OTP to RHR'}));
+  await within(await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'})).findByLabelText('OTP from the RHR');
+  expect(screen.queryByRole('button',{name:'Edit details'})).toBeNull();
 });

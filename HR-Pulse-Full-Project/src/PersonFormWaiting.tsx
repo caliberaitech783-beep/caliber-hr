@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {ChevronDown,ChevronUp,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import type {ListSpec} from './Dashboard';
-import {otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
+import {editNext,otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
 
 /* Waiting for RHR's OTP, under Serial No. 1 A (owner, 21 Dec 2026, on the employee form: "while updating the employee
    data here also i need otp to rhr … how will you keep the OTP single or bulk"; shown Person-Form-OTP-Preview.html,
@@ -17,7 +17,7 @@ import {otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
    A licence row has no stage: it is at the RHR. */
 type Stage='SITE'|'RHR'|'BACK';
-type Row={id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;region?:string;group?:string};
+type Row={id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
 type Contact={name:string;mobile:string};
 type Approvers={site:string;siteHr:Contact|null;rhr:Contact[]};
 type Data={max:number;minutes:number;rows:Row[];batches:OtpBatch[];approvers?:Approvers[]};
@@ -165,12 +165,14 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)||reason.trim().length<5} onClick={()=>sendBack(back)}>{busy==='reject'?'Sending back…':'Send back'}</button>
           <button type="button" disabled={Boolean(busy)} onClick={()=>setBack(null)}>Close</button></div>}
         <div className="dash-scroll"><table className="dash-table" data-smart-print="print" data-smart-print-list={words.print}>
-          <thead><tr><th>Tick</th><th>Employee code</th><th>Name</th><th>Site</th>{byRegion&&<><th>Region</th><th>Category</th></>}<th>RHR</th><th>{words.what}</th><th>Asked by</th><th>Kept on</th><th>Status</th><th>Remove</th></tr></thead>
+          <thead><tr><th>Tick</th><th>Employee code</th><th>Name</th><th>Site</th>{byRegion&&<><th>Region</th><th>Category</th></>}<th>RHR</th><th>{words.what}</th><th>Asked by</th><th>Kept on</th><th>Status</th><th>Edit</th><th>Remove</th></tr></thead>
           <tbody>{listed.map(row=><tr key={row.id}>
             <td>{tickable(row)&&<input type="checkbox" aria-label={`Tick ${row.code} ${row.name}`} checked={ticked.has(row.id)} disabled={Boolean(busy)} onChange={event=>tick(row.id,event.target.checked)}/>}</td>
             <td>{row.code}</td><td><button type="button" className="dash-link" title="Open the employee's card and form" onClick={()=>open({k:'person',id:row.person})}>{row.name}</button></td>
             <td>{row.site}</td>{byRegion&&<><td>{row.region||'No region'}</td><td>{row.group||'Other staff'}</td></>}<td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}</td><td>{row.requestedBy}</td><td>{row.at}</td>
             <td>{stageChip(row)}{row.mayReject&&<> <button type="button" className="dash-link" aria-label={`Send back ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{setBack([row.id]);setReason('');}}>Send back</button></>}</td>
+            {/* Owner, 25 Dec 2026: an Edit button for each person, only until an OTP is asked or given for the change. */}
+            <td>{row.mayEdit&&<button type="button" className="dash-link" aria-label={`Edit the details of ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{editNext.person=row.person;open({k:'person',id:row.person});}}>Edit</button>}</td>
             <td><button type="button" className="dash-link" aria-label={`Remove the change of ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>void act('remove',{action:'remove',id:row.id},()=>{setSaid(`Removed from the waiting list: ${row.fields.join(', ')} of ${row.code} ${row.name}. Nothing was changed.`);reload();})}>Remove</button></td>
           </tr>)}</tbody></table></div>
       </>:<p className="dash-empty">{words.empty}</p>}
