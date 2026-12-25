@@ -344,6 +344,38 @@ const LINK_REFUSED='This HRMS login is already connected to another Telegram acc
 const LINK_REFUSED_WARNING='⚠️ Someone opened a connect link for your Caliber HR login from another Telegram account. It was refused and nothing changed. If this was not you, tell the HR administrator.';
 /* Told when a CMLLHRBOT / MT HR link no longer works (25 Dec 2026). */
 export const MT_LINK_SPENT='This connect link no longer works. A link works one time only, and stops when it was already opened (also from another phone or PC), when it is older than its time limit, or after Disconnect.\n\nTo connect: sign in to HRMS → Telegram Hierarchy → CMLLHRBOT → Connect my account, then open the new link on this phone and press Start.';
+/* Told on CMLLHRBOT to a Telegram that HR Pulse cannot name (25 Dec 2026): pressing Start alone connects nobody, and the menu under
+   the old welcome line read as if it had. */
+export const MT_NOT_CONNECTED='⚠️ This Telegram is NOT connected to HR Pulse yet, so no OTP or approval will come here.\n\nTo connect: sign in to HRMS → Telegram Hierarchy → CMLLHRBOT → Connect my account (or ask HR for your personal invite link), open that link on this phone and press Start. You are connected only when this chat says "is connected".';
+/* A Telegram account HR Pulse already knows (from an earlier HR bot) joins the main bot, on record (25 Dec 2026). */
+async function joinMainBot(db,actor,telegram,detail){
+ const done=await db.query(`UPDATE hr_telegram_accounts SET ${mainBotConnectionColumn()}=true,linked_at=now() WHERE actor=$1 AND telegram_user_id=$2 AND NOT ${mainBotConnectionColumn()}`,[actor,String(telegram)]);
+ if(done.rowCount===0)return false;
+ await db.query("UPDATE hr_telegram_outbox SET next_attempt=now(),state='PENDING',attempts=0,last_error=NULL WHERE actor=$1 AND (bot IN ('leave','trial','joining','mt') OR ($2 AND bot='nagpur')) AND state IN ('PENDING','FAILED')",[actor,cmllHrEnabled()]);
+ await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINKED','telegram',NULL,$2)",[actor,{bot:'mt',telegram:String(telegram),first:false,...detail}]);
+ return true;
+}
+/* Whether the main bot can write to this Telegram: true only when that Telegram has started the bot and not blocked it.
+   "typing…" shows for a few seconds; no message is sent. */
+async function mainBotReaches(chat,signal){
+ try{const r=await fetch(`https://api.telegram.org/bot${botToken('mt')}/sendChatAction`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chat,action:'typing'}),signal});return (await r.json())?.ok===true;}
+ catch{return false;}
+}
+/* People who pressed Start on CMLLHRBOT without a connect link stayed "Not connected" although the bot could reach them
+   (25 Dec 2026). For logins whose Telegram HR Pulse already holds, ask Telegram; those the bot reaches are connected, on record.
+   Never throws and never holds a database connection while Telegram is asked. */
+export async function reconcileMainBot(pool,actors,reaches=mainBotReaches){
+ try{
+  if(!cmllHrEnabled()||!actors.length)return [];
+  const rows=(await pool.query('SELECT actor,telegram_user_id FROM hr_telegram_accounts WHERE NOT cmll_hr_connected AND actor = ANY($1) ORDER BY actor LIMIT 80',[actors])).rows;
+  const signal=AbortSignal.timeout(7000),joined=[];
+  for(let i=0;i<rows.length;i+=10)await Promise.all(rows.slice(i,i+10).map(async row=>{
+   if(!await reaches(row.telegram_user_id,signal))return;
+   if(await joinMainBot(pool,row.actor,row.telegram_user_id,{startedWithoutLink:true}))joined.push(row.actor);
+  }));
+  return joined;
+ }catch(error){console.error('CMLLHRBOT connection check failed',error instanceof Error?error.message:error);return [];}
+}
 const linkMadeFor=(db,profile,login,bot)=>login===profile.actor?null:db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINK_MADE','telegram',NULL,$2)",[profile.actor,{login,bot}]);
 const trialSiteNames=()=>hierarchyTemplates.filter(t=>!t.code.startsWith('CMLL-')).map(t=>t.name);
 /* A person's own link lasts an hour (25 Dec 2026; it was 10 minutes, and a link left open on the page had expired by the time it was pressed). */
@@ -627,6 +659,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
      return link;
     });
    }
+   await reconcileMainBot(pool,[...people.keys()]);
    const accounts=(await pool.query('SELECT actor FROM hr_telegram_accounts WHERE cmll_hr_connected AND actor = ANY($1)',[[...people.keys()]])).rows;
    const linked=new Set(accounts.map(a=>a.actor));
    const deliveries=(await pool.query("SELECT id,actor,state,last_error FROM hr_telegram_outbox WHERE bot='mt' ORDER BY id DESC LIMIT 30")).rows;
@@ -1511,8 +1544,10 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const token=String(msg.text||'').match(/^\/start(?:@\w+)? ([A-Za-z0-9_-]{32})$/)?.[1];
    if(mt&&!token){
     if(/^\/(start|help)(?:@\w+)?(?: menu)?$/.test(String(msg.text||''))){
-     const account=(await db.query(`SELECT ${connectedColumn} AS mt_hr_enabled FROM hr_telegram_accounts WHERE telegram_user_id=$1`,[String(msg.from.id)])).rows[0];
-     menu={chat:msg.chat.id,text:account?.mt_hr_enabled?`${name} is connected. Choose a workflow below.`:`Welcome to ${name}. For notifications, open Telegram Hierarchy in HRMS and connect your account.`};
+     const account=(await db.query(`SELECT actor,${connectedColumn} AS mt_hr_enabled FROM hr_telegram_accounts WHERE telegram_user_id=$1`,[String(msg.from.id)])).rows[0];
+     /* Start without a link: a Telegram HR Pulse already knows is connected, as with a spent link; anybody else is told plainly it is not. */
+     if(account&&!account.mt_hr_enabled&&await joinMainBot(db,account.actor,msg.from.id,{startedWithoutLink:true})){await queueTelegram(db,'mt-linked:'+update.update_id,[account.actor],`${name} is connected. Your HR notifications will appear here.`,'mt',mtMenu());return;}
+     menu={chat:msg.chat.id,text:account?`${name} is connected. Choose a workflow below.`:MT_NOT_CONNECTED};
     }
     return;
    }
@@ -1542,9 +1577,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(!link||link.bot!==bot){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:`This link has expired or was already used. Ask HR for a new ${workflowName} link.`,bot};if(mt){   /* a link works once: say whether this Telegram is connected already, else how to get a new one */
      const mine=(await db.query(`SELECT actor,${connectedColumn} AS on_bot FROM hr_telegram_accounts WHERE telegram_user_id=$1`,[String(msg.from.id)])).rows[0];
      if(mine&&!mine.on_bot){   /* a Telegram account HR already knows (from an earlier HR bot) joins anyway, as on the Leave Request bot */
-      await db.query(`UPDATE hr_telegram_accounts SET ${connectedColumn}=true,linked_at=now() WHERE actor=$1`,[mine.actor]);
-      await db.query("UPDATE hr_telegram_outbox SET next_attempt=now(),state='PENDING',attempts=0,last_error=NULL WHERE actor=$1 AND (bot IN ('leave','trial','joining','mt') OR ($2 AND bot='nagpur')) AND state IN ('PENDING','FAILED')",[mine.actor,cmllHrEnabled()]);
-      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_LINKED','telegram',NULL,$2)",[mine.actor,{bot,telegram:String(msg.from.id),first:false,spentLink:true}]);
+      await joinMainBot(db,mine.actor,msg.from.id,{spentLink:true});
       await queueTelegram(db,'mt-linked:'+update.update_id,[mine.actor],`${name} is connected. Your HR notifications will appear here.`,'mt',mtMenu());return;
      }
      menu={chat:msg.chat.id,text:mine?.on_bot?`${name} is already connected to this Telegram account. Nothing more is needed: your HR notifications will appear here.`:MT_LINK_SPENT};}

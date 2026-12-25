@@ -44,7 +44,7 @@ export default function CmllBotConnections({grant}:{grant:string}){
   <section className="data-card">
    <div className="am-bar"><div><h2>CMLLHRBOT</h2>{account&&<span className={`am-pill ${mine?'ok':'warn'}`}>Your connection: {mine?'Connected':'Not connected'}</span>}</div>
     <div>{account?.mtName==='CMLL HR'&&account.mtConfigured&&!account.mtConnected&&<button type="button" disabled={busy} onClick={()=>void link()}>Connect my account</button>}<button type="button" onClick={()=>void refresh()}>Refresh connections</button></div></div>
-   <p className="help-text">Connect your Telegram account once for all assigned approval roles.</p>
+   <p className="help-text">Connect your Telegram account once for all assigned approval roles. Pressing Start in the bot alone does not connect a new person: they open their connect link or invite. Refresh connections also checks who the bot can already reach.</p>
    {error&&<p className="error" role="alert">{error}</p>}
    {invite&&(invite.actor
     ?<label className="am-field">Personal invite for {invite.actor}<input readOnly value={invite.url} onFocus={event=>event.currentTarget.select()}/></label>

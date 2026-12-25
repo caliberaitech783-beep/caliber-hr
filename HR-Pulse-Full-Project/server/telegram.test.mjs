@@ -116,7 +116,7 @@ test('leave templates distinguish intermediate approval and include verified dec
  const submitted=leaveMessage(record,'SUBMITTED',{siteName:'Jayant OB'});assert.match(submitted,/🏢 Site Name: Jayant OB/);assert.match(submitted,/Awaiting Site HR/);assert.doesNotMatch(submitted,/Approved By/);
 });
 import {nextApproval} from './joining-hierarchy.mjs';
-import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT} from './telegram.mjs';
+import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT,MT_NOT_CONNECTED,reconcileMainBot} from './telegram.mjs';
 test('legacy leave routes require one director before final Regional HR',async()=>{
  for(const code of ['CMLL-CO','CMLL-HO','NCL-JAYANT']){
   const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data:{siteHr:'hod',regionalHr:'hr',directors:['director'],enabled:true}}]})},'site');
@@ -501,4 +501,46 @@ test('a spent CMLLHRBOT link from an unknown Telegram says how to get a new one,
  assert.equal(sent.length,1);assert.equal(sent[0].text,MT_LINK_SPENT);
  assert.match(JSON.stringify(sent[0].reply_markup),/#Telegram%20Hierarchy/);assert.doesNotMatch(JSON.stringify(sent[0].reply_markup),/#Approval%20Master/);
  assert.ok(!writes.some(([s])=>s.startsWith('UPDATE hr_telegram_accounts')||s.startsWith('INSERT INTO hr_telegram_accounts')));
+});
+
+/* 25 Dec 2026: a person who pressed Start on CMLLHRBOT without a connect link stayed "Not connected" in Telegram Hierarchy. */
+const plainMtStart=async account=>{const keep={};for(const [k,v] of Object.entries({TELEGRAM_MT_BOT_TOKEN:'mt',TELEGRAM_MT_BOT_USERNAME:'CMLLHRBOT',TELEGRAM_MT_WEBHOOK_SECRET:'mt-secret'})){keep[k]=process.env[k];process.env[k]=v;}
+ const writes=[],sent=[];
+ const db={release(){},async query(s,v){writes.push([s,v]);if(s.startsWith('INSERT INTO hr_telegram_mt_updates'))return {rowCount:1};
+  if(s.startsWith('SELECT actor,cmll_hr_connected AS mt_hr_enabled'))return {rows:account?[account]:[]};
+  return {rows:[],rowCount:1};}};
+ const realFetch=globalThis.fetch;globalThis.fetch=async(url,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({ok:true}));};
+ try{await createTelegram({connect:async()=>db}).telegramWebhook('mt-secret',{update_id:78,message:{chat:{type:'private',id:555},from:{id:555},text:'/start'}},'mt');}
+ finally{globalThis.fetch=realFetch;for(const [k,v] of Object.entries(keep))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+ return {writes,sent};};
+test('Start on CMLLHRBOT without a link connects a Telegram account HR already knows, on record',async()=>{
+ const {sent,writes}=await plainMtStart({actor:'sitehr',mt_hr_enabled:false});
+ assert.deepEqual(sent,[]);
+ assert.ok(writes.some(([s,v])=>s.startsWith('UPDATE hr_telegram_accounts SET cmll_hr_connected=true')&&v[0]==='sitehr'&&v[1]==='555'));
+ assert.ok(writes.some(([s,v])=>s.includes("'TELEGRAM_LINKED'")&&v[0]==='sitehr'&&v[1].startedWithoutLink===true));
+ assert.ok(writes.some(([s,v])=>s.startsWith('INSERT INTO hr_telegram_outbox')&&v[1]==='sitehr'&&/CMLL HR is connected/.test(v[2])));
+});
+test('Start on CMLLHRBOT without a link from an unknown Telegram says plainly that it is not connected',async()=>{
+ const {sent,writes}=await plainMtStart(null);
+ assert.equal(sent.length,1);assert.equal(sent[0].text,MT_NOT_CONNECTED);assert.match(sent[0].text,/NOT connected/);
+ assert.ok(!writes.some(([s])=>s.startsWith('UPDATE hr_telegram_accounts')||s.startsWith('INSERT INTO hr_telegram_accounts')));
+ const on=await plainMtStart({actor:'sitehr',mt_hr_enabled:true});
+ assert.match(on.sent[0].text,/CMLL HR is connected/);assert.ok(!on.writes.some(([s])=>s.startsWith('UPDATE hr_telegram_accounts')));
+});
+test('the CMLLHRBOT list connects the logins the bot can already reach, and only those',async()=>{
+ const keep={};for(const [k,v] of Object.entries({TELEGRAM_MT_BOT_TOKEN:'mt',TELEGRAM_MT_BOT_USERNAME:'CMLLHRBOT',TELEGRAM_MT_WEBHOOK_SECRET:'mt-secret'})){keep[k]=process.env[k];process.env[k]=v;}
+ const writes=[],asked=[];
+ const pool={async query(s,v){writes.push([s,v]);
+  if(s.startsWith('SELECT actor,telegram_user_id FROM hr_telegram_accounts WHERE NOT cmll_hr_connected'))return {rows:[{actor:'manohar',telegram_user_id:'11'},{actor:'never',telegram_user_id:'22'}]};
+  return {rows:[],rowCount:1};}};
+ try{
+  assert.deepEqual(await reconcileMainBot(pool,['manohar','never','nobody'],async chat=>{asked.push(chat);return chat==='11';}),['manohar']);
+  assert.deepEqual(asked,['11','22']);
+  const updates=writes.filter(([s])=>s.startsWith('UPDATE hr_telegram_accounts SET cmll_hr_connected=true'));
+  assert.equal(updates.length,1);assert.deepEqual(updates[0][1],['manohar','11']);
+  assert.ok(writes.some(([s,v])=>s.includes("'TELEGRAM_LINKED'")&&v[0]==='manohar'&&v[1].startedWithoutLink===true));
+  assert.deepEqual(await reconcileMainBot({async query(){throw new Error('down');}},['manohar']),[]);   /* never stops the list */
+  delete process.env.TELEGRAM_MT_BOT_USERNAME;
+  assert.deepEqual(await reconcileMainBot(pool,['manohar'],async()=>{throw new Error('must not be asked');}),[]);
+ }finally{for(const [k,v] of Object.entries(keep))if(v===undefined)delete process.env[k];else process.env[k]=v;}
 });

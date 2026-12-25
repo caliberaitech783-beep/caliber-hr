@@ -1,3 +1,12 @@
+# CMLLHRBOT: connected in Telegram but "Not connected" in Telegram Hierarchy (25 December 2026)
+
+Asked on 25 December 2026, with Telegram Hierarchy › CMLLHRBOT showing manoharsheshraodeoke "Not connected": "Manohar is connected with telegram but its still not showing connected in the system - please check and fix this issue for all who has connected with telegram. this issue should not be repeat again." The live table was not read; the cause below is from the code.
+
+- **The cause found**: a login is Connected only when a connect link or invite is opened (`cmll_hr_connected`). Pressing Start in CMLLHRBOT without a link wrote nothing, yet the bot answered with its menu, which reads as connected.
+- **Start without a link** (`telegramWebhook`, `joinMainBot` in `server/telegram.mjs`): a Telegram account HR Pulse already knows from an earlier HR bot is connected, as with a spent link (audit `TELEGRAM_LINKED` with `startedWithoutLink`). A Telegram it cannot name is told plainly it is NOT connected and how to connect (`MT_NOT_CONNECTED`).
+- **Everybody already in that state** (`reconcileMainBot`): when the CMLLHRBOT list is opened or Refresh connections is pressed, each listed login that is not connected but whose Telegram is on record is checked with Telegram (`sendChatAction`, "typing…", no message); those the bot can reach are connected, on record. Up to 80 a read, 7 seconds in all, never stops the list.
+- **Not solved by this**: a person who never opened any HR Pulse link from that Telegram (HR Pulse cannot know whose Telegram it is: they need the invite), and a hierarchy that names another username than the one the person signs in with. The rule of 8 December 2026 stands.
+- `server/telegram.test.mjs` checks it. Not tried on the live bot.
 # CMLLHRBOT: a connect link that no longer works (25 December 2026)
 
 Asked on 25 December 2026, with CMLLHRBOT answering "This link has expired or was already used. Request a new link in HRMS.": "The connect link is not working, fix it - also let me know why these four options are showing". The cause was not seen on the live data: a fresh link was tried on a stand-in database and connects. What follows is the build's choice.
