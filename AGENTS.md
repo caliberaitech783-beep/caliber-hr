@@ -1,3 +1,13 @@
+# Employee form: a kept change is edited until an OTP is asked or given (25 December 2026)
+
+Asked on 25 December 2026, with the form of a Majri OB tipper driver waiting for the Site HR's OTP: "Need Edit Option for each employee - before sending for otp user should be able to edit employee details - give edit button for each person - but after otp confirmation that button should not display."
+
+- **On the form** (`src/PersonForm.tsx`): a change that waits has **Edit details** beside Send OTP. It opens the boxes with the kept change in them; **Save changes** (or Send OTP) keeps the corrected change in place of the one that waited, **Cancel edit** puts the kept change back. Nothing is in the Employee Master before the OTPs, as before.
+- **In the waiting list** (`src/PersonFormWaiting.tsx`): an **Edit** column, one button a person; it opens the person's card with the form already open for editing (`editNext`).
+- **When** (`mayEdit` in `server/person-form.mjs`, sent on the form's `waiting` and on each list row): only while no OTP is out for the change and no OTP was given for it. An OTP out: no button until Cancel this request. After the Site HR's OTP (`site_hr_ok`): no button, and the server refuses a new change over it (409); the RHR sends it back with a reason, or it is removed and filled again. After the RHR's OTP the change is saved and no longer waits. A change sent back is corrected on the form as before.
+- The build's choices: no Edit while an OTP is out (the OTP message names the old values); the edited change is a new request by whoever edited it, so its first step follows that login (`firstStage`).
+- `server/person-form.test.mjs` and `src/PersonForm.test.tsx` check it. Not looked at in a browser or on the live data.
+
 # CMLLHRBOT: connected in Telegram but "Not connected" in Telegram Hierarchy (25 December 2026)
 
 Asked on 25 December 2026, with Telegram Hierarchy › CMLLHRBOT showing manoharsheshraodeoke "Not connected": "Manohar is connected with telegram but its still not showing connected in the system - please check and fix this issue for all who has connected with telegram. this issue should not be repeat again." The live table was not read; the cause below is from the code.

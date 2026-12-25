@@ -229,6 +229,10 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     triesLeft: Math.max(0, PERSON_OTP_TRIES - row.wrong), mine: actorOf(profile) === norm(row.requested_by) || row.rhr.some(r => norm(r.username) === actorOf(profile))});
 
   const stageOf = row => row.stage || STAGE_RHR;
+  /* Owner, 25 Dec 2026: "before sending for otp user should be able to edit employee details … after otp confirmation that
+     button should not display". A kept change is edited on the form only while no OTP was asked for it and none was given:
+     not while an OTP is out (cancel the request first), and not once the Site HR's OTP has passed it on to the RHR. */
+  const mayEdit = (row, out) => stageOf(row) !== STAGE_BACK && !row.site_hr_ok && !out;
   /** May this login send the change back: the Site HR at the 1st OTP, the RHR at the 2nd. */
   const mayReject = (profile, row) => stageOf(row) === STAGE_SITE ? Boolean(actorOf(profile)) && norm(siteHrOf(row.site_code)?.username) === actorOf(profile)
     : stageOf(row) === STAGE_RHR && personFormRhr(row.site_code).some(r => norm(r.username) === actorOf(profile));
@@ -250,7 +254,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     for (const row of mine) if (!contacts.has(row.site_name)) contacts.set(row.site_name, {site: row.site_name, ...approversOf(list, row.site_code)});
     return {max: PERSON_OTP_MAX, minutes: PERSON_OTP_MINUTES, approvers: [...contacts.values()],
       rows: mine.map(row => ({id: row.id, person: row.person_id, code: row.employee_code, name: row.employee_name, site: row.site_name, rhr: personFormRhr(row.site_code).map(r => r.name), fields: labelsOf(row.changes),
-        stage: stageOf(row), siteHr: siteHrOf(row.site_code)?.name || '', mayReject: mayReject(profile, row),
+        stage: stageOf(row), siteHr: siteHrOf(row.site_code)?.name || '', mayReject: mayReject(profile, row), mayEdit: mayEdit(row, live.has(row.batch_id)),
         region: personFormRegion(row.site_code), group: personFormGroup(byId.get(String(row.person_id))),
         requestedBy: row.requested_name || row.requested_by, at: showTime(row.requested_at), note: row.note || '', batch: live.has(row.batch_id) ? row.batch_id : null})),
       batches: [...count].map(([id, n]) => batchView(live.get(id), profile, n))};
@@ -322,7 +326,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       // The 1st OTP: the Site HR's, when this login is a junior HR of the site; null when the change goes straight to the RHR.
       siteHr: firstStage(actorOf(profile), site?.code || '', siteHrOf) === STAGE_SITE ? siteHrOf(site?.code).name : null,
       // The change waiting for the RHR's OTP: shown to this login because it may edit the form itself.
-      waiting: kept ? {id: kept.id, stage: stageOf(kept), mayReject: mayReject(profile, kept), fields: labelsOf(kept.changes), values: Object.fromEntries(Object.entries(kept.changes).map(([field, change]) => [field, change.to])),
+      waiting: kept ? {id: kept.id, stage: stageOf(kept), mayReject: mayReject(profile, kept), mayEdit: mayEdit(kept, batch), fields: labelsOf(kept.changes), values: Object.fromEntries(Object.entries(kept.changes).map(([field, change]) => [field, change.to])),
         requestedBy: kept.requested_name || kept.requested_by, at: showTime(kept.requested_at), note: kept.note || '', batch: batch ? batchView(batch, profile) : null} : null,
       // The driving licence of a driver or operator, shown on the form; it is changed in the Update licence box (licence-update.mjs).
       licence: needsLicence(person) ? {dlNo: text(person.dlNo), dlTillLabel: showDay(person.dlTill), expired: Boolean(person.dlTill && person.dlTill < indiaDay())} : null};
@@ -386,6 +390,9 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (form && input.form !== form.version) fail('The joining form of this employee changed while the form was open. Close it and open it again.', 409);
       const {before, changed} = plan(line, form, typed, allowed);
       const changes = Object.fromEntries(Object.entries(changed).map(([field, to]) => [field, {from: before[field], to}]));
+      // A change the Site HR's OTP has already passed on is not edited any more: the RHR sends it back, or it is removed.
+      const held = (await db.query(`SELECT stage,site_hr_ok FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' FOR UPDATE`, [key])).rows.find(row => row.site_hr_ok && stageOf(row) !== STAGE_BACK);
+      if (held) fail('The Site HR\'s OTP was already given for the change of this employee, so it cannot be edited. The RHR can send it back with a reason, or remove the change and fill it again.', 409);
       // One change waits per employee: a new one replaces it (an OTP already out no longer saves the old one).
       await db.query(`UPDATE hr_person_form_requests SET status='REPLACED',batch_id=NULL WHERE person_key=$1 AND status='WAITING'`, [key]);
       await db.query(`INSERT INTO hr_person_form_requests(id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes,requested_by,requested_name,requested_at,stage)

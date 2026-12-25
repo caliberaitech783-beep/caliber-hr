@@ -108,6 +108,7 @@ function fake({form=null,siteHr=()=>null,mobiles=[]}={}){
     if(q.startsWith("UPDATE hr_person_form_requests SET stage='BACK'")){const row=requests.find(one=>one.id===params[0]);row.stage='BACK';row.batch_id=null;row.note=params[1];row.rejected=JSON.parse(params[2]);return {};}
     if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED',otp_hash=NULL WHERE id=ANY")){for(const row of batches)if(row.status==='PENDING'&&has(params[0],row.id)){row.status='CANCELLED';row.otp_hash=null;}return {};}
     if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED'")){const row=batches.find(one=>one.id===params[0]);row.status='CANCELLED';row.otp_hash=null;return {};}
+    if(q.startsWith('SELECT stage,site_hr_ok FROM hr_person_form_requests WHERE person_key=$1'))return {rows:requests.filter(row=>waiting(row)&&row.person_key===params[0])};
     if(/^UPDATE|^INSERT|^SELECT \*/.test(q))throw new Error('The stand-in database does not know: '+q.slice(0,90));
     return {rows:[]};
   };
@@ -334,6 +335,33 @@ test('a junior\'s change: the Site HR\'s OTP (one employee), then the RHR\'s for
   assert.equal(rhr.step,'RHR');assert.equal(rhr.count,2);assert.deepEqual(rhr.sentTo,['Virat Singh']);
   const done=await service.personFormSave(virat,{action:'verify',batch:rhr.id,otp:otpOf(rhr.id)});
   assert.equal(done.saved.length,2);assert.equal(updates.length,2);assert.equal(lines.l1.data.branch,'CHANDRAPUR MAIN');
+});
+
+/* Owner, 25 Dec 2026: "before sending for otp user should be able to edit employee details … after otp confirmation that button should not display". */
+test('a kept change is edited until an OTP is asked or given: not while an OTP is out, never after the Site HR\'s OTP',async()=>{
+  const {service,otpOf,later,requests,updates}=fake({siteHr:personFormSiteHr});
+  const a=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'CHANDRAPUR MAIN'}});
+  assert.equal((await service.personForm(hr,get('l1'))).waiting.mayEdit,true);assert.deepEqual((await list(service)).rows.map(row=>row.mayEdit),[true]);
+  // Edited before the OTP: the corrected change takes the place of the first; one change waits.
+  const b=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'WANI'}});
+  assert.equal(requests.find(row=>row.id===a.id).status,'REPLACED');assert.deepEqual((await list(service)).rows.map(row=>[row.id,row.mayEdit]),[[b.id,true]]);
+  assert.equal((await service.personForm(hr,get('l1'))).waiting.values.branch,'WANI');
+  // An OTP is out: no Edit until the request is cancelled.
+  const first=(await service.personFormSave(hr,{action:'send',ids:[b.id]})).batches[0];
+  assert.equal((await service.personForm(hr,get('l1'))).waiting.mayEdit,false);assert.deepEqual((await list(service)).rows.map(row=>row.mayEdit),[false]);
+  await service.personFormSave(hr,{action:'cancel',batch:first.id});
+  assert.equal((await service.personForm(hr,get('l1'))).waiting.mayEdit,true);
+  // The Site HR's OTP is given: no Edit, and the server refuses a new change over it.
+  later(61_000);
+  const again=(await service.personFormSave(hr,{action:'send',ids:[b.id]})).batches[0];
+  await service.personFormSave(manohar,{action:'verify',batch:again.id,otp:otpOf(again.id)});
+  assert.equal((await service.personForm(hr,get('l1'))).waiting.mayEdit,false);assert.deepEqual((await list(service)).rows.map(row=>row.mayEdit),[false]);
+  await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'NAGPUR'}}),error=>error.status===409&&/Site HR's OTP was already given/.test(error.message));
+  assert.equal(requests.find(row=>row.id===b.id).status,'WAITING');assert.equal(updates.length,0);
+  // Sent back by the RHR: it is corrected on the form and sent again, as before.
+  await service.personFormSave(virat,{action:'reject',ids:[b.id],reason:'Wrong branch name'});
+  const c=await service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{branch:'WANI MAIN'}});
+  assert.equal(c.stage,'SITE');assert.equal((await service.personForm(hr,get('l1'))).waiting.mayEdit,true);
 });
 
 test('the Site HR\'s own change and an office\'s go straight to the RHR: one OTP',async()=>{
