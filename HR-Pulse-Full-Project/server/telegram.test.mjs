@@ -116,7 +116,7 @@ test('leave templates distinguish intermediate approval and include verified dec
  const submitted=leaveMessage(record,'SUBMITTED',{siteName:'Jayant OB'});assert.match(submitted,/🏢 Site Name: Jayant OB/);assert.match(submitted,/Awaiting Site HR/);assert.doesNotMatch(submitted,/Approved By/);
 });
 import {nextApproval} from './joining-hierarchy.mjs';
-import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT,MT_NOT_CONNECTED,reconcileMainBot,sameLogin} from './telegram.mjs';
+import {telegramLeaveFlow,additionBot,leaveBot,trialBot,MT_LINK_SPENT,MT_NOT_CONNECTED,reconcileMainBot,sameLogin,mtMoveText} from './telegram.mjs';
 test('legacy leave routes require one director before final Regional HR',async()=>{
  for(const code of ['CMLL-CO','CMLL-HO','NCL-JAYANT']){
   const flow=await telegramLeaveFlow({query:async()=>({rows:[{code,data:{siteHr:'hod',regionalHr:'hr',directors:['director'],enabled:true}}]})},'site');
@@ -553,4 +553,46 @@ test('a username on a route is matched to a look-alike username that is on the b
  assert.equal(sameLogin('manoharsheshraodeoke','deepaknoriya','Deepak Noriya'),false);
  assert.equal(sameLogin('manoharsheshraodeoke','trial:9876543210',''),false);
  assert.equal(sameLogin('amit','amitsingh','Amit Singh'),false);                         /* too short to say */
+});
+
+/* 25 Dec 2026: Manohar's Telegram was on the bot under another login; his own invite answered "already linked to another HRMS account" and stopped. */
+const mtMove=async(update,state)=>{const keep={};for(const [k,v] of Object.entries({TELEGRAM_MT_BOT_TOKEN:'mt',TELEGRAM_MT_BOT_USERNAME:'CMLLHRBOT',TELEGRAM_MT_WEBHOOK_SECRET:'mt-secret'})){keep[k]=process.env[k];process.env[k]=v;}
+ const writes=[],sent=[];
+ const db={release(){},async query(s,v){writes.push([s,v]);if(s.startsWith('INSERT INTO hr_telegram_mt_updates'))return {rowCount:1};
+  if(s.startsWith('DELETE FROM hr_telegram_link_tokens WHERE hash=$1 AND expires_at>now()'))return {rows:state.link?[state.link]:[]};
+  if(s.startsWith('SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 OR chat_id=$1'))return {rows:[{actor:'trial:9876543210'}]};
+  if(s.startsWith('SELECT 1 FROM hr_telegram_accounts WHERE actor=$1'))return {rowCount:state.own?1:0,rows:[]};
+  if(s.startsWith("DELETE FROM hr_telegram_link_tokens WHERE hash=$1 AND bot='mt-move'"))return {rows:state.pending?[{actor:'manohar'}]:[]};
+  if(s.startsWith('DELETE FROM hr_telegram_accounts WHERE (telegram_user_id=$1 OR chat_id=$1) AND actor<>$2'))return {rows:[{actor:'trial:9876543210'}]};
+  return {rows:[],rowCount:1};}};
+ const realFetch=globalThis.fetch;globalThis.fetch=async(url,init)=>{sent.push({url:String(url),...JSON.parse(init.body)});return new Response(JSON.stringify({ok:true}));};
+ try{await createTelegram({connect:async()=>db}).telegramWebhook('mt-secret',update,'mt');}
+ finally{globalThis.fetch=realFetch;for(const [k,v] of Object.entries(keep))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+ return {writes,sent};};
+const opened={update_id:81,message:{chat:{type:'private',id:555},from:{id:555},text:'/start '+'a'.repeat(32)}},tapped={update_id:82,callback_query:{id:'c1',data:'mv:go',from:{id:555,first_name:'M'},message:{chat:{id:555},message_id:9}}};
+test('an invite opened from a Telegram that is on another login offers to move it, and changes nothing until the tap',async()=>{
+ const {sent,writes}=await mtMove(opened,{link:{actor:'manohar',bot:'mt'}});
+ assert.equal(sent.length,1);assert.equal(sent[0].text,mtMoveText('trial:9876543210','manohar'));
+ assert.equal(sent[0].reply_markup.inline_keyboard[0][0].callback_data,'mv:go');
+ assert.ok(writes.some(([s,v])=>s.startsWith('INSERT INTO hr_telegram_link_tokens')&&s.includes("'mt-move'")&&v[1]==='manohar'));
+ assert.ok(!writes.some(([s])=>s.startsWith('INSERT INTO hr_telegram_accounts')||s.startsWith('DELETE FROM hr_telegram_accounts')||s.startsWith('UPDATE hr_telegram_accounts')));
+});
+test('the move is never offered when the invite\'s login already has a Telegram (rule of 8 Dec 2026)',async()=>{
+ const {sent,writes}=await mtMove(opened,{link:{actor:'manohar',bot:'mt'},own:true});
+ assert.match(sent[0].text,/Nothing was changed/);assert.equal(JSON.stringify(sent[0].reply_markup).includes('mv:go'),false);
+ assert.ok(!writes.some(([s])=>s.includes("'mt-move'")||s.startsWith('INSERT INTO hr_telegram_accounts')));
+});
+test('the tap moves the Telegram to the login, on record, and takes it off the other one',async()=>{
+ const {writes,sent}=await mtMove(tapped,{pending:true});
+ assert.ok(writes.some(([s,v])=>s.startsWith('DELETE FROM hr_telegram_accounts')&&v[0]==='555'&&v[1]==='manohar'));
+ assert.ok(writes.some(([s,v])=>s.startsWith('INSERT INTO hr_telegram_accounts')&&s.includes('cmll_hr_connected')&&v[0]==='manohar'&&v[1]==='555'));
+ assert.ok(writes.some(([s,v])=>s.includes("'TELEGRAM_MOVED'")&&v[0]==='manohar'&&v[1].from[0]==='trial:9876543210'));
+ assert.ok(writes.some(([s,v])=>s.startsWith('INSERT INTO hr_telegram_outbox')&&v[1]==='manohar'&&/connected as "manohar"/.test(v[2])));
+ assert.ok(sent.some(m=>/answerCallbackQuery/.test(m.url)&&/Moved/.test(m.text)));
+});
+test('a tap with no request waiting, or on a login that got a Telegram meanwhile, moves nothing',async()=>{
+ for(const state of [{pending:false},{pending:true,own:true}]){
+  const {writes}=await mtMove(tapped,state);
+  assert.ok(!writes.some(([s])=>s.startsWith('INSERT INTO hr_telegram_accounts')||s.startsWith('DELETE FROM hr_telegram_accounts')));
+ }
 });

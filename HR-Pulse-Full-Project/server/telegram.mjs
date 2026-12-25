@@ -348,6 +348,7 @@ export const MT_LINK_SPENT='This connect link no longer works. A link works one 
    the old welcome line read as if it had. */
 export const MT_NOT_CONNECTED='⚠️ This Telegram is NOT connected to HR Pulse yet, so no OTP or approval will come here.\n\nTo connect: sign in to HRMS → Telegram Hierarchy → CMLLHRBOT → Connect my account (or ask HR for your personal invite link), open that link on this phone and press Start. You are connected only when this chat says "is connected".';
 /* A Telegram account HR Pulse already knows (from an earlier HR bot) joins the main bot, on record (25 Dec 2026). */
+export const mtMoveText=(from,to)=>`This Telegram is connected to HR Pulse as "${from}". The link you opened is for "${to}".\n\nOne Telegram works for one HR Pulse login only. If this phone is for "${to}", press the button below: "${from}" will then receive nothing here. If not, do nothing.`;
 async function joinMainBot(db,actor,telegram,detail){
  const done=await db.query(`UPDATE hr_telegram_accounts SET ${mainBotConnectionColumn()}=true,linked_at=now() WHERE actor=$1 AND telegram_user_id=$2 AND NOT ${mainBotConnectionColumn()}`,[actor,String(telegram)]);
  if(done.rowCount===0)return false;
@@ -1486,6 +1487,17 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(!(await db.query(`INSERT INTO ${updates}(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id`,[update.update_id])).rowCount)return;
    const cb=update.callback_query;
    const action=String(cb?.data||'');
+   if(mt&&cb&&action==='mv:go'){   /* the holder of this Telegram moves it to the login whose invite they opened */
+    const id=String(cb.from?.id||''),move=id&&(await db.query("DELETE FROM hr_telegram_link_tokens WHERE hash=$1 AND bot='mt-move' AND expires_at>now() RETURNING actor",[hash('move:'+id)])).rows[0];
+    if(!move){callback={bot,id:cb.id,text:'This request has expired. Open your invite link again.'};return;}
+    if((await db.query('SELECT 1 FROM hr_telegram_accounts WHERE actor=$1 FOR UPDATE',[move.actor])).rowCount){callback={bot,id:cb.id,text:'That login already has a Telegram. Nothing was changed.'};return;}
+    const from=(await db.query('DELETE FROM hr_telegram_accounts WHERE (telegram_user_id=$1 OR chat_id=$1) AND actor<>$2 RETURNING actor',[id,move.actor])).rows.map(r=>r.actor);
+    await db.query(`INSERT INTO hr_telegram_accounts(actor,chat_id,telegram_user_id,leave_connected,${connectedColumn}) VALUES($1,$2,$2,false,true)`,[move.actor,id]);
+    await db.query("UPDATE hr_telegram_outbox SET next_attempt=now(),state='PENDING',attempts=0,last_error=NULL WHERE actor=$1 AND (bot IN ('leave','trial','joining','mt') OR ($2 AND bot='nagpur')) AND state IN ('PENDING','FAILED')",[move.actor,cmllHrEnabled()]);
+    await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'TELEGRAM_MOVED','telegram',NULL,$2)",[move.actor,{bot:'mt',telegram:id,from}]);
+    await queueTelegram(db,'mt-moved:'+update.update_id,[move.actor],`${name} is connected as "${move.actor}". Your HR notifications will appear here.`,'mt',mtMenu());
+    callback={bot,id:cb.id,text:'Moved. This Telegram is now connected as '+move.actor};return;
+   }
    if(mt&&cb){
     const linked=cb.from?.id&&(await db.query(`SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 AND ${connectedColumn}`,[String(cb.from.id)])).rowCount;
     if(!linked){callback={bot,id:cb.id,text:'Link your Telegram account in HRMS first.'};return;}
@@ -1596,7 +1608,15 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
      menu={chat:msg.chat.id,text:mine?.on_bot?`${name} is already connected to this Telegram account. Nothing more is needed: your HR notifications will appear here.`:MT_LINK_SPENT};}
     return;}
    const taken=(await db.query('SELECT actor FROM hr_telegram_accounts WHERE telegram_user_id=$1 OR chat_id=$1',[String(msg.from.id)])).rows[0];
-   if(taken&&taken.actor!==link.actor){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS login.',bot};if(mt)menu={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS account.'};return;}
+   if(taken&&taken.actor!==link.actor){if(bot==='trial-status'||bot==='leave-request'||bot==='employee-track')reply={chat:msg.chat.id,text:'This Telegram account is already linked to another HRMS login.',bot};if(mt){
+     /* 25 Dec 2026: a dead end before ("already linked to another HRMS account", the login not named, the invite spent). The holder of
+        the Telegram may move it to the login the invite is for, by a tap, when that login has no Telegram of its own. The rule of
+        8 Dec 2026 stands: the Telegram a login already has is never replaced. */
+     const own=(await db.query('SELECT 1 FROM hr_telegram_accounts WHERE actor=$1',[link.actor])).rowCount;
+     if(own){menu={chat:msg.chat.id,text:`This Telegram is connected to HR Pulse as "${taken.actor}", and "${link.actor}" already has another Telegram. Nothing was changed.`};return;}
+     await db.query("INSERT INTO hr_telegram_link_tokens(hash,actor,bot,expires_at) VALUES($1,$2,'mt-move',now()+interval '15 minutes') ON CONFLICT(hash) DO UPDATE SET actor=$2,bot='mt-move',expires_at=now()+interval '15 minutes'",[hash('move:'+msg.from.id),link.actor]);
+     menu={chat:msg.chat.id,text:mtMoveText(taken.actor,link.actor),markup:{inline_keyboard:[[{text:`Move this Telegram to ${link.actor}`.slice(0,60),callback_data:'mv:go'}]]}};
+    }return;}
    /* Security audit, 8 Dec 2026, finding 1: a link never replaces the Telegram a login already has. Before this, any HR login
       could make a link for a Director's username and, by opening it, take over the Director's OTPs and Approve buttons.
       To move to another Telegram the person disconnects first (Disconnect my account), or an administrator does it for them. */
@@ -1636,7 +1656,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   closeTrialGroups(trialClosing);
   if(reply){try{await sendTelegram(reply.chat,reply.text,reply.bot||'trial-status');}catch{/* the person can tap Start again */}}
   if(menu){
-   try{await sendTelegram(menu.chat,menu.text,'mt',mtMenu());}
+   try{await sendTelegram(menu.chat,menu.text,'mt',menu.markup||mtMenu());}
    catch(error){if(error?.code!=='NOT_STARTED'){await pool.query('DELETE FROM hr_telegram_mt_updates WHERE id=$1',[update.update_id]);throw error;}}
   }
   return {ok:true};
