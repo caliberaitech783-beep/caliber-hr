@@ -103,6 +103,15 @@ it('Keep in waiting list asks no OTP; the form then offers Send OTP to RHR, or t
   fireEvent.click(within(screen.getByRole('group',{name:'Waiting for RHR\'s OTP'})).getByRole('button',{name:'Remove this change'}));
   await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('Removed from the waiting list'));
   await waitFor(()=>expect(screen.queryByRole('group',{name:'Waiting for RHR\'s OTP'})).toBeNull());
+  // After Remove the form is open for typing again, with the removed entry still in its boxes to correct and send.
+  expect(screen.getByRole('status').textContent).toContain('The boxes below still hold what was entered');
+  const again=await screen.findByRole('region',{name:'Employee form'});
+  const bank=await within(again).findByLabelText(/^Bank name/) as HTMLInputElement;
+  await waitFor(()=>expect(bank.value).toBe('State Bank'));expect(bank.disabled).toBe(false);
+  expect((within(again).getByLabelText(/^Account no/) as HTMLInputElement).value).toBe('30123456789');
+  fireEvent.change(bank,{target:{value:'Punjab National Bank'}});
+  fireEvent.click(within(again).getByRole('button',{name:'Keep in waiting list'}));
+  await waitFor(()=>expect(calls.filter(call=>call.method==='POST'&&!call.body?.action).at(-1)!.body!.fields).toEqual({bankName:'Punjab National Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'}));
 });
 
 it('a login that may not edit Employee Master gets the card without the form, and no number is asked for',async()=>{

@@ -1,3 +1,12 @@
+# Employee form: after Remove this change the entry is filled again in the same boxes (25 December 2026)
+
+Asked on 25 December 2026, with the form of a Majri tipper driver waiting for the RHR's OTP after a wrong entry ("Allow edit option for this person, only for this time"; told that Edit is closed once the Site HR's OTP is given and that Remove this change is the way): "after click on remove this change user should be able to edit details again".
+
+- **Remove this change** on the form (`src/PersonForm.tsx`) takes the change out of the waiting list as before, and the form then opens for typing with the removed entry still in its boxes (handed to the card as the typed draft, `onDraft`), so only the wrong box is corrected. The message says so.
+- It is a new change: nothing is kept until Keep in waiting list or Send OTP is pressed, and it starts again at the 1st OTP of whoever fills it. The rule "no Edit once an OTP was given" (section below) is unchanged; nothing is in the Employee Master before the OTPs.
+- Remove in the waiting list (Serial No. 1) only removes, as before.
+- `src/PersonForm.test.tsx` checks it. Not looked at in a browser or on the live data.
+
 # Employee form: a kept change is edited until an OTP is asked or given (25 December 2026)
 
 Asked on 25 December 2026, with the form of a Majri OB tipper driver waiting for the Site HR's OTP: "Need Edit Option for each employee - before sending for otp user should be able to edit employee details - give edit button for each person - but after otp confirmation that button should not display."

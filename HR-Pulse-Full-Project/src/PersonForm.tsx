@@ -112,7 +112,12 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)||reason.trim().length<5} onClick={()=>void act('reject',{action:'reject',ids:[wait.id],reason},()=>onSaved(`Sent back with the reason: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was saved.`))}>{busy==='reject'?'Sending back…':'Send back'}</button>
           <button type="button" disabled={Boolean(busy)} onClick={()=>setBacking(false)}>Close</button></div>
           :<button type="button" className="dash-pform-drop" disabled={Boolean(busy)} onClick={()=>{setBacking(true);setReason('');}}>Send back with a reason</button>)}
-        <button type="button" className="dash-pform-drop" disabled={Boolean(busy)} onClick={()=>void act('remove',{action:'remove',id:wait.id},()=>onSaved(`Removed from the waiting list: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was changed.`))}>Remove this change</button>
+        <button type="button" className="dash-pform-drop" disabled={Boolean(busy)} onClick={()=>void act('remove',{action:'remove',id:wait.id},()=>{
+          /* Asked 25 Dec 2026: after Remove the user fills the entry again. The form opens for typing with the removed entry still
+             in its boxes (handed back as the typed draft), so only the wrong box is corrected; it is a new change, from the 1st OTP. */
+          const held=Object.fromEntries(Object.entries(wait.values||{}).map(([field,value])=>[field,String(value??'')]));
+          onSaved(`Removed from the waiting list: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was changed. The boxes below still hold what was entered: correct them and keep or send again.`);
+          tell.current?.(held);})}>Remove this change</button>
       </div>}
       <h5>Job</h5>
       <div className="dash-pform-grid">
