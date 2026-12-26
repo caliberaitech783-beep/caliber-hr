@@ -273,6 +273,29 @@ export async function licenceUpdateScenario(pool){
   assert.equal(setup.rows.length,9);assert.equal(setup.notConnected,9,'nobody of the test database is on CMLLHRBOT');
   assert.ok(setup.rows.find(row=>row.username==='viratsingh').site.includes(majri.name.split(' ')[0]),'the RHR\'s region holds Majri');
 
+  // 26 Dec 2026: the automatic Employee Status of the form reads the attendance with its own statements (employee-status.mjs).
+  {
+    const {employeeStatus}=await import('./employee-status.mjs'),where={id:majri.id,code:'WCL-MAJRI',name:majri.name,type:''},back=n=>addDays(today,-n);
+    assert.equal((await employeeStatus(pool,{person:{code:'CMPL777',number:'777',group:'Other staff',joined:''},site:where,today})).status,'Not known','no attendance of the site yet');
+    await pool.query("INSERT INTO hr_dat_machines(machine_key,site_id,machine_no) VALUES('status-check-1',$1,901)",[majri.id]);
+    // The machine recorded somebody every day for 100 days; 777 last punched 40 days ago, 778 never, 779 yesterday.
+    await pool.query(`INSERT INTO hr_dat_punches(device_serial,biometric_id,punched_at) SELECT 'status-check-1','900',($1::date-n)+time '08:00' FROM generate_series(1,100) n`,[today]);
+    await pool.query(`INSERT INTO hr_dat_punches(device_serial,biometric_id,punched_at) VALUES('status-check-1','777',$1::date+time '08:00'),('status-check-1','0779',$2::date+time '08:00')`,[back(40),back(1)]);
+    const staff=number=>employeeStatus(pool,{person:{code:'CMPL'+number,number,group:'Other staff',joined:''},site:where,today});
+    const away=await staff('777');assert.deepEqual([away.status,away.absent,away.lastPresent],['Leave',39,back(40)]);
+    const gone=await staff('778');assert.deepEqual([gone.status,gone.absent],['Inactive',100]);
+    assert.equal((await staff('779')).status,'Working');
+    assert.equal((await employeeStatus(pool,{person:{code:'CMPL778',number:'778',group:'Other staff',joined:back(10)},site:where,today})).status,'Working','only the days since joining are looked at');
+    assert.equal((await employeeStatus(pool,{person:{code:'CMPL778',number:'778',group:'Other staff',joined:''},site:{...where,code:'CMLL-CO'},today})).status,'Working','office staff are not judged');
+    // A driver is judged by the saved trip card days only: the machine's days say nothing of him.
+    const driver=()=>employeeStatus(pool,{person:{code:'CMPL778',number:'778',group:'Drivers',joined:''},site:where,today});
+    assert.equal((await driver()).status,'Not known');
+    await pool.query(`INSERT INTO hr_trip_card_days(site,day,rows,duties,saved_by) SELECT $1,$2::date-n,CASE WHEN n=35 THEN '[{"caliberCode":"CMLL0778","status":"Present"}]'::jsonb ELSE '[{"caliberCode":"CMLL5","status":"Present"}]'::jsonb END,1,'test' FROM generate_series(1,40) n`,[majri.name,today]);
+    const drove=await driver();assert.deepEqual([drove.status,drove.absent,drove.lastPresent],['Leave',34,back(35)]);
+    await pool.query("DELETE FROM hr_trip_card_days WHERE saved_by='test'");await pool.query("DELETE FROM hr_dat_punches WHERE device_serial='status-check-1'");await pool.query("DELETE FROM hr_dat_machines WHERE machine_key='status-check-1'");
+    assert.ok(['Working','Not known'].includes((await service.personForm(editor,new URLSearchParams({person:naresh,status:'1'}))).status));
+  }
+
   const audit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='licenceUpdates' GROUP BY 1")).rows;
   assert.deepEqual(Object.fromEntries(audit.map(row=>[row.action,row.n])),{LICENCE_UPDATE_KEPT:11,LICENCE_UPDATE_OTP_REQUEST:9,LICENCE_UPDATED:5,LICENCE_UPDATE_OTP_ACCEPTED:4,LICENCE_UPDATE_CANCELLED:3,LICENCE_UPDATE_REMOVED:5});
 

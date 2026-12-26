@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee form: mandatory and optional boxes (preview)</title>
+<style>
+  :root{--p:#522E90;--p2:#6A2DB8;--ink:#1f1b2e;--mute:#6b6880;--line:#e4e1ee;--bg:#f6f4fb;--or:#c2410c;--orbg:#fff3e8;--orln:#f5b27a;--gr:#15803d;--grbg:#e9f7ee;--bl:#1d4ed8;--blbg:#e8effd}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  .wrap{max-width:1240px;margin:0 auto;padding:18px}
+  .top{background:linear-gradient(100deg,#522E90,#a0288c 70%,#d6336c);color:#fff;border-radius:14px;padding:18px 22px}
+  .top h1{margin:0 0 4px;font-size:22px}
+  .top p{margin:0;opacity:.92}
+  .note{background:#fff8db;border:1px solid #ecd67a;border-radius:10px;padding:10px 14px;margin:14px 0}
+  .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;background:#fff;overflow:hidden}
+  .seg button{border:0;background:none;padding:7px 14px;font:inherit;cursor:pointer;color:var(--ink)}
+  .seg button.on{background:var(--p);color:#fff;font-weight:600}
+  .key{display:flex;gap:14px;flex-wrap:wrap;color:var(--mute);font-size:13px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .grid{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .card h2{margin:0 0 10px;font-size:15px;color:var(--p);display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .card h2 small{font-weight:600;font-size:12px;border-radius:999px;padding:2px 9px;background:var(--grbg);color:var(--gr)}
+  .card h2 small.miss{background:var(--orbg);color:var(--or)}
+  .boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px 14px}
+  .f label{display:flex;justify-content:space-between;gap:6px;font-size:12px;font-weight:600;margin-bottom:3px}
+  .f label i{font-style:normal;font-weight:600;font-size:11px;border-radius:999px;padding:0 7px;white-space:nowrap}
+  .f.m label i{background:#fde2e2;color:#b42318}
+  .f.o label i{background:#eeedf2;color:var(--mute)}
+  .f.a label i{background:var(--blbg);color:var(--bl)}
+  .f input,.f select{width:100%;padding:7px 9px;border:1px solid #cfcbdc;border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+  .f.miss input,.f.miss select{border-color:var(--orln);background:var(--orbg)}
+  .f input[readonly]{background:#f1eff6;color:#4b4860}
+  .f.a input{background:var(--blbg);border-color:#b9cdf7;color:var(--bl);font-weight:600}
+  .f .h{font-size:11px;color:var(--mute);margin-top:2px}
+  .f .h.w{color:var(--or)}
+  .f .h button{font:inherit;font-size:11px;border:1px solid var(--p);color:var(--p);background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer}
+  .side{position:sticky;top:12px}
+  .ring{font-size:30px;font-weight:800;color:var(--p)}
+  .side ul{margin:8px 0 0;padding-left:18px;color:var(--or);font-size:13px;max-height:260px;overflow:auto}
+  .side ul:empty::after{content:"Nothing missing";color:var(--gr);margin-left:-18px}
+  .btn{display:block;width:100%;margin-top:8px;padding:9px;border-radius:9px;border:1px solid var(--p);background:#fff;color:var(--p);font:inherit;font-weight:600;cursor:pointer}
+  .btn.pri{background:var(--p);color:#fff}
+  .said{font-size:12px;color:var(--mute);margin-top:8px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#f1eef9;color:var(--p)}
+  td.q{font-weight:600;width:32%}
+  .ask{background:#fff3e8;color:var(--or);border-radius:6px;padding:0 6px;font-weight:600;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Employee form on the person card (Serial No. 1): mandatory and optional boxes</h1>
+    <p>Preview only, with a sample person. Nothing is saved and nothing in HR Pulse is changed. From "Employee Master Data: Column Status", 26 December 2026.</p>
+  </div>
+  <div class="note"><b>How to read it:</b> the form holds the 51 columns of your file and the Reference type box it has today. A mandatory box that is blank is orange and is listed under "Still missing". Type in a box to see the count move. The 12 points with a suggested answer are at the bottom.</div>
+
+  <div class="bar">
+    <div class="seg" id="kind"><button data-k="driver" class="on">Sample: Tipper Driver</button><button data-k="staff">Sample: Other staff (Electrician)</button></div>
+    <div class="seg" id="show"><button data-s="all" class="on">All boxes</button><button data-s="m">Only mandatory</button><button data-s="miss">Only missing</button></div>
+    <label style="font-size:13px">Days absent in a row (demo) <select id="absent" style="padding:6px;border-radius:8px;border:1px solid #cfcbdc"><option>0</option><option>12</option><option>30</option><option>31</option><option>60</option><option>89</option><option>90</option><option>120</option></select></label>
+    <div class="key"><span><b style="color:#d92d20">*</b> <span class="dot" style="background:#f3b3b3"></span>Mandatory</span><span><span class="dot" style="background:#d9d7e2"></span>Optional</span><span><span class="dot" style="background:#b9cdf7"></span>Automatic</span><span><span class="dot" style="background:var(--orln)"></span>Mandatory and blank</span></div>
+  </div>
+
+  <div class="grid">
+    <div id="form"></div>
+    <div class="side">
+      <div class="card">
+        <h2>Mandatory filled</h2>
+        <div class="ring"><span id="done">0</span> / <span id="of">31</span></div>
+        <div class="said" id="who"></div>
+        <b style="display:block;margin-top:10px;font-size:13px">Still missing</b>
+        <ul id="missing"></ul>
+        <button class="btn" onclick="say('Kept in the waiting list (preview: nothing is saved).')">Keep in waiting list</button>
+        <button class="btn pri" onclick="say('OTP would go to the Site HR, then the RHR (preview: nothing is sent).')">Send OTP</button>
+        <div class="said" id="said">Suggestion 1: both buttons work even when boxes are missing; the missing ones stay listed.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>The 12 points, with a suggested answer each</h2>
+    <table>
+      <tr><th>#</th><th>Point</th><th>Suggested answer (shown in this preview)</th></tr>
+      <tr><td>1</td><td class="q">What "mandatory" does</td><td>Blank = orange and listed under "Still missing". The form can still be kept or sent for OTP, so one wrong box can be corrected without filling all 31.</td></tr>
+      <tr><td>2</td><td class="q">The 603 already under "Excel to MIS HR updated"</td><td>They stay there. The lists show what is still missing for them.</td></tr>
+      <tr><td>3</td><td class="q">Where it applies</td><td>This form, "Still missing" and Update progress. The joining form and Excel import keep their own rules for now.</td></tr>
+      <tr><td>4</td><td class="q">VTC optional</td><td>Optional for everyone, as the file says. Compliance › Employee checks still shows a missing or expired VTC.</td></tr>
+      <tr><td>5</td><td class="q">Licence</td><td>Mandatory for drivers and operators only. Still entered with Enter / Update licence (first entry without OTP, a change with the RHR's OTP), not typed on this form.</td></tr>
+      <tr><td>6</td><td class="q">Reference type</td><td>Box kept, optional. Reference Name mandatory.</td></tr>
+      <tr><td>7</td><td class="q">Accommodation and Local / Non-local</td><td>Two boxes in place of the one Resident box. <span class="ask">Your word needed</span> Should Accommodation also set Camp / Non-Camp for the mess deduction? In this preview it does not.</td></tr>
+      <tr><td>8</td><td class="q">Category</td><td>A list of four: Highly Skilled, Skilled, Semi-skilled, Unskilled.</td></tr>
+      <tr><td>9</td><td class="q">Lists</td><td><span class="ask">Your word needed</span> Caste Category: General, OBC, SC, ST. Police Verification: Done, Applied, Not done. CSP Run Done and CSP Account Eligible: Yes, No. These are my guesses.</td></tr>
+      <tr><td>10</td><td class="q">Automatic columns</td><td>Age is worked out from Date of Birth. Employee Status (your word, 26 Dec 2026): a site employee or driver / operator absent for more than 30 days in a row shows <b>Leave</b> from the 31st day; absent 90 days and beyond shows <b>Inactive</b>; otherwise <b>Working</b>. Office staff are always Working. Try it with "Days absent in a row" on top. <span class="ask">Your word needed</span> Suggested: it is a shown status only (the saved Status in Employee Master is not changed), and it goes back to Working on the first day present.</td></tr>
+      <tr><td>11</td><td class="q">Telegram OTP message</td><td>Aadhaar, Nominee Aadhaar, Mobile and Emergency Contact by their last 4 digits only, as bank, UAN and PAN today.</td></tr>
+      <tr><td>12</td><td class="q">Employee ID and Name</td><td>Mandatory, read only on this form. The name is changed in Employee Master › Edit.</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>What changes against today</h2>
+    <table>
+      <tr><th>Box</th><th>Today</th><th>After</th></tr>
+      <tr><td>PAN</td><td>Mandatory</td><td>Optional</td></tr>
+      <tr><td>VTC number, VTC valid upto</td><td>Mandatory for drivers, operators, helpers</td><td>Optional</td></tr>
+      <tr><td>Reference type</td><td>Mandatory</td><td>Optional</td></tr>
+      <tr><td>Department, Category, Duty Hours</td><td>On the form, not mandatory</td><td>Mandatory</td></tr>
+      <tr><td>Resident</td><td>One box, not mandatory</td><td>Two mandatory boxes: Accommodation Type, Local / Non-local</td></tr>
+      <tr><td>16 mandatory boxes</td><td>Not on the form</td><td>Added: Father's Name, Date of Joining, Date of Birth, Mobile, Emergency Contact, Married / Unmarried, Village / Address, District, State, PIN Code, Aadhaar, Nominee Name, Nominee Relation, Identification Mark, Accommodation Type, Caste Category</td></tr>
+      <tr><td>14 optional boxes</td><td>Not on the form</td><td>Added: "A" Form No., WUIN, Qualification, Police Station, Police Verification, VTC Date From, IME Number, IME Date, IME Expired Date, Nominee Aadhaar, Nominee DOB, CSP Run Done, CSP Account Eligible, Blood Group</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+// s: M mandatory, O optional, A automatic, L mandatory for drivers and operators only. v: [driver sample, staff sample].
+const BLOCKS=[
+ ['Personal',[
+  ['id','Employee ID','M',['CMLL99001','CMLL99002'],{ro:1,h:'Never changed'}],
+  ['name','Employee Name','M',['SAMPLE DRIVER ONE','SAMPLE STAFF TWO'],{ro:1,h:'Changed in Employee Master › Edit'}],
+  ['father',"Father's Name",'M',['','RAM SAMPLE']],
+  ['dob','Date of Birth','M',['1990-06-14',''],{t:'date'}],
+  ['age','Age','A',['',''],{h:'From Date of Birth'}],
+  ['married','Married / Unmarried','M',['',''],{l:['Married','Unmarried']}],
+  ['mark','Identification Mark','M',['','']],
+  ['caste','Caste Category','M',['',''],{l:['General','OBC','SC','ST'],h:'List to be confirmed'}],
+  ['blood','Blood Group','O',['','B+'],{l:['A+','A-','B+','B-','AB+','AB-','O+','O-']}],
+  ['qual','Qualification','O',['','ITI']]]],
+ ['Contact and address',[
+  ['mobile','Mobile Number','M',['9000000001','9000000002'],{h:'10 digits'}],
+  ['emergency','Emergency Contact Number','M',['',''],{h:'10 digits'}],
+  ['address','Village / Address','M',['','Sample village']],
+  ['police','Police Station','O',['','']],
+  ['district','District','M',['','Chandrapur']],
+  ['state','State','M',['','Maharashtra']],
+  ['pin','PIN Code','M',['',''],{h:'6 digits'}],
+  ['pv','Police Verification','O',['',''],{l:['Done','Applied','Not done'],h:'List to be confirmed'}]]],
+ ['Identity and statutory',[
+  ['aadhaar','Aadhaar Number','M',['1234 5678 9012',''],{h:'12 digits'}],
+  ['uan','UAN Number','M',['100000000001',''],{h:'12 digits'}],
+  ['pan','PAN Card Number','O',['','']],
+  ['aform','"A" Form No.','O',['738','']],
+  ['wuin','WUIN','O',['','']]]],
+ ['Bank',[
+  ['bank','Bank Name','M',['State Bank of India','']],
+  ['acc','Account Number','M',['30000000001',''],{h:'9 to 18 digits'}],
+  ['ifsc','IFSC Code','M',['SBIN0001234','']],
+  ['branch','Branch','M',['','']],
+  ['csprun','CSP Run Done','O',['',''],{l:['Yes','No']}],
+  ['cspok','CSP Account Eligible','O',['',''],{l:['Yes','No'],h:'List to be confirmed'}]]],
+ ['Job',[
+  ['desig','Designation','M',['Tipper Driver','Electrician']],
+  ['dept','Department','M',['','Electrical']],
+  ['cat','Category','M',['',''],{l:['Highly Skilled','Skilled','Semi-skilled','Unskilled']}],
+  ['doj','Date of Joining','M',['2023-04-01','2024-01-15'],{t:'date'}],
+  ['hours','Duty Hours','M',['12 hours',''],{l:['8 hours','9 hours','10 hours','11 hours','12 hours'],h:'Working Hour Master'}],
+  ['accom','Accommodation Type','M',['',''],{l:['Self','Camp']}],
+  ['local','Local / Non-local (State)','M',['',''],{l:['Local','Non-local']}],
+  ['status','Employee Status (90 days leave show)','A',['Working','Working'],{h:'31st day absent: Leave. 90 days: Inactive'}]]],
+ ['Licence, VTC and IME',[
+  ['dl','Licence Number (Driver & Operator)','L',['',''],{ro:1,lic:1}],
+  ['dlTill','Licence Validity','L',['',''],{ro:1,lic:1}],
+  ['vtc','VTC Number','O',['','']],
+  ['vtcFrom','VTC Date From','O',['',''],{t:'date'}],
+  ['vtcTo','VTC Date To','O',['',''],{t:'date'}],
+  ['vtcExp','VTC Expired Date','O',['',''],{t:'date'}],
+  ['ime','IME Number','O',['','']],
+  ['imeDate','IME Date','O',['',''],{t:'date'}],
+  ['imeExp','IME Expired Date','O',['',''],{t:'date'}]]],
+ ['Nominee and reference',[
+  ['nom','Nominee Name','M',['','']],
+  ['nomRel','Nominee Relation','M',['',''],{l:['Wife','Husband','Father','Mother','Son','Daughter','Brother','Sister','Other']}],
+  ['nomAad','Nominee Aadhaar Number','O',['','']],
+  ['nomDob','Nominee DOB','O',['',''],{t:'date'}],
+  ['refType','Reference Type','O',['',''],{l:['Employee','Contractor','Local resident','Walk-in','Other']}],
+  ['ref','Reference Name','M',['','']]]]];
+
+let kind='driver',show='all';const vals={driver:{},staff:{}};
+for(const [,fs] of BLOCKS)for(const f of fs){vals.driver[f[0]]=f[3][0];vals.staff[f[0]]=f[3][1];}
+const need=f=>f[2]==='M'||(f[2]==='L'&&kind==='driver');
+const tagOf=f=>f[2]==='A'?['a','Automatic']:need(f)?['m','Mandatory']:f[2]==='L'?['o','Not asked']:['o','Optional'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function age(){const d=vals[kind].dob;if(!d)return'';const b=new Date(d),t=new Date(2026,11,26);let a=t.getFullYear()-b.getFullYear();if(t<new Date(t.getFullYear(),b.getMonth(),b.getDate()))a--;return a>=0?a+' years':'';}
+function draw(){
+  const v=vals[kind];v.age=age();const gone=Number(document.getElementById('absent').value);v.status=gone>=90?'Inactive (absent '+gone+' days)':gone>30?'Leave (absent '+gone+' days)':'Working';let html='',done=0,of=0;const missing=[];
+  for(const [title,fs] of BLOCKS){
+    let body='',m=0,blank=0;
+    for(const f of fs){
+      const [id,label,,,x={}]=f,[cls,word]=tagOf(f),req=need(f),val=v[id]||'',miss=req&&!val;
+      if(req){of++;m++;if(val)done++;else{blank++;missing.push(label);}}
+      if(show==='m'&&!req)continue;if(show==='miss'&&!miss)continue;
+      let box;
+      if(f[2]==='A')box=`<input readonly value="${esc(val)}">`;
+      else if(x.l)box=`<select data-id="${id}"><option value=""></option>${x.l.map(o=>`<option${o===val?' selected':''}>${esc(o)}</option>`).join('')}</select>`;
+      else box=`<input data-id="${id}" type="${x.t||'text'}" value="${esc(val)}"${x.ro?' readonly':''}>`;
+      let hint=x.h?`<div class="h${/confirmed/.test(x.h)?' w':''}">${esc(x.h)}</div>`:'';
+      if(x.lic)hint=kind==='driver'?`<div class="h"><button onclick="lic()">${val?'Update licence':'Enter licence'}</button> same licence box as today</div>`:'<div class="h">Only drivers and operators</div>';
+      body+=`<div class="f ${cls}${miss?' miss':''}"><label><span>${esc(label)}${req?' <b style="color:#d92d20;font-size:14px" title="Mandatory">*</b>':''}</span><i>${word}</i></label>${box}${hint}</div>`;
+    }
+    if(body)html+=`<div class="card"><h2>${esc(title)}<small class="${blank?'miss':''}">${blank?blank+' mandatory missing':m?'mandatory filled':'all optional'}</small></h2><div class="boxes">${body}</div></div>`;
+  }
+  document.getElementById('form').innerHTML=html||'<div class="card">Nothing to show.</div>';
+  document.getElementById('done').textContent=done;document.getElementById('of').textContent=of;
+  document.getElementById('missing').innerHTML=missing.map(x=>`<li>${esc(x)}</li>`).join('');
+  document.getElementById('who').textContent=kind==='driver'?'Driver or operator: 31 mandatory (licence asked).':'Other staff: 29 mandatory (licence not asked).';
+}
+function say(t){document.getElementById('said').textContent=t;}
+function lic(){vals.driver.dl='MH34 20200001234';vals.driver.dlTill='2031-03-31';draw();say('Licence entered through the licence box (preview).');}
+document.getElementById('form').addEventListener('change',e=>{const id=e.target.dataset.id;if(!id)return;vals[kind][id]=e.target.value.trim();draw();});
+for(const [box,set] of [['kind',k=>kind=k.k],['show',k=>show=k.s]])document.getElementById(box).addEventListener('click',e=>{if(e.target.tagName!=='BUTTON')return;set(e.target.dataset);[...e.currentTarget.children].forEach(b=>b.classList.toggle('on',b===e.target));draw();});
+document.getElementById('absent').addEventListener('change',draw);
+draw();
+</script>
+</body>
+</html>

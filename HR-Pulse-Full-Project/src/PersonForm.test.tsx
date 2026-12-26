@@ -9,7 +9,10 @@ afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
 const values={designation:'TIPPER DRIVER',department:'',category:'',workingHours:'',resident:'',uan:'',pan:'',bankName:'',ifscCode:'',branch:'',accountNo:'',vtcNo:'',vtcTill:'',refType:'',refName:''};
 
-function server({form=true,refuse='',licence=false,start=''}={}){
+/* As the server sends them (person-form-fields.mjs): the 27 mandatory boxes and the lists. */
+const MANDATORY=['fatherName','designation','joiningDate','dob','mobile','emergency','marital','address','district','state','pin','aadhaar','uan','bankName','accountNo','ifscCode','branch','nomineeName','nomineeRelation','identMark','refName','accommodation','local','workingHours','category','caste','department'];
+const LISTS={marital:['Married','Unmarried'],category:['Highly Skilled','Skilled','Semi-skilled','Unskilled'],accommodation:['Self','Camp'],local:['Local','Non-local'],caste:['General','OBC','SC','ST'],policeVerification:['Done','Applied','Not done'],cspRun:['Yes','No'],cspEligible:['Yes','No'],blood:['A+','O+']};
+function server({form=true,refuse='',licence=false,start='',absent=0,more={}}:{form?:boolean;refuse?:string;licence?:boolean;start?:string;absent?:number;more?:Record<string,string>}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let saved=false,kept=start;
   const batch={id:'b1',sentTo:['Virat Singh'],count:1,requestedBy:'HR One',expires:'2026-12-21T06:15:00.000Z',triesLeft:5,mine:true};
   const bank={bankName:'State Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'};
@@ -17,8 +20,9 @@ function server({form=true,refuse='',licence=false,start=''}={}){
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[{text:'Active',tone:'good'}],
       sections:[{title:'Identity and statutory',items:[{label:'Bank account',value:saved?'On record':'Missing',tone:saved?'good':'warn'}]}],...(form?{form:'p1'}:{})}});
-    if(url.includes('person-form')&&method==='GET')return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
-      values:saved?{...values,...bank}:values,line:3,form:null,referenceTypes:['Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
+    if(url.includes('person-form')&&url.includes('status=1'))return Response.json(absent>30?{status:'Leave',absent,lastPresent:'2026-11-10',note:absent+' days absent in a row, last at work on 10-11-2026.'}:{status:'Working',absent:0,lastPresent:'2026-12-20',note:'0 days absent in a row, last at work on 20-12-2026.'});
+    if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:MANDATORY,lists:LISTS,person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
+      values:saved?{...values,...more,...bank}:{...values,...more},line:3,form:null,referenceTypes:['Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
       waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',mayEdit:kept==='kept',batch:kept==='sent'?batch:null}:null,...(licence?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
     if(url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',designation:'TIPPER DRIVER',dlNo:'',dlTill:'',dlTillLabel:''},rhr:['Virat Singh'],pending:null,minutes:15,today:'2026-12-21',firstEntry:true});
     if(url.includes('licence-updates')&&body?.action==='request')return Response.json({saved:true,first:true,code:'CMLL90011',name:'SAMPLE DRIVER',dlNo:'MH34 20240091234',dlTill:'2046-12-20',dlTillLabel:'20-12-2046'});
@@ -35,17 +39,49 @@ function server({form=true,refuse='',licence=false,start=''}={}){
 }
 const panel=()=>render(<div className="dash"><Drill grant={grant} first={{k:'person',id:'p1'}} from="Overview" month="" site="" close={()=>{}}/></div>);
 
+/* 26 Dec 2026, "Employee Master Data: Column Status": every mandatory box carries a star, a blank one is orange and listed, the
+   count moves as boxes are filled, Age comes from the date of birth, and the Employee Status is read apart and only shown. */
+it('mandatory boxes are starred and listed, optional ones are not, and Age and Employee Status are automatic',async()=>{
+  const calls=server({licence:true,absent:42,more:{dob:'1990-06-14',category:'Contract',joiningDate:'2023-04-01'}});panel();
+  const form=await screen.findByRole('region',{name:'Employee form'});
+  const father=await within(form).findByLabelText(/^Father's name/) as HTMLInputElement;
+  // 27 boxes, Employee ID, Name and the licence heading carry the star; PAN, VTC and Reference type do not.
+  expect(form.querySelectorAll('label b.req').length).toBe(29);
+  expect(father.closest('label')!.querySelector('b.req')).toBeTruthy();expect(father.className).toBe('miss');
+  for(const optional of [/^PAN/,/^VT certificate no\./,/^VTC valid upto/,/^Reference type/,/^Blood group/,/^WUIN/])expect(within(form).getByLabelText(optional).closest('label')!.querySelector('b.req')).toBeNull();
+  expect((within(form).getByLabelText(/^PAN/) as HTMLInputElement).className).toBe('');
+  const need=within(form).getByRole('group',{name:'Mandatory boxes'});
+  // Of 31 (27 + Employee ID + Name + the two licence boxes): ID, name, designation, date of joining and date of birth are on record.
+  expect(need.textContent).toContain('Mandatory filled 5 / 31');expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number, Licence validity');
+  // A category that is not one of the four skills is shown and asked again.
+  expect((within(form).getByLabelText(/^Category/) as HTMLSelectElement).value).toBe('Contract');expect(form.textContent).toContain('Not one of the four: choose it here');
+  fireEvent.change(father,{target:{value:'RAM SAMPLE'}});
+  fireEvent.change(within(form).getByLabelText(/^Category/),{target:{value:'Skilled'}});
+  expect(need.textContent).toContain('Mandatory filled 7 / 31');expect((within(form).getByLabelText(/^Father's name/) as HTMLInputElement).className).toBe('');
+  expect((within(form).getByLabelText(/^Age/) as HTMLInputElement).value).toBe('36 years');
+  // The date of joining on record is not changed here.
+  expect((within(form).getByLabelText(/^Date of joining/) as HTMLInputElement).disabled).toBe(true);
+  await waitFor(()=>expect((within(form).getByLabelText(/^Employee status/) as HTMLInputElement).value).toBe('Leave'));
+  expect(form.textContent).toContain('42 days absent in a row');expect(form.textContent).toContain('the Status of the Employee Master is not changed');
+  // Missing boxes never stop a save: only the two boxes changed are sent.
+  fireEvent.click(within(form).getByRole('button',{name:'Keep in waiting list'}));
+  await waitFor(()=>expect(calls.find(call=>call.method==='POST')?.body).toEqual({person:'p1',line:3,form:null,fields:{fatherName:'RAM SAMPLE',category:'Skilled'}}));
+});
+
 it('the form opens with the card, marks what is missing, and saves the changed boxes only after the RHR\'s OTP',async()=>{
   const calls=server();panel();
   const form=await screen.findByRole('region',{name:'Employee form'});
   await within(form).findByLabelText(/^Designation/);
   expect(within(form).getByRole('alert').textContent).toContain('No bank details');
   expect((within(form).getByLabelText(/^Designation/) as HTMLInputElement).value).toBe('TIPPER DRIVER');
-  expect(within(form).getAllByText('Missing: enter it here').length).toBe(10);
-  // Added 21 Dec 2026: department, employee category, working hours (the master's hours) and resident are on the form.
-  expect(within(form).getByLabelText(/^Department/)).toBeTruthy();expect(within(form).getByLabelText(/^Employee category/)).toBeTruthy();
-  expect([...(within(form).getByLabelText(/^Working hours/) as HTMLSelectElement).options].map(o=>o.text)).toEqual(['Not set','8 hours','12 hours']);
-  expect([...(within(form).getByLabelText(/^Resident/) as HTMLSelectElement).options].map(o=>o.text)).toEqual(['Not set','CAMP','LOCAL','Non-local']);
+  // 26 Dec 2026: the boxes of "Employee Master Data: Column Status". Department, Category (the four skills) and Duty hours are on the
+  // form; Accommodation type and Local / Non-local take the place of Resident.
+  expect(within(form).getByLabelText(/^Department/)).toBeTruthy();
+  expect([...(within(form).getByLabelText(/^Category/) as HTMLSelectElement).options].map(o=>o.text)).toEqual(['Not set','Highly Skilled','Skilled','Semi-skilled','Unskilled']);
+  expect([...(within(form).getByLabelText(/^Duty hours/) as HTMLSelectElement).options].map(o=>o.text)).toEqual(['Not set','8 hours','12 hours']);
+  expect([...(within(form).getByLabelText(/^Accommodation type/) as HTMLSelectElement).options].map(o=>o.text)).toEqual(['Not set','Self','Camp']);
+  expect([...(within(form).getByLabelText(/^Local \/ Non-local/) as HTMLSelectElement).options].map(o=>o.text)).toEqual(['Not set','Local','Non-local']);
+  expect(within(form).queryByLabelText(/^Resident/)).toBeNull();
   const save=within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   expect(form.textContent).toContain('Saved only after the OTP of Virat Singh');
