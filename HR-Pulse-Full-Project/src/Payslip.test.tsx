@@ -60,6 +60,15 @@ it('prints a verification QR with the reference and code, and none on a slip iss
   expect(screen.queryByRole('img',{name:/Verification QR/})).toBeNull();
 });
 
+it('OT is not calculated for now: an Overtime line of 0 and OT hours of 0 are not shown; a slip that paid OT keeps them',()=>{
+  const {unmount}=render(<Payslip slip={{...slip,hours:0,earnings:{...slip.earnings,overtime:0},gross:22900,net:21020}}/>);
+  expect(screen.queryByRole('cell',{name:'Overtime'})).toBeNull();
+  expect(screen.queryByText('OT hours')).toBeNull();
+  unmount();
+  render(<Payslip slip={slip}/>);
+  expect(screen.getByRole('cell',{name:'Overtime'})).toBeInTheDocument();
+  expect(screen.getByText('OT hours')).toBeInTheDocument();
+});
 it('a payslip issued before attendance was kept shows no strip',()=>{
   render(<Payslip slip={{...slip,attendance:undefined}}/>);
   expect(screen.queryByRole('list',{name:'Day-wise attendance'})).toBeNull();
