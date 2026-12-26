@@ -43,7 +43,7 @@ test('A: every active person once, software first, the rest Excel, under the fin
   const {cells}=await make(NOV).report('driver-master');
   assert.equal(cells.reduce((sum,cell)=>sum+cell.software+cell.excel+cell.updated,0),8);
   assert.deepEqual([add(cells,'Majri OB','software'),add(cells,'Majri OB','excel'),add(cells,'Sasti OB','software'),add(cells,'Sasti OB','excel')],[2,3,0,3]);
-  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1,updated:0});
+  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1,updated:0,leave:0,inactive:0});
 });
 
 test('A: the names behind a figure are as many as the figure',async()=>{
@@ -120,6 +120,17 @@ test('the lists of Serial No. 1 carry the automatic Employee Status, and say so 
   assert.deepEqual(excel.columns.slice(-2).map(column=>column[0]),['missing','status']);
   const step=await one.report('update-progress',{place:'Majri OB',by:'*',show:'all'});
   assert.equal(step.people.find(row=>row.code===PEOPLE[0].code).empStatus,'Leave · 42 days');
+  // 26 Dec 2026: "add Leave / Inactive count on the Serial No. 1 table": counted from the same reading, inside the total; a figure opens its people.
+  const table=await one.report('driver-master'),sum=key=>table.cells.reduce((total,cell)=>total+cell[key],0);
+  assert.equal(table.statusRead,true);assert.equal(sum('leave'),1);assert.equal(sum('inactive'),1);
+  const away=await one.list({k:'driverMaster',status:'Leave'});
+  assert.match(away.title,/^On leave: absent 31 days or more/);
+  assert.deepEqual(away.rows.map(row=>[row.code,row.status]),[[PEOPLE[0].code,'Leave · 42 days']]);
+  assert.deepEqual((await one.list({k:'driverMaster',status:'Inactive'})).rows.map(row=>row.code),[PEOPLE[4].code]);
+  await assert.rejects(one.list({k:'driverMaster',status:'Working'}));
+  const unread=make(NOV,{updated:new Map(),saves:new Map(),status:null}),blank=await unread.report('driver-master');
+  assert.equal(blank.statusRead,false);assert.ok(blank.cells.every(cell=>cell.leave===0&&cell.inactive===0));
+  await assert.rejects(unread.list({k:'driverMaster',status:'Leave'}),/could not be read/);
   // Not read (no reading, or it failed): the column says so; nobody is called Leave or Inactive by a guess.
   const none=await make(NOV,{updated:new Map(),saves:new Map(),status:null}).list({k:'driverMaster',place:'Majri OB'});
   assert.ok(none.rows.length&&none.rows.every(row=>row.status==='Not read'));

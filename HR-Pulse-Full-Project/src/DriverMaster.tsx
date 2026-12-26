@@ -16,7 +16,7 @@ import './driver-master.css';
    employees", and no Drivers / Not drivers split (a click on a site shows its categories, Volvo Driver, Dozer …). An
    Excel person moves to Excel to MIS HR updated only by the employee form with the RHR's OTP, from 22-12-2026. */
 export type Cell={site:string;group:string;category:string;[figure:string]:string|number};
-type Master={asOf:string;cells:Cell[];updatedRead?:boolean};
+type Master={asOf:string;cells:Cell[];updatedRead?:boolean;statusRead?:boolean};
 type Change={asOf:string;month:string;months:{key:string;label:string}[];beforeLabel:string;afterLabel:string;payroll:boolean;sites:{site:string;state:string;before:boolean}[];cells:Cell[]};
 export type Figure={key:string;label:ReactNode;tone?:string;hint?:string;of:(cells:Cell[])=>number|null;spec:ListSpec|null;none?:string};
 type Open=(spec:ListSpec)=>void;
@@ -70,7 +70,7 @@ function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Op
   // An Excel import in HR figure opens Update progress here on the page (who has updated, and what); every other figure opens its names.
   const openHere:Open=one=>one.k==='driverMaster'&&one.from==='excel'?setProgress(one):open(one);
   const cells=data?.cells||[],spec:ListSpec={k:'driverMaster'};
-  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false;
+  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false,status=data?.statusRead===true;
   return <section className="dm-report" aria-label="Employees and where their data came from">
     <h3><b data-smart-print-skip="">A</b>Employees and where their data came from<small role="status">{busy?'Reading…':data?`as of ${data.asOf}`:''}</small></h3>
     {error&&<p role="alert" className="error">{error}</p>}
@@ -80,11 +80,13 @@ function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Op
         {key:'software',label:NAMES.software,of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},
         {key:'excel',label:NAMES.excel,hint:'Click for the update progress: who has updated, and what',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}},
         {key:'updated',label:NAMES.updated,tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}},
-        {key:'total',label:'Total employees',of:rows=>add(rows,...ALL),spec}]}/>
+        {key:'total',label:'Total employees',of:rows=>add(rows,...ALL),spec},
+        {key:'leave',label:'On leave (31+ days absent)',tone:'warn',none:'not read',hint:'Click for the names: absent 31 days or more in a row',of:rows=>status?add(rows,'leave'):null,spec:{...spec,status:'Leave'}},
+        {key:'inactive',label:'Inactive (90+ days absent)',tone:'bad',none:'not read',hint:'Click for the names: absent 90 days or more in a row',of:rows=>status?add(rows,'inactive'):null,spec:{...spec,status:'Inactive'}}]}/>
       <PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/>
       {progress&&<UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={()=>setProgress(null)}/>}
       {!read&&<p className="dash-not-read">Who was moved by the form could not be read just now, so those people are still counted under {NAMES.excel}. Press Refresh in a minute.</p>}
-      <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}: imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories.</p>
+      <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}: imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories. On leave and Inactive are the automatic Employee Status, counted inside the total and shown only: absent 31 days or more in a row is On leave, 90 days or more is Inactive; office staff are always Working, and a driver or operator whose site has no trip card days saved in HR Pulse is Not known and counted in neither. The Status of the Employee Master is not changed by it.</p>
     </>}
   </section>;
 }

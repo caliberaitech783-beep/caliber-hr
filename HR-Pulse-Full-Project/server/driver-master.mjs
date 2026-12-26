@@ -119,6 +119,9 @@ async function statusReader(ctx){
   const all=ctx.status?await ctx.status():null;
   return person=>all?statusWords(all.get(person.id)):'Not read';
 }
+/* The count on the table (26 Dec 2026: "add Leave / Inactive count on the Serial No. 1 table"): the same reading, so a figure and its list agree. */
+const STATUS_COUNTS={Leave:'leave',Inactive:'inactive'};
+export const STATUS_LISTS={Leave:'On leave: absent 31 days or more',Inactive:'Inactive: absent 90 days or more'};
 const sourceOf=person=>person.joinedId||person.source==='joining'?'software':'excel';
 /* Moved by the form and the RHR's OTP: for good, whatever is still blank (the list of Excel import says what is missing). */
 const isUpdated=(person,updated)=>Boolean(updated?.has(person.id));
@@ -143,14 +146,17 @@ const placeOf=site=>siteDisplayName(site?.name||'Unassigned',site?.code||'');
 export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,showDay,showTime=String,monthWords,log=console.error}){
   const places=ctx=>{const names=new Map(ctx.base.sites.map(site=>[site.id,placeOf(site)]));return person=>names.get(person.siteId)||person.site||'Unassigned';};
   async function master(ctx){
-    const place=places(ctx),cells=new Map(),updated=await updatedOf(ctx);
+    const place=places(ctx),cells=new Map(),updated=await updatedOf(ctx),status=ctx.status?await ctx.status():null;
     for(const person of ctx.active){
       const site=place(person),category=categoryOf(person),key=site+'|'+person.group+'|'+category,from=sourceOf(person);
-      if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0});
+      if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0,leave:0,inactive:0});
       cells.get(key)[from==='excel'&&isUpdated(person,updated)?'updated':from]++;
+      const away=STATUS_COUNTS[status?.get(person.id)?.status];
+      if(away)cells.get(key)[away]++;
     }
     // When the Audit Trail could not be read nobody can be told apart: the page says so, and Excel then holds them all.
-    return {cells:[...cells.values()],updatedRead:updated!==null};
+    // The Employee Status not read: the page says "not read" in its two columns, never noughts.
+    return {cells:[...cells.values()],updatedRead:updated!==null,statusRead:Boolean(status)};
   }
 
   /** The people paid at a site for a month: number → {name, designation}; which sheets are saved; null when not read. */
@@ -358,6 +364,14 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
     const order=(a,b)=>a.site.localeCompare(b.site)||a.name.localeCompare(b.name);
     if(spec.k==='driverMaster'){
       const place=places(ctx);
+      // A Leave or Inactive figure of the table: the people of that status, whatever their data came from.
+      let only=()=>true;
+      if(spec.status){
+        if(!STATUS_LISTS[spec.status])fail('This list is not known.');
+        const all=ctx.status?await ctx.status():null;
+        if(!all)fail('The Employee Status could not be read just now. Press Refresh in a minute.');
+        only=person=>all.get(person.id)?.status===spec.status;
+      }
       if(spec.from==='updated'){
         const statusOf=await statusReader(ctx);
         const updated=await updatedOf(ctx);
@@ -369,11 +383,11 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       }
       // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
       const changed=await updatedOf(ctx),statusOf=await statusReader(ctx);
-      const rows=ctx.active.map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
+      const rows=ctx.active.filter(only).map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
         .filter(row=>fits(row)&&(!spec.from||row.key===spec.from)).sort(order);
       // Imported from Excel says what each person still needs to move to Updated in software.
       const excel=spec.from==='excel';
-      return answer((spec.from==='software'?SOURCE_NAMES.software:excel?SOURCE_NAMES.excel:'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from'],STATUS_COLUMN],
+      return answer((spec.status?STATUS_LISTS[spec.status]:spec.from==='software'?SOURCE_NAMES.software:excel?SOURCE_NAMES.excel:'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from'],STATUS_COLUMN],
         rows.map(({group:_g,category:_c,key:_k,missing,from,...row})=>excel?{...row,missing}:{...row,from}));
     }
     if(!WHAT[spec.what])fail('This list is not known.');

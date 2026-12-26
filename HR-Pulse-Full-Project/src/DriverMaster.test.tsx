@@ -23,14 +23,15 @@ it('is closed and reads nothing until serial number 1 is clicked',()=>{
 /* Owner, 22–23 Dec 2026: MIS HR enrolled + Excel import in HR + Excel to MIS HR updated = Total employees; no Drivers / Not drivers split. */
 it('A shows MIS HR enrolled, Excel import in HR, Excel to MIS HR updated and the total for each site; a site opens its categories; a number opens the names',async()=>{
   const {open,a}=await start();
-  expect([...a.querySelectorAll('thead th')].map(cell=>cell.textContent)).toEqual(['Sr.','Site','MIS HR enrolled','Excel import in HR','Excel to MIS HR updated','Total employees']);
-  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','20','103','7','130']);
-  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent)).toEqual(['','Total','25','113','7','145']);
+  expect([...a.querySelectorAll('thead th')].map(cell=>cell.textContent)).toEqual(['Sr.','Site','MIS HR enrolled','Excel import in HR','Excel to MIS HR updated','Total employees','On leave (31+ days absent)','Inactive (90+ days absent)']);
+  // The Employee Status not read: its two columns say so, never noughts.
+  expect(row(a,'Jayant OB')).toEqual(['1','Jayant OB','20','103','7','130','not read','not read']);
+  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent)).toEqual(['','Total','25','113','7','145','not read','not read']);
   expect(within(a).queryByRole('button',{name:'Drivers'})).toBeNull();
   expect(within(a).queryByRole('button',{name:'Not drivers'})).toBeNull();
   fireEvent.click(within(a).getByRole('button',{name:'Jayant OB'}));
-  expect(row(a,'Volvo Driver')).toEqual(['Volvo Driver','20','73','7','100']);
-  expect(row(a,'Dozer Operator')).toEqual(['Dozer Operator','0','30','0','30']);
+  expect(row(a,'Volvo Driver')).toEqual(['Volvo Driver','20','73','7','100','not read','not read']);
+  expect(row(a,'Dozer Operator')).toEqual(['Dozer Operator','0','30','0','30','not read','not read']);
   fireEvent.click(within(within(a).getByText('Volvo Driver').closest('tr')!).getByRole('button',{name:'20'}));
   expect(open).toHaveBeenCalledWith({k:'driverMaster',from:'software',place:'Jayant OB',group:'Drivers',category:'Volvo Driver'});
   fireEvent.click(within(a).getByRole('button',{name:'All sites'}));
@@ -48,7 +49,7 @@ it('A adds up as the owner wrote it and opens the names of Excel to MIS HR updat
 it('A never shows the updated column as noughts when the Audit Trail was not read',async()=>{
   vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('left-added')?change:{...master,updatedRead:false}) as never);
   const {a}=await start();
-  expect(row(a,'Jayant OB').slice(-2)).toEqual(['not read','130']);
+  expect(row(a,'Jayant OB').slice(4,6)).toEqual(['not read','130']);
   expect(a.querySelector('.dm-new strong')!.textContent).toBe('not read');
   expect(within(a).getByText(/still counted under Excel import in HR/)).toBeTruthy();
 });
@@ -70,4 +71,14 @@ it('a login without Payroll Management sees left and added only, and is told why
   const {b}=await start();
   expect(row(b,'Jayant OB')).toEqual(['1','Jayant OB','4','2']);
   expect(within(b).getByText(/Payroll Management is not assigned/)).toBeTruthy();
+});
+
+/* 26 Dec 2026: "add Leave / Inactive count on the Serial No. 1 table". */
+it('A counts On leave and Inactive for each site, and a figure opens its names',async()=>{
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(String(path).includes('left-added')?change:{...master,statusRead:true,cells:master.cells.map((cell,index)=>({...cell,leave:index?0:4,inactive:index===2?2:0}))}) as never);
+  const {open,a}=await start();
+  expect(row(a,'Jayant OB').slice(-2)).toEqual(['4','0']);
+  expect([...a.querySelectorAll('tfoot td')].map(cell=>cell.textContent).slice(-2)).toEqual(['4','2']);
+  fireEvent.click(within(within(a).getByText('Sasti OB').closest('tr')!).getByRole('button',{name:'2'}));
+  expect(open).toHaveBeenCalledWith({k:'driverMaster',status:'Inactive',place:'Sasti OB'});
 });
