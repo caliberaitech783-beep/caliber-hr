@@ -522,7 +522,18 @@ const IDENTITY_FIELDS = ['employeeId','name','department','designation','categor
 
 /* writeJoined(db, profile, joinedId, version, officeData): saves a joined employee's details on the joining form, as
    Update Existing Employee does (service.mjs). Without it a merged line's joining-form fields cannot be saved here. */
-export function createEmployeeMasterRegister(pool,{readPayrollClassification=payrollClassification,writeJoined=null}={}) {
+const LEFT_WORDS=/^(LEFT|EXITED|TERMINATED|ABSCONDED|INACTIVE|RESIGNED)$/i;
+// The words of employee-status.mjs (statusWords); written here because that file reads this one through dashboard-data.mjs.
+const statusWords=one=>one.status==='Leave'||one.status==='Inactive'?`${one.status} · ${one.absent} days`:one.status;
+export function createEmployeeMasterRegister(pool,{readPayrollClassification=payrollClassification,writeJoined=null,employeeStatus=null}={}) {
+  /* The automatic Employee Status as a column (26 Dec 2026: "add employee status column in Employee Master also"): the Dashboard's one
+     reading of everybody, so the page, Serial No. 1 and the employee form never differ. Shown only: the line's Status is not changed.
+     A person who left and a trial line have none. Not read in time: the column says so, never a guess. */
+  const withEmployeeStatus=async rows=>{
+    const all=employeeStatus?await employeeStatus():null;
+    for (const row of rows) row.employeeStatus=row.source==='trial'||LEFT_WORDS.test(String(row.status||'').trim())?'':all?(all.has(row.id)?statusWords(all.get(row.id)):''):'Not read';
+    return Boolean(all);
+  };
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -566,11 +577,13 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       if (params.get('export') === '1') {
         const listing=await pool.query(selectRows,values);
         if (listing.rows.some(row=>row.data?.messPlan)) messMaster=await loadMessMaster(pool);
+        // As the page: a fixed salary only on a Non-HPC line.
+        const rows=formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay))
+          .map(row=>salarySchemeCode(row.salaryScheme)==='FIX'?row:{...row,fixedSalary:null});
+        const employeeStatusRead=await withEmployeeStatus(rows);
         return {
-          complete:true,
-          // As the page: a fixed salary only on a Non-HPC line.
-          rows:formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay))
-            .map(row=>salarySchemeCode(row.salaryScheme)==='FIX'?row:{...row,fixedSalary:null}),
+          complete:true,employeeStatusRead,
+          rows,
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
       }
@@ -610,8 +623,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         }));
       }
       for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
+      const employeeStatusRead=await withEmployeeStatus(rows);
       return {
-        rows,
+        rows,employeeStatusRead,
         // The page's own names too, so a column just imported shows before the kept names are read again.
         sourceColumns:employeeSourceColumns([...labels,...sourceLabels(listing.rows)]),
         total:Number(count.rows[0].total), page, pageSize,

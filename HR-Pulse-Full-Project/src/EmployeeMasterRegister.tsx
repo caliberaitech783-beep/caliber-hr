@@ -29,6 +29,9 @@ const columns = [
   ['department','Department',24], ['designation','Designation',29], ['category','Category',18],
   ['reportingTo','Reporting to',25], ['contact','Contact',19], ['email','Email',36], ['status','Status',16],
 ] as const;
+/* The automatic Employee Status (26 Dec 2026: "add employee status column in Employee Master also"): Working, Leave from the 31st day
+   absent in a row, Inactive from 90, as Serial No. 1 and the employee form show it. Shown only: no file and no Edit changes it. */
+const employeeStatusColumn = ['employeeStatus','Employee Status',20] as const;
 const bankColumns = [
   ['bankName','Bank Name',28],['ifscCode','IFSC Code',18],['accountNo','Account No',22],['branch','Branch',28],
 ] as const;
@@ -43,13 +46,13 @@ const accommodationColumn = ['accommodation','Camp / Non-Camp',16] as const;
 const weeklyOffColumn = ['weeklyOff','Weekly Off',14] as const;
 export const WEEK_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] as const;
 const messPlanColumn = ['messPlan','Mess Plan',24] as const;
-const registerColumns = [columns[0],aFormColumn,...columns.slice(1),workingHoursColumn,weeklyOffColumn,accommodationColumn,messPlanColumn] as const;
+const registerColumns = [columns[0],aFormColumn,...columns.slice(1),employeeStatusColumn,workingHoursColumn,weeklyOffColumn,accommodationColumn,messPlanColumn] as const;
 const employeeTableColumns = [
   ...registerColumns,['salaryScheme','Salary Scheme',22],['skill','Skill',18],
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
 ] as const;
-type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff', string> & {id:string;source?:'joining'|'trial'};
+type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff' | 'employeeStatus', string> & {id:string;source?:'joining'|'trial'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>;
   /** How many different values the line holds for a merged column (two workbooks, two Aadhaar numbers): HR keeps one in Edit. */
   sourceMulti?:Record<string,number>};
@@ -85,6 +88,8 @@ type Register = {
   total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
   /** Delete permanently (owner, 21 Dec 2026): only for the RHR who may delete; the OTP goes to the owners (EmployeeDelete.tsx). */
   canDelete?:boolean;
+  /** False when the automatic Employee Status was not read in time: the column then says "Not read". */
+  employeeStatusRead?:boolean;
   /** Each Status of the site and search with its count (the chips); '-' is a line with none. */
   statuses?:{key:string;label:string;count:number}[];
 };
@@ -276,6 +281,8 @@ const pageNumbers=(page:number,pages:number)=>{
 };
 const initials=(name:string)=>name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 /** The chip tone of a Status: working, waiting, gone or other. */
+/** The colour of the automatic Employee Status: the badge colours of the Status column. */
+const employeeStatusTone=(words:string)=>statusTone(words.startsWith('Inactive')?'LEFT':words.startsWith('Leave')?'TRIAL':words==='Working'?'ACTIVE':'');
 export function statusTone(status:string){
   const value=status.trim().toUpperCase();
   if(!value)return 'none';
@@ -434,7 +441,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const total = found ? found.length : data?.total ?? 0;
   const pages = Math.max(1,Math.ceil(total/pageSize));
   const sectionFixedKeys:Record<string,Set<string>>={
-    'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status']),
+    'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status','employeeStatus']),
     'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours','weeklyOff']),
     'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary','accommodation','messPlan']),
     'Bank Details':new Set(['aFormNo','accountNo','bankName','ifscCode','branch']),
@@ -583,6 +590,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       {!assetsOpen&&!!total&&!filled&&<button type="button" className="em-link" disabled={counting} onClick={()=>void countFilled()}>{counting?'Counting…':'Count filled'}</button>}
       {!assetsOpen&&!!total&&<span className="em-count">Showing <b>{(first+1).toLocaleString('en-IN')}–{Math.min(first+pageSize,total).toLocaleString('en-IN')}</b> of <b>{total.toLocaleString('en-IN')}</b></span>}
     </form>}
+    {data?.employeeStatusRead===false&&employeeSection==='Joining & Personal Details'&&<p role="status" aria-label="Employee Status" className="em-note warn"><span>The Employee Status was not read in time, so its column says "Not read". It is being read now: open the page again in a minute.</span></p>}
     {canDelete&&waitingDeletes.map(batch=><p key={batch.id} role="status" className="em-note warn"><span><KeyRound aria-hidden="true"/> A delete OTP is waiting: {batch.rows.length} {batch.rows.length===1?'employee':'employees'} ({batch.rows.slice(0,3).map(row=>row.code||row.name).join(', ')}{batch.rows.length>3?'…':''}), sent to {batch.sentTo.join(' / ')}.</span>
       <button type="button" className="em-link" onClick={()=>setDeleting({ids:[],batch})}>Enter OTP</button></p>)}
     {tickable&&ticked.size>0&&<p role="status" className="em-note warn" aria-label="Ticked to delete"><span><b>{ticked.size}</b> ticked{[...ticked.values()].some(row=>!shownRows.some(shown=>shown.id===row.id))?' (some on other pages)':''}</span>
@@ -623,6 +631,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
                 <span><b>{row.name}</b>{employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}</span></span></td>
               : key==='status'&&row.status
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
+              : key==='employeeStatus'&&row.employeeStatus
+              ? <td key={key}><span className={`em-status tone-${employeeStatusTone(row.employeeStatus)}`} title="Automatic: absent 31 days or more in a row is Leave, 90 days or more is Inactive. Shown only."><i aria-hidden="true"/>{row.employeeStatus}</span></td>
               : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
             {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{row.sourceMulti[key]} values</span>}</td>)}
             {consentShown&&(consentMarks?.drivers.has(row.id)?<ConsentCell grant={grant} person={row.id} name={row.name} consent={consentMarks.consents[row.id]} onSaved={consent=>setConsent(row.id,consent)}/>:<td className="lc-cell"><span className="lc-none">Not a driver or operator</span></td>)}

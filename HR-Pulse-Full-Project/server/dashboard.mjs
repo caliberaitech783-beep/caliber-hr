@@ -962,5 +962,9 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined,status:async person=>(await statuses()).get(person.id)});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
   const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
-  return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm,...employeeDelete};
+  /* Employee Master's column: the same kept reading. Its list never waits long for it: after 4 seconds the column says "Not read"
+     and the reading goes on for the next open. */
+  const employeeStatuses=(wait=4000)=>{let timer;
+    return Promise.race([statuses().catch(error=>{log('Employee status: '+error.message);return null;}),new Promise(done=>{timer=setTimeout(()=>done(null),wait);timer.unref?.();})]).finally(()=>clearTimeout(timer));};
+  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,...licenceUpdate,...personForm,...employeeDelete};
 }

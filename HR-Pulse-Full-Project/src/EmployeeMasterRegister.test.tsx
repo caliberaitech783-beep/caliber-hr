@@ -517,3 +517,17 @@ it('Edit of a line listed with a joined employee greys the joining form\'s own f
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(saved).toEqual({version:3,joinedVersion:4,changes:{designation:'Tipper driver'}}));
 });
+
+/* 26 Dec 2026: "add employee status column in Employee Master also". */
+it('shows the automatic Employee Status beside Status on Joining & Personal Details, and says when it was not read',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
+    rows:[{id:'e1',name:'Away Person',employeeId:'CMLL001',site:'Majri OB',status:'ACTIVE',employeeStatus:'Leave · 42 days'},{id:'e2',name:'Gone Person',employeeId:'CMLL002',site:'Majri OB',status:'LEFT',employeeStatus:''}],
+    total:2,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:false,employeeStatusRead:false,
+  })));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Away Person');
+  const heads=screen.getAllByRole('columnheader').map(cell=>cell.textContent);
+  expect(heads.indexOf('EMPLOYEE STATUS')).toBe(heads.indexOf('STATUS')+1);
+  expect(screen.getByText('Leave · 42 days')).toHaveClass('em-status','tone-warn');
+  expect(screen.getByRole('status',{name:'Employee Status'})).toHaveTextContent(/not read/i);
+});

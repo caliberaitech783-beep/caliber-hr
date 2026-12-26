@@ -489,17 +489,20 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const lpcConvert=createLpcConvert(pool).lpcConvert;
   /* Payslip generation › Payslips from Salary Processing (sheet-payslips.mjs): the saved Pulse-II sheets, read only. */
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
+  /* Dashboard (dashboard.mjs, owner 14 Dec 2026): ten tabs worked out here, each login its own sites. Reads only. Employee Master's
+     Employee Status column asks its kept reading. */
+  const board=createDashboard(pool,{writeJoined:writeJoinedFromMaster});
   return {...telegramBase,biometricLive:bioLive.biometricLive,biometricLiveMachine:bioLive.biometricLiveMachine,biometricLiveFeed:bioLive.biometricLiveFeed,esslPunchFeed:esslPunches.esslPunchFeed,biometricLiveTick:bioLive.biometricLiveTick,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),
     ...createDeletion(pool),
     /* Dashboard (dashboard.mjs, owner 14 Dec 2026): ten tabs worked out here, each login its own sites. Reads only. */
-    ...createDashboard(pool,{writeJoined:writeJoinedFromMaster}),
+    ...board,
     ...createHierarchies(pool),
     ...createTransferFlows(pool),
     ...createHolidayDocuments(pool),
-    ...createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster}),
+    ...createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster,employeeStatus:()=>board.employeeStatuses()}),
     ...createWorkingHoursImport(pool),
     ...createEmployeeMasterUpdate(pool,{writeJoined:writeJoinedFromMaster}),
     ...createBiometricExceptions(pool),
