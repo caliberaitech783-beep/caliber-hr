@@ -551,3 +551,32 @@ it('has Leave and Inactive chips of the Employee Status beside the Status chips;
   fireEvent.click(within(chips).getByRole('button',{name:'All'}));
   await waitFor(()=>expect(asked.at(-1)).not.toContain('employeeStatus'));
 });
+
+/* 26 Dec 2026: "add the same mandatory rule on Employee Master Edit also". Starred and listed only; Save is never stopped by it. */
+it('Edit stars the mandatory boxes of the Column Status file and names the blank ones, without stopping Save',async()=>{
+  const patched:unknown[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') {patched.push(JSON.parse(String(options.body)));return Response.json({saved:true});}
+    const sites=[{code:'WCL-SASTI',label:'Sasti OB'}];
+    if (url.endsWith('?edit=1')) return Response.json({name:'Blank Person',version:2,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL009',designation:'',contact:'9876543210',bankName:''},
+      sourceColumns:[{key:'UAN',label:'UAN'},{key:'RESIDENT',label:'Resident'},{key:'PANNO',label:'PAN No.'}],sourceValues:{UAN:'',RESIDENT:'LOCAL',PANNO:''},
+      mandatory:[{label:'Designation',keys:['designation'],also:[]},{label:'Mobile number',keys:['contact','source:MOBILE'],also:[]},{label:'UAN',keys:['source:UAN'],also:[]},
+        {label:'Bank name',keys:['bankName'],also:[]},{label:'Local / Non-local',keys:['source:LOCALNONLOCAL'],also:['source:RESIDENT']},{label:'District',keys:['source:DIST'],also:[]}]});
+    return Response.json({rows:[{id:'e9',name:'Blank Person',employeeId:'CMLL009',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Blank Person'}));
+  const dialog=screen.getByRole('dialog',{name:'Edit employee details'});
+  const blank=()=>within(dialog).getByRole('status',{name:'Mandatory boxes still blank'}).textContent;
+  await within(dialog).findByLabelText(/^Designation/);
+  // Blank: Designation, UAN and Bank name. Mobile is filled; Local / Non-local is read from Resident; District has no box here.
+  expect(blank()).toContain('Mandatory boxes still blank (3): Designation, UAN, Bank name');
+  const starOf=(label:RegExp)=>within(dialog).getByLabelText(label).closest('label')!.querySelector('.req');
+  expect(starOf(/^Designation/)).toBeTruthy();expect(starOf(/^UAN/)).toBeTruthy();expect(starOf(/^Contact/)).toBeTruthy();
+  expect(starOf(/^PAN No\./)).toBeNull();expect(starOf(/^Resident/)).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText(/^Designation/),{target:{value:'Helper'}});
+  expect(blank()).toContain('(2): UAN, Bank name');
+  // Save goes through with mandatory boxes still blank.
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(patched).toEqual([{version:2,changes:{designation:'Helper'}}]));
+});

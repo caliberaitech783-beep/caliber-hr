@@ -74,6 +74,12 @@ test('View and Edit show what the list shows: the joining form\'s details, the l
   // Owner, 18 Dec 2026 ("make everything editable in employee master"): only the Employee ID stays locked.
   assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId']);
   // A line nobody joined on is as before.
+  // 26 Dec 2026: Edit is told the mandatory boxes of the Column Status file, with the boxes of the window that hold each.
+  assert.equal(edit.mandatory.length,27);
+  assert.deepEqual(edit.mandatory.find(one=>one.label==='Designation'),{label:'Designation',keys:['designation'],also:[]});
+  assert.ok(edit.mandatory.find(one=>one.label==='Mobile number').keys.includes('contact'));
+  assert.ok(edit.mandatory.find(one=>one.label==='Accommodation type').also.includes('source:RESIDENT'));
+  assert.ok(!edit.mandatory.some(one=>/PAN|Reference type/.test(one.label)));
   const plain = await registerPool({joined:null}).employeeMasterRegisterDetails(admin,lineId,true);
   assert.equal(plain.joined,undefined);
   assert.equal(plain.locked,undefined);

@@ -1,4 +1,5 @@
 import {employeeRegisterPage,employeeRegisterLabels,registerSearchSql,statusKeySql} from './employee-register-page.mjs';
+import {PERSON_FORM_FIELDS,MANDATORY_FIELDS} from './person-form-fields.mjs';
 import {mergeSourceValues,mergeSourceColumns,statusGroupLabel} from './employee-master-columns.mjs';
 import {normalizeSearchText} from './smart-search.mjs';
 import {displaySalaryClassification,salarySchemeCode,salaryAmount,skillCode,isSiteStaffScheme} from './salary-classification.mjs';
@@ -522,6 +523,11 @@ const IDENTITY_FIELDS = ['employeeId','name','department','designation','categor
 
 /* writeJoined(db, profile, joinedId, version, officeData): saves a joined employee's details on the joining form, as
    Update Existing Employee does (service.mjs). Without it a merged line's joining-form fields cannot be saved here. */
+/* The Column Status file in Edit (26 Dec 2026: "add the same mandatory rule on Employee Master Edit also"): each mandatory box with the
+   boxes of the Edit window that hold it. keys carry the red star; also (Resident for the two stay boxes) only counts as filled.
+   Listed only: Edit never refuses a save for a blank one. */
+export const EDIT_MANDATORY=MANDATORY_FIELDS.map(field=>{const spec=PERSON_FORM_FIELDS[field];
+  return {label:spec.label,keys:[...(spec.line?[spec.line]:[]),...(spec.source||[]).map(key=>'source:'+key)],also:[...(spec.lineAlso?[spec.lineAlso]:[]),...(spec.also||[]).map(key=>'source:'+key)]};});
 const LEFT_WORDS=/^(LEFT|EXITED|TERMINATED|ABSCONDED|INACTIVE|RESIGNED)$/i;
 // The words of employee-status.mjs (statusWords); written here because that file reads this one through dashboard-data.mjs.
 const statusWords=one=>one.status==='Leave'||one.status==='Inactive'?`${one.status} · ${one.absent} days`:one.status;
@@ -664,7 +670,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           const {officeData:_o,...fields} = row.fields??{};
           const sites = await formSites(pool,scope);
           return {name:row.name,version:row.version,siteCode:row.site_code||'',fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},
-            sourceColumns:[],sourceValues:{},sites,canRemove:false,source:'joining',
+            sourceColumns:[],sourceValues:{},sites,canRemove:false,source:'joining',mandatory:EDIT_MANDATORY,
             joined:{code:displayEmployeeId(row.code),status:row.status==='INACTIVE'?'LEFT':row.status,version:row.version},locked:{...JOINING_ONLY_LOCKS}};
         }
         const {aFormNo:_a,bankName:_b,ifscCode:_i,accountNo:_n,branch:_r,officeData:_o,...fields} = joined.rows[0].fields;
@@ -689,7 +695,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         // The list shows a workbook's mobile or e-mail where the line's own is blank: Edit shows the same.
         if(!fields.contact&&fallback.contact)fields.contact=fallback.contact;
         if(!fields.email&&fallback.email)fields.email=fallback.email;
-        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,...(sourceMulti?{sourceMulti}:{}),sites,canRemove:false,
+        return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,...(sourceMulti?{sourceMulti}:{}),sites,canRemove:false,mandatory:EDIT_MANDATORY,
           ...(joined?{joined:{...joinedNote,version:joined.version},locked:{...EDIT_LOCKS}}:{})};
       }
       const {officeData:_o,sourceOverrides:_s,...fields} = mergedData(entry.fields??{},joined);
