@@ -1,3 +1,4 @@
+import * as sessionApi from '../api';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {act,fireEvent,render,waitFor} from '@testing-library/react';
 import {createElement} from 'react';
@@ -671,13 +672,14 @@ describe('Trial workflow preview',()=>{
 function root(el:(selector:string)=>HTMLElement){return el('#apList').getRootNode() as ShadowRoot;}
 
 it('lets a second HR login continue a site draft without granting the Site HR submission step',async()=>{
- sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43)}));
+ // Pending requests from other preview tests can clear browser storage on a late 401.
+ vi.spyOn(sessionApi,'savedSession').mockReturnValue({grant:'a'.repeat(43),profile:{name:'B',actor:'B',permissions:{application:'HR'}}});
  vi.spyOn(telegramSend,'fetchTrialTrainer').mockResolvedValue({...hierarchyTrainer,roles:[],sharing:{edit:true}});
  vi.spyOn(window,'confirm').mockReturnValue(true);
  const draft={id:crypto.randomUUID(),version:3,name:'Example',createdBy:'A',updatedBy:'B',updatedAt:new Date().toISOString()};
  const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async(url,init)=>{
   if(init?.method==='POST')return Response.json({...draft,version:4});
-  if(String(url).includes('?id='))return Response.json({...draft,payload:{values:{f_name:'Example'},checks:['f_post|Driver'],locks:{},photo:'',classes:[],tr:'2030-01-01',nt:'',documents:{}}});
+  if(String(url).includes('?id='))return Response.json({...draft,payload:{name:draft.name,values:{f_name:'Example'},checks:['f_post|Driver'],locks:{},photo:'',classes:[],tr:'2030-01-01',nt:'',documents:{}}});
   return Response.json({drafts:[draft],edit:true});
  });
  const {click,el,input}=setup();
@@ -686,6 +688,7 @@ it('lets a second HR login continue a site draft without granting the Site HR su
  await waitFor(()=>expect(el('#f_name')).toHaveValue('Example'));
  expect(el('#sSubmit')).toBeDisabled();
  expect(el('#saveSiteDraft')).toBeEnabled();
+ expect(el('#draftStatus')).toHaveTextContent('Opened site draft · Example');
  input('#f_name','Changed');
  click('#saveSiteDraft');
  await waitFor(()=>expect(el('#draftStatus')).toHaveTextContent('Shared with site HR'));
