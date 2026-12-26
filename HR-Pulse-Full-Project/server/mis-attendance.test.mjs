@@ -425,3 +425,28 @@ test('the all-sites read is shared, kept for 30 seconds, and the last answer sta
     assert.match(stale.stale.reason, /temporarily unavailable/);
   } finally { Date.now = realNow; }
 });
+
+// Biometric Attendance › Final Attendance Roster (owner, 29 Nov 2026, "Option A (sirf view)"): drivers and operators are
+// Pulse-II's Roster 1, read with the user's own grant; the lock stays in Pulse-II.
+test('the Final Attendance Roster asks Pulse-II for Roster 1 of the site and month, with the user\'s grant', async () => {
+  const asked = [], roster1 = {site: 'Majri OC', month: '2026-11', days: ['2026-11-01'], pendingDates: [], people: [{number: '8812'}], locked: false};
+  let answer = () => Response.json(roster1);
+  const pool = {async query(sql, args) { return sql.includes("kind='sites'") ? {rowCount: args[1] === 'Majri OB' ? 1 : 0, rows: []} : {rows: []}; }};
+  const api = createMisAttendance(pool, {fetchMis: async (url, options) => { asked.push([url.pathname, url.searchParams.get('site'), url.searchParams.get('month'), options.headers.Authorization]); return answer(); }});
+  const read = (site, month = '2026-11', profile = {actor: 'hr'}) => api(profile, grant, 'mis/final-roster', 'GET', null, new URLSearchParams({site, month}));
+  assert.deepEqual(await read('Majri OB'), roster1);
+  assert.deepEqual(asked, [['/api/integrations/hr/final-roster', 'Majri OB', '2026-11', 'Bearer ' + grant]]);
+  await assert.rejects(read(''), {status: 400, message: /Select a site/});
+  await assert.rejects(read('Majri OB', '2026-10'), {status: 400, message: /November 2026/});
+  await assert.rejects(read('Majri OB', '2026-13'), {status: 400});
+  // A site login only for its own sites.
+  const siteLogin = {actor: 'site.hr', permissions: {site: 'Sasti OB'}};
+  await assert.rejects(read('Sasti OB', '2026-11', siteLogin), {status: 403, message: /not in your HR sites/});
+  assert.equal(asked.length, 1, 'Pulse-II is not asked for a site outside the login');
+  answer = () => new Response('Not found', {status: 404});
+  await assert.rejects(read('Majri OB'), {status: 503, message: /after its next release/});
+  answer = () => Response.json({error: 'This site is not in your Pulse HR sites.'}, {status: 403});
+  await assert.rejects(read('Majri OB'), {status: 403, message: /not in your Pulse HR sites/});
+  answer = () => Response.json({people: 'x'});
+  await assert.rejects(read('Majri OB'), {status: 502, message: /incomplete/});
+});
