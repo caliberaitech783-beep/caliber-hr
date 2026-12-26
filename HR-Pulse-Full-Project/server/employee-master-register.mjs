@@ -527,7 +527,8 @@ const IDENTITY_FIELDS = ['employeeId','name','department','designation','categor
    boxes of the Edit window that hold it. keys carry the red star; also (Resident for the two stay boxes) only counts as filled.
    Listed only: Edit never refuses a save for a blank one. */
 export const EDIT_MANDATORY=MANDATORY_FIELDS.map(field=>{const spec=PERSON_FORM_FIELDS[field];
-  return {label:spec.label,keys:[...(spec.line?[spec.line]:[]),...(spec.source||[]).map(key=>'source:'+key)],also:[...(spec.lineAlso?[spec.lineAlso]:[]),...(spec.also||[]).map(key=>'source:'+key)]};});
+  // Category is the skill, one of four: the window judges it as "Still missing" does (skill: true), never by any word.
+  return {label:spec.label,...(field==='category'?{skill:true}:{}),keys:[...(spec.line?[spec.line]:[]),...(spec.source||[]).map(key=>'source:'+key)],also:[...(spec.lineAlso?[spec.lineAlso]:[]),...(spec.also||[]).map(key=>'source:'+key)]};});
 const LEFT_WORDS=/^(LEFT|EXITED|TERMINATED|ABSCONDED|INACTIVE|RESIGNED)$/i;
 // The words of employee-status.mjs (statusWords); written here because that file reads this one through dashboard-data.mjs.
 const statusWords=one=>one.status==='Leave'||one.status==='Inactive'?`${one.status} · ${one.absent} days`:one.status;
