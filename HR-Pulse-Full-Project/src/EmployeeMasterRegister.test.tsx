@@ -580,3 +580,39 @@ it('Edit stars the mandatory boxes of the Column Status file and names the blank
   fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(patched).toEqual([{version:2,changes:{designation:'Helper'}}]));
 });
+
+/* 26 Dec 2026: "make Category in Edit ask for one of the four skills". */
+it('Edit asks Category of an Excel line as one of the four skills; a joined employee is judged by the Skill box',async()=>{
+  const patched:unknown[]=[];let joined=false;
+  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
+    if (options?.method==='PATCH') {patched.push(JSON.parse(String(options.body)));return Response.json({saved:true});}
+    const sites=[{code:'WCL-SASTI',label:'Sasti OB'}],mandatory=[{label:'Category',skill:true,keys:['category'],also:[]}];
+    if (url.endsWith('?edit=1')) return Response.json(joined
+      ?{name:'Form Person',version:1,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL010',category:'Driver',skill:''},mandatory,joined:{code:'CMLL010',status:'ACTIVE',version:3}}
+      :{name:'Line Person',version:2,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL009',category:'Contract'},mandatory});
+    return Response.json({rows:[{id:'e9',name:joined?'Form Person':'Line Person',employeeId:'CMLL009',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
+  }));
+  const {unmount}=render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Line Person'}));
+  let dialog=screen.getByRole('dialog',{name:'Edit employee details'});
+  const blank=()=>within(dialog).queryByRole('status',{name:'Mandatory boxes still blank'})?.textContent??'';
+  const box=await within(dialog).findByLabelText(/^Category \(skill\)/) as HTMLSelectElement;
+  // "Contract" is on record but is no skill: shown, asked again, and Category is still blank.
+  expect([...box.options].map(option=>option.textContent)).toEqual(['Not set','Contract – not one of the four: choose it here','Highly Skilled','Skilled','Semi-skilled','Unskilled']);
+  expect(box.value).toBe('Contract');expect(blank()).toContain('(1): Category');
+  fireEvent.change(box,{target:{value:'Skilled'}});
+  expect(blank()).toBe('');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(patched).toEqual([{version:2,changes:{category:'Skilled'}}]));
+  unmount();
+  // A joined employee: the Category box is the form's Employee Category and stays a typed box; the skill is the Skill box.
+  joined=true;
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Form Person'}));
+  dialog=screen.getByRole('dialog',{name:'Edit employee details'});
+  const typed=await within(dialog).findByLabelText(/^Category/) as HTMLInputElement;
+  expect(typed.tagName).toBe('INPUT');expect(typed.value).toBe('Driver');
+  expect(blank()).toContain('(1): Category');
+  fireEvent.change(within(dialog).getByLabelText(/^Skill/),{target:{value:'C'}});
+  expect(blank()).toBe('');
+});

@@ -14,6 +14,7 @@ import {categorySkill,salarySchemeCode} from '../server/salary-classification.mj
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 import {STATUTORY_TAB} from '../server/employee-master-columns.mjs';
+import {skillOf,SKILL_TYPES} from '../server/person-form-fields.mjs';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
@@ -81,7 +82,9 @@ type EmployeeEditSnapshot = {
   /** A joined employee with no Excel line (owner, 18 Dec 2026): the joining form is the only record. */
   source?:'joining';
   /** The mandatory boxes of the Column Status file with the boxes of this window that hold each (26 Dec 2026). Starred and listed only. */
-  mandatory?:{label:string;keys:string[];also:string[]}[];
+  mandatory?:{label:string;keys:string[];also:string[];
+    /** Category: filled only by one of the four skills (26 Dec 2026: "make Category in Edit ask for one of the four skills"). */
+    skill?:boolean}[];
 };
 const EDIT_STAR=<b className="req" title="Mandatory in the Employee Master column status file. Listed while blank; it does not stop Save."> *</b>;
 /* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
@@ -180,7 +183,11 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
   const changeCount=Object.keys(changes).length+Object.keys(sourceChanges).length;
   // The Column Status file: a star on each mandatory box of this window, and the ones still blank named above the form. Never a stop.
   const starred=new Set((snapshot?.mandatory??[]).flatMap(one=>one.keys)),star=(key:string)=>starred.has(key)?EDIT_STAR:null;
-  const stillBlank=(snapshot?.mandatory??[]).filter(one=>{const here=[...one.keys,...one.also].filter(key=>values&&key in values);
+  /* Category is the skill. An Excel line keeps it in Category (what Pulse-II reads the skill from): a list of the four. A joined employee's
+     Category box is the form's Employee Category (Staff, Driver…), so there the skill is the Skill box. */
+  const viaForm=Boolean(snapshot?.joined)||snapshot?.source==='joining';
+  const hasSkill=()=>viaForm?Boolean(skillOf(values?.skill??'')||/^[A-D]$/i.test(String(values?.skill??'').trim())):Boolean(skillOf(values?.category??''));
+  const stillBlank=(snapshot?.mandatory??[]).filter(one=>{if(one.skill)return !hasSkill();const here=[...one.keys,...one.also].filter(key=>values&&key in values);
     return here.length>0&&here.every(key=>!String(values?.[key]??'').trim());}).map(one=>one.label);
   const siteLabel=snapshot?.sites.find(site=>site.code===values?.siteCode)?.label??employee.site;
   const planSite=!!messSiteOf(siteLabel)?.plans;
@@ -217,7 +224,14 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
       <b>Mandatory boxes still blank ({stillBlank.length}):</b> {stillBlank.join(', ')}. They do not stop Save.</p>}
     {snapshot && values && <form onSubmit={save} aria-label="Employee details form">
       <div className="record-form">
-        {employeeEditColumns.map(([key,label])=><label key={key} title={snapshot.locked?.[key]}>{label}{star(key)}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
+        {employeeEditColumns.map(([key,label])=>key==='category'&&!viaForm?<label key={key}>Category (skill){star(key)}
+          <select value={values.category} disabled={saving} onChange={event=>setValues({...values,category:event.target.value})}>
+            <option value="">Not set</option>
+            {values.category&&!(SKILL_TYPES as readonly string[]).includes(values.category)&&<option value={values.category}>
+              {skillOf(values.category)?`${skillOf(values.category)} (written "${values.category}")`:`${values.category} – not one of the four: choose it here`}</option>}
+            {SKILL_TYPES.map(option=><option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>:<label key={key} title={snapshot.locked?.[key]}>{label}{key==='skill'&&viaForm?EDIT_STAR:key==='category'&&viaForm?null:star(key)}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
           <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving||!!snapshot.locked?.[key]}
             onChange={event=>setValues({...values,[key]:event.target.value})}/>
           {snapshot.locked?.[key]&&<small className="hint">{snapshot.locked[key]}</small>}

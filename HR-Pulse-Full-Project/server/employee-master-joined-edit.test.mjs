@@ -80,6 +80,8 @@ test('View and Edit show what the list shows: the joining form\'s details, the l
   assert.ok(edit.mandatory.find(one=>one.label==='Mobile number').keys.includes('contact'));
   assert.ok(edit.mandatory.find(one=>one.label==='Accommodation type').also.includes('source:RESIDENT'));
   assert.ok(!edit.mandatory.some(one=>/PAN|Reference type/.test(one.label)));
+  // Category is the skill: judged as one of the four, not by any word.
+  assert.deepEqual(edit.mandatory.filter(one=>one.skill).map(one=>[one.label,one.keys]),[['Category',['category']]]);
   const plain = await registerPool({joined:null}).employeeMasterRegisterDetails(admin,lineId,true);
   assert.equal(plain.joined,undefined);
   assert.equal(plain.locked,undefined);
