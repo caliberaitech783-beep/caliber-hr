@@ -1,4 +1,5 @@
-import {listJoiningDrafts,saveJoiningDraft,type JoiningDraft} from './joiningDrafts';
+import {readDraft,shareJoining} from './siteDrafts';
+import {listJoiningDrafts,saveJoiningDraft,removeJoiningDraft,type JoiningDraft} from './joiningDrafts';
 import type {TrialSelection} from './TrialForm';
 import {isClearedForJoining,type Trial} from './trial-workflow-preview/records';
 import {api,savedSession} from './api';
@@ -25,6 +26,13 @@ async function storedChecklistDocuments(formNo:string):Promise<TrialChecklistDoc
  try{const result=await api<{data:{attachments?:StoredTrialAttachment[]}}>(grant,'telegram/trial-form','POST',{formNo}),attachments=result.data?.attachments||[];return {aadhaar:storedFile(attachments,'aadhaar'),drivingLicence:storedFile(attachments,'drivingLicence')};}catch{return {};}
 }
 
+export async function sharedTrialJoining(grant:string,site:string,formNo:string,owner:string){
+ const {id}=await api<{id?:string}>(grant,'site-drafts/joining?site='+encodeURIComponent(site)+'&trial='+encodeURIComponent(formNo));
+ if(!id)return;
+ const {ref,data}=await readDraft<JoiningDraft>(grant,'joining',id);
+ return {...data,...ref,owner};
+}
+
 export async function prepareTrialJoining(rows: Trial[], selection: TrialSelection, owner: string, documents:TrialChecklistDocuments={}) {
  const existing=await listJoiningDrafts(owner);
  let prepared: JoiningDraft|undefined;
@@ -34,6 +42,10 @@ export async function prepareTrialJoining(rows: Trial[], selection: TrialSelecti
   if(grant){
    const result=await api<{data:{joined?:Trial['joined']}}>(grant,'telegram/trial-form','POST',{formNo:row.formNo,joiningStatusOnly:true});
    if(result.data?.joined)throw new Error(`Step 2 is already completed for ${row.name}${result.data.joined.employeeCode?' ('+result.data.joined.employeeCode+')':''}. Open the employee in Employee Master.`);
+  }
+  if(grant){
+   const shared=await sharedTrialJoining(grant,row.site,row.formNo,owner);
+   if(shared){prepared??=shared;continue;}
   }
   const post=row.outcome.post;
   const prior=existing.find(draft=>draft.trialHandoff?.id===row.id);
@@ -60,7 +72,11 @@ export async function prepareTrialJoining(rows: Trial[], selection: TrialSelecti
   const draft:JoiningDraft={id:crypto.randomUUID(),owner,group:selection.employeeGroup,category:post,step:1,defaults,
    updatedAt:new Date().toISOString(),fields:Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,[{value}]])),files:Object.keys(files).length?files:undefined,trialHandoff:handoff};
   await saveJoiningDraft(draft);
-  prepared??=draft;
+  if(grant){
+   const shared=await shareJoining(grant,draft);
+   await removeJoiningDraft(draft.id);
+   prepared??=shared;
+  }else prepared??=draft;
  }
  return prepared;
 }

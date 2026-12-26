@@ -1,3 +1,5 @@
+import {attribution,register,readDraft,writeDraft,type DraftRef} from '../siteDrafts';
+import {browserEntries,type TrialEntry} from './siteDraft';
 import template from './screen.html?raw';
 import css from './screen.css?raw';
 import {savedSession} from '../api';
@@ -34,6 +36,7 @@ export const sameDocumentAadhaarNumber=(entered:string,scanned:string)=>{const c
 export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   reset: () => void;
   setDisabled: (disabled: boolean) => void;
+  restore?:(files:TrialChecklistDocuments)=>void;
   documents?: () => TrialChecklistDocuments;
 }, onCleared?: PrepareJoining) {
   const style = document.createElement('style');
@@ -70,6 +73,9 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   let bulkBusy = false;
   let roleLocked = false;
   let allowedRoles:Role[]|null=savedSession()?.grant?[]:null;
+  let sharing:{edit:boolean}|undefined,currentDraft:DraftRef|undefined,legacyDraft:TrialEntry['legacy'],busyDraft=false;
+  const canDraft=()=>sharing?.edit&&(role==='hr'||role==='observer');
+  const visibleTabs=()=>canDraft()?roleTabs.hr:roleTabs[role];
   const canAct=(assigned:Role)=>assigned!=='observer'&&(allowedRoles===null||allowedRoles.includes(assigned));
   const canJoin=()=>Boolean(onCleared)&&canAct('hr');
   let submittingResults = false;
@@ -143,16 +149,16 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     return name;
   }
   function showTab(next: Tab) {
-    if(!roleTabs[role].includes(next))next=roleTab[role];
+    if(!visibleTabs().includes(next))next=roleTab[role];
     tab = next;
-    $('#pipe').hidden = !roleTabs[role].includes('overview')||next==='aadhaar';
+    $('#pipe').hidden = !visibleTabs().includes('overview')||next==='aadhaar';
     $('#tabs').hidden=false;
     $('.preview-label').hidden=role==='trainer';
     $$<HTMLButtonElement>('#tabs button').forEach(button=>{
       const active = button.dataset.tab===next;
       button.classList.toggle('on',active);
       button.setAttribute('aria-pressed',String(active));
-      button.hidden = !roleTabs[role].includes(button.dataset.tab as Tab);
+      button.hidden = !visibleTabs().includes(button.dataset.tab as Tab);
     });
     tabs.forEach(item=>{$('#v-'+item).hidden = item !== next;});
     if(allowedRoles?.length===0){
@@ -298,6 +304,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     renderRoute();
     $('#sFormNo').textContent = 'Form No. '+nextNumber(records);
     $('#hrRoleWarn').hidden = role==='hr';
+    $('#hrRoleWarn').textContent=canDraft()?'You can save drafts. The assigned Site HR submits Part 1.':'Only assigned Site HR can submit Part 1.';
     updateSingleActions();
     updateBulkActions();
     showTab(tab);
@@ -308,7 +315,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (!name) return false;
     if (!candidates.length) {toast('Add at least one candidate.');return false;}
     let created: Trial[] = [];
-    if (!commit(latest=>{
+    const build=(latest:Trial[])=>{
       const seen = new Set<string>(), at = new Date().toISOString(), batchId = batch ? 'B-'+crypto.randomUUID().slice(0,6).toUpperCase() : '';
       created = candidates.map((candidate,i)=>{
         const problem = candidateProblem(candidate,latest);
@@ -319,7 +326,21 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
           history:[{role:'hr',by:name,at,action:batch?`Submitted Part 1 (batch ${batchId})`:'Submitted Part 1'}]};
       });
       return [...latest,...created];
-    })) return false;
+    };
+    // A stale shared draft must never enter the automatic offline resend queue.
+    if(currentDraft&&!batch){
+      if(busyDraft)return false;
+      try{build(records);}catch(e){toast((e as Error).message);return false;}
+      busyDraft=true;updateSingleActions();
+      void sendPart1(created,scope,aadhaar.documents?.(),currentDraft).then(d=>{
+        if(effects.signal.aborted)return;
+        resetSingle();notifySent('Driver Trainer',d);
+        void refreshSiteDrafts();void syncFromServer();
+      }).catch(e=>{if(!effects.signal.aborted){$('#draftStatus').textContent=e.message;toast(e.message);}})
+        .finally(()=>{busyDraft=false;updateSingleActions();});
+      return false;
+    }
+    if(!commit(build))return false;
     toast(batch ? `Batch ${created[0].batch}: ${created.length} candidates sent to Driver Trainer.` : `${created[0].formNo} sent to Driver Trainer.`);
     if (savedSession()?.grant) void sendPart1(created,scope,aadhaar.documents?.())
       .then(d=>{if(effects.signal.aborted)return;markSent(created,d.formNos);notifySent('Driver Trainer',d);})
@@ -356,6 +377,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     finally{resending=false;}
   }
   function resetSingle() {
+    currentDraft=undefined;legacyDraft=undefined;$('#draftStatus').textContent='';
     ++photoVersion;
     if (photoUrl) URL.revokeObjectURL(photoUrl);
     photoUrl = '';
@@ -385,7 +407,13 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   }
   function updateSingleActions() {
     const canEdit = role === 'hr'&&canAct('hr');
-    $<HTMLButtonElement>('#sSubmit').disabled = !canEdit || photoLoading || aadhaarScanPending || aadhaarHistoryPending;
+    $('#siteDrafts').hidden=!sharing;
+    for(const button of $$<HTMLButtonElement>('#saveSiteDraft,#saveScanDraft')){
+      button.hidden=!canDraft();
+      button.disabled=busyDraft||photoLoading||aadhaarScanPending||drivingLicenceBusy;
+    }
+    $<HTMLButtonElement>('#sReset').disabled=busyDraft;
+    $<HTMLButtonElement>('#sSubmit').disabled = busyDraft||!canEdit || photoLoading || aadhaarScanPending || aadhaarHistoryPending;
     $<HTMLButtonElement>('#aadhaarContinue').disabled = aadhaarScanPending || aadhaarHistoryPending || drivingLicenceBusy || !drivingLicenceReady;
   }
   function setAadhaarBusy(busy: boolean) {
@@ -573,6 +601,86 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     };
     img.onerror=()=>{if(finish())toast('Could not open this photo.');};
     img.src=url;
+  };
+  const draftControls=()=>$$<HTMLInputElement>('#single input:not([type=file]),#single select,#single textarea');
+  const controlKey=(el:HTMLInputElement)=>el.name+'|'+el.value;
+  function captureEntry():TrialEntry{
+    const values:Record<string,string>={},checks:string[]=[],locks:Record<string,string>={};
+    for(const el of draftControls()){
+      if(el.id){
+        values[el.id]=el.value;
+        if(el.dataset.aadhaarLocked)locks[el.id]='aadhaar';
+        if(el.dataset.drivingLicenceLocked)locks[el.id]='licence';
+      }
+      if(el.checked)checks.push(controlKey(el));
+    }
+    return {values,checks,locks,name:value('#f_name'),photo,classes:drivingLicenceClasses(),
+      tr:value('[data-dl-valid="TR"]'),nt:value('[data-dl-valid="NT"]'),documents:aadhaar.documents?.()||{},legacy:legacyDraft};
+  }
+  function openEntry(entry:TrialEntry,ref?:DraftRef){
+    resetSingle();
+    currentDraft=ref;
+    legacyDraft=entry.legacy;
+    renderDrivingLicenceClasses(entry.classes);
+    renderDrivingLicenceValidDates({tr:entry.tr,nt:entry.nt});
+    for(const el of draftControls()){
+      if(el.id&&typeof entry.values[el.id]==='string')el.value=entry.values[el.id];
+      if(el.type==='checkbox'||el.type==='radio')el.checked=entry.checks.includes(controlKey(el));
+      if(entry.locks[el.id]==='aadhaar')lockScanned(el);
+      if(entry.locks[el.id]==='licence')lockDrivingLicenceScanned(el);
+    }
+    $('#f_vother').hidden=!frame.querySelector('input[name=f_vehicle][value=Other]:checked');
+    if(/^data:image\/(jpeg|png|webp);base64,/i.test(entry.photo)){
+      photo=entry.photo;
+      const img=document.createElement('img');img.src=photo;img.alt='Candidate';$('#photoBox').replaceChildren(img);
+    }
+    aadhaar.restore?.(entry.documents);
+    drivingLicenceReady=!!(entry.tr||entry.nt);
+    setCandidateMode(true);showTab('hr');updateSingleActions();
+    if(digits(value('#f_aadhaar')).length===12)void checkAadhaarHistory(digits(value('#f_aadhaar')));
+    $('#draftStatus').textContent=ref?'Opened site draft · '+entry.name:'Review the imported fields and licence dates, then save the site draft. The original stays on this browser.';
+  }
+  async function refreshSiteDrafts(){
+    const grant=savedSession()?.grant;
+    if(!grant||!sharing||!site)return;
+    try{
+      const {drafts,edit}=await register(grant,'trial',site);
+      if(effects.signal.aborted)return;
+      const list=$('#draftList');
+      list.replaceChildren();
+      const add=(label:string,button:string,open:()=>Promise<void>)=>{
+        const line=document.createElement('div');line.className='actions';
+        const text=document.createElement('span');text.textContent=label;line.append(text);
+        if(edit&&canDraft()){
+          const btn=document.createElement('button');btn.type='button';btn.className='btn';btn.textContent=button;
+          btn.onclick=async()=>{
+            if(busyDraft||!window.confirm('Open this draft? Any unsaved fields on the current form will be replaced.'))return;
+            try{busyDraft=true;updateSingleActions();await open();}catch(e){toast((e as Error).message);}
+            finally{busyDraft=false;updateSingleActions();}
+          };
+          line.append(btn);
+        }
+        list.append(line);
+      };
+      if(!drafts.length)list.textContent='No shared trial drafts yet.';
+      for(const d of drafts)add((d.name||'Untitled candidate')+' · '+attribution(d),'Continue',async()=>{
+        const {data,ref}=await readDraft<TrialEntry>(grant,'trial',d.id);
+        if(!effects.signal.aborted)openEntry(data,ref);
+      });
+      if(edit&&canDraft())for(const entry of browserEntries(site))add('On this browser · '+entry.name,'Review for migration',async()=>openEntry(entry));
+    }catch(e){$('#draftStatus').textContent=(e as Error).message;}
+  }
+  $('#refreshDrafts').onclick=()=>void refreshSiteDrafts();
+  $('#saveScanDraft').onclick=$('#saveSiteDraft').onclick=async()=>{
+    const grant=savedSession()?.grant;
+    if(!grant||!canDraft()||busyDraft)return;
+    busyDraft=true;updateSingleActions();
+    try{
+      currentDraft=await writeDraft(grant,'trial',site,currentDraft||{id:crypto.randomUUID(),version:0},captureEntry());
+      $('#draftStatus').textContent='Shared with site HR · '+new Date().toLocaleTimeString();
+      toast('Site draft saved.');void refreshSiteDrafts();
+    }catch(e){$('#draftStatus').textContent=(e as Error).message;toast((e as Error).message);}
+    finally{busyDraft=false;updateSingleActions();}
   };
   $('#sReset').onclick=resetSingle;
   $('#f_dlvalids').addEventListener('input',markDrivingLicenceValidity);
@@ -1191,7 +1299,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   $('#tabs').onclick=event=>{
     const target=(event.target as Element).closest<HTMLButtonElement>('[data-tab]');
     const next=tabs.find(item=>item===target?.dataset.tab);
-    if (next&&roleTabs[role].includes(next)) {
+    if (next&&visibleTabs().includes(next)) {
       if(next==='overview'&&stageFilter){stageFilter='';tab=next;refresh();}
       else showTab(next);
     }
@@ -1229,7 +1337,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(!Object.hasOwn(ROLES,next)) return;
     if(allowedRoles&&!allowedRoles.includes(next as Role))return;
     role=next as Role;
-    aadhaar.setDisabled(role!=='hr');
+    aadhaar.setDisabled(!canDraft()&&role!=='hr');void refreshSiteDrafts();
     tab=roleTab[role];
     selected.clear();
     $<HTMLInputElement>('#apNote').value='';
@@ -1258,7 +1366,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     showPending();
   }
   void syncFromServer();
-  const syncTimer = setInterval(() => { if (document.visibilityState==='visible') void syncFromServer(); }, 20000);
+  const syncTimer = setInterval(() => { if (document.visibilityState==='visible'){void syncFromServer();void refreshSiteDrafts();} }, 20000);
   effects.signal.addEventListener('abort', () => clearInterval(syncTimer));
   window.addEventListener('storage',event=>{
     if (event.key!==persistKey && event.key!==legacyKey) return;
@@ -1298,9 +1406,11 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     trainerName=String(name||'').trim();
     if(!trainerName&&reason)toast(reason);
   }
-  function setRoles(assigned?:string[],overview=false){
+  function setRoles(assigned?:string[],overview=false,shared?:{edit:boolean}){
+    sharing=shared;
+    if(shared)$('#storeNote').textContent='Site drafts and submitted forms are shared with authorised site HR.';
     const allowed=[...new Set((assigned||[]).filter((item):item is Role=>item!=='observer'&&Object.hasOwn(ROLES,item)))] as Role[];
-    if(overview)allowed.push('observer');
+    if(overview||(sharing&&!allowed.includes('hr')))allowed.push('observer');
     allowedRoles=allowed;
     const select=$<HTMLSelectElement>('#role');
     select.replaceChildren(...allowed.map(item=>new Option(ROLES[item],item)));
@@ -1313,8 +1423,9 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       return;
     }
     const previousRole=role;
-    role=allowed.includes(role)?role:overview?'observer':allowed[0];select.value=role;roleLocked=allowed.length===1;select.disabled=roleLocked;
-    aadhaar.setDisabled(role!=='hr'||!canAct('hr'));if(previousRole!==role||!roleTabs[role].includes(tab))tab=roleTab[role];selected.clear();renderTrainer();renderApprovals();refresh();
+    role=role==='observer'&&allowed.includes('hr')&&!overview?'hr':allowed.includes(role)?role:overview?'observer':allowed[0];select.value=role;roleLocked=allowed.length===1;select.disabled=roleLocked;
+    aadhaar.setDisabled(!canDraft()&&(role!=='hr'||!canAct('hr')));if(previousRole!==role||!visibleTabs().includes(tab))tab=roleTab[role];selected.clear();renderTrainer();renderApprovals();refresh();
+    void refreshSiteDrafts();
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }

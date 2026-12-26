@@ -242,6 +242,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // Payroll Management › Gratuity (gratuity.mjs, owner 23 Dec 2026): nomination, claim, Office HR → RHR → Director.
       const gratuityRoute=path==='/api/gratuity';
       // Employee Master › Probation Evaluation (probation.mjs, owner 23 Dec 2026): the form, saved on the server.
+      const draftKind=path.match(/^\/api\/site-drafts\/(trial|joining)$/)?.[1];
       const probationRoute=path==='/api/probation';
       // Payroll Management › Salary Hold (salary-hold.mjs): the six named logins only, checked again by the service.
       // Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs): the board, the site's reason, the confirmation.
@@ -265,7 +266,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/person-form'&&!simple[path]&&!['/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!draftKind&&!probationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/person-form'&&!simple[path]&&!['/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const signedIn=token&&await authenticate(token);
       if(!signedIn)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -334,6 +335,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(loans&&req.method==='POST')result=await service.addLoan(profile,await body(req,8_000));
       else if(gratuityRoute&&req.method==='GET')result=await service.gratuity(profile,url.searchParams);
       else if(gratuityRoute&&req.method==='POST')result=await service.gratuityAction(profile,await body(req,60_000));
+      else if(draftKind&&['GET','POST'].includes(req.method))result=await service.siteDrafts(profile,draftKind,url.searchParams,req.method==='POST'?await body(req,48*1024*1024):undefined);
       else if(probationRoute&&req.method==='GET')result=await service.probation(profile,url.searchParams);
       else if(probationRoute&&req.method==='POST')result=await service.probationAction(profile,await body(req,60_000));
       else if(salaryIncrements&&req.method==='GET')result=await service.salaryIncrements(profile,url.searchParams);
@@ -389,7 +391,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(path==='/api/od-import'&&req.method==='POST')result=await service.importOutDuty(profile,await body(req,1_000_000));
       else if(path==='/api/leave-import'&&req.method==='POST')result=await service.importApprovedLeave(profile,await body(req,1_000_000));
       else if(path==='/api/leave-cancel'&&req.method==='POST')result=await service.cancelApprovedLeave(profile,await body(req,1_000_000));
-      else if(path==='/api/import/employees'&&req.method==='POST'){const input=await body(req);result=await service.importEmployees(profile,input.records,input.submitForApproval===true);}
+      else if(path==='/api/import/employees'&&req.method==='POST'){const input=await body(req);result=await service.importEmployees(profile,input.records,input.submitForApproval===true,undefined,input.siteDraft);}
       else if(path==='/api/import/trial-employee'&&req.method==='POST'){const input=await body(req);result=await service.saveTrialEmployee(profile,input);}
       else throw problem('Method not allowed',405);
       return send(200,result);

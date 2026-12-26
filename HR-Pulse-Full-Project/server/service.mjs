@@ -33,6 +33,7 @@ import {createSalaryHeads} from './salary-heads.mjs';
 import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createGratuity} from './gratuity.mjs';
+import {siteDrafts,finishDraft,canShareJoining,sharedSiteIds} from './site-drafts.mjs';
 import {createProbation} from './probation.mjs';
 import {createLoanFlows} from './loan-flow.mjs';
 import {createLoanImport} from './loans-import.mjs';
@@ -191,9 +192,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     return saved;
   }
 
-  const approvalRows=async(profile,{mine,filter='',limit})=>{
+  const approvalRows=async(profile,{mine,filter='',limit,shared=false})=>{
     if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
-    const sites=await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
+    const sites=shared?await sharedSiteIds(pool,profile):await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
     const where=[mine?'(a.approvers ? $1 OR a.requested_by=$1)':'',filter,scopeSql('r',mine?'$2':'$1')].filter(Boolean).join(' AND ');
     return (await pool.query("SELECT a.*,r.kind,a.record_snapshot->>'code' AS code,a.record_snapshot->>'name' AS name,a.record_snapshot->'data' AS data,(a.record_snapshot ? 'telegramFlow') AS telegram_flow,COALESCE(a.record_snapshot->'data'->'officeData'->>'Designation *',a.record_snapshot->'data'->>'designationTitle',(SELECT d.name FROM hr_records d WHERE d.kind='designations' AND d.id::text=a.record_snapshot->'data'->>'designationId')) AS designation FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE "+where+" ORDER BY a.created_at DESC LIMIT "+Number(limit),params)).rows;
   };
@@ -515,6 +516,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createTalentPool(pool),
     /* Employee Master › Probation Evaluation (probation.mjs, owner 23 Dec 2026). */
     ...probation,
+    siteDrafts:(...args)=>siteDrafts(pool,...args),
     ...loans,
     /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
     ...createLoanFlows(pool),
@@ -743,9 +745,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if (!grantedMenus(profile).has('Employee Master')) throw problem('Employee Master permission required',403);
       const {employee,trial}=input||{};
       const clearance=validateTrialJoining(trial,employee||{},employee?.__officeData);
-      return this.importEmployees(profile,[employee],false,clearance);
+      return this.importEmployees(profile,[employee],false,clearance,input.siteDraft);
     },
-    async importEmployees(profile,records,submitForApproval=false,trialClearance) {
+    async importEmployees(profile,records,submitForApproval=false,trialClearance,siteDraft) {
       authorize(profile,'employees',true);
       if(!Array.isArray(records)||!records.length||records.length>500)throw problem('Import 1–500 rows at a time');
       return transaction(async(db,afterCommit)=>{
@@ -802,6 +804,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             /* A complete joining form takes over the same person's unsent draft under this number (employee-number.mjs). */
             const draft=(submitForApproval||trialClearance)&&input.code?ownUnsentDraft(await formsWithCode(db,input.code),input.name):null;
             const saved=draft?await save(db,profile,'employees',{...input,version:draft.version},draft.id):await save(db,profile,'employees',input);
+            if(siteDraft){
+              if(records.length!==1||(!submitForApproval&&!trialClearance))throw problem('Expected one joining form');
+              await finishDraft(db,profile,'joining',siteDraft,saved.data.siteId,saved.id);
+            }
             if (trialClearance) {
               await db.query("UPDATE hr_records SET status='ACTIVE',data=data||jsonb_build_object('officeData',$1::jsonb,'trialJoiningId',$2::text) WHERE id=$3",[JSON.stringify(officeData),trialClearance.id,saved.id]);
               const link={...trialClearance,employeeId:saved.id,employeeCode:saved.code,siteId:saved.data.siteId};
@@ -826,10 +832,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     async approvals(profile) {
       return approvalRows(profile,{mine:true,limit:200});
     },
-    /* Employee Verify: the user's employee forms not yet fully approved, so leave, OD and gate pass requests
-       never push them out of the latest-200 list (owner, 21 Nov 2026). */
+    /* Site HR can review colleagues’ submissions. The decision inbox stays personal. */
     async employeeApprovals(profile) {
-      return approvalRows(profile,{mine:true,filter:"r.kind='employees' AND a.state NOT IN ('APPROVED','RESUBMITTED')",limit:200});
+      const shared=canShareJoining(profile);
+      const rows=await approvalRows(profile,{mine:!shared,shared,filter:"r.kind='employees' AND a.state NOT IN ('APPROVED','RESUBMITTED')",limit:shared?2000:200});
+      return shared?rows.map(row=>row.requested_by===profile.actor||row.approvers?.includes(profile.actor)?row:{...row,site_view:true}):rows;
     },
     /* Completed Form: every fully approved employee in the user's Pulse sites, whoever submitted or approved it
        (owner, 21 Nov 2026). */

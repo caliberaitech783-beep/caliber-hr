@@ -719,3 +719,11 @@ ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS reminders integer 
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
 -- Escalation to the Directors (owner 23 Dec 2026): when they were told that the evaluation has waited 7 days.
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS escalated_directors_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS hr_site_drafts (
+ id uuid PRIMARY KEY, kind text NOT NULL CHECK(kind IN ('joining','trial')), site_id uuid NOT NULL,
+ name text NOT NULL, payload jsonb, version integer NOT NULL DEFAULT 1, submitted text,
+ created_by text NOT NULL, updated_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hr_site_drafts_open ON hr_site_drafts(kind,site_id,updated_at DESC) WHERE submitted IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS hr_site_drafts_trial_joining ON hr_site_drafts(site_id,(payload->'trialHandoff'->>'formNo')) WHERE kind='joining' AND submitted IS NULL;

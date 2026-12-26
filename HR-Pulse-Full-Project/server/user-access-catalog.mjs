@@ -171,6 +171,8 @@ export function routeNeed(method, path, kindMenus = {}) {
   if (/^(dashboard(\/list)?|hr-analytics|summary)$/.test(p)) return of(['Dashboard']);
   if (p === 'tasks') return of(['Task Management']);
   if (p === 'talent-pool') return of([k('Employee Master', 'Talent Pool')]);
+  if (p === 'site-drafts/trial') return of([k('Employee Master', 'Trial Form')]);
+  if (p === 'site-drafts/joining') return of([k('Employee Master', 'Employee Management')]);
   if (p === 'probation') return of([k('Employee Master', 'Probation Evaluation')]);
   if (/^employee-master-(register|bank-details|working-hours|update)(\/|$)/.test(p)) {
     const key = [k('Employee Master', 'Employee Master')];

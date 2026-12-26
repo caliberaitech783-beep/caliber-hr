@@ -32,6 +32,7 @@ export type Candidate = {
 };
 export type History = {role: Role; action: string; by: string; at: string; note?: string};
 export type Trial = Candidate & {
+  activity?:{creator:string;by:string;at:string};
   joined?: {employeeCode:string;employeeId:string}|null;
   id: string; formNo: string; batch: string; site: string; createdAt: string;
   stage: Stage; result: Result; history: History[]; outcome?: Outcome & {at: string};

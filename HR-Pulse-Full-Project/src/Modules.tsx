@@ -214,7 +214,7 @@ type ApprovalStep={stage:number;label:string;approvers:string[];otp?:boolean;otp
 
 const stepsFor=(a:Approval):ApprovalStep[]=>a.approval_steps?.length?a.approval_steps:a.approvers.map(actor=>({stage:1,label:'Approval',approvers:[actor]}));
 
-type Approval={telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation?:string;id:string;code:string;name:string;kind:string;data:Record<string,unknown>;state:string;stage:number;approvers:string[];requested_by:string;version:number;history:{actor:string;stage:number;decision:string;comments:string;at:string}[]};
+type Approval={site_view?:boolean;telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation?:string;id:string;code:string;name:string;kind:string;data:Record<string,unknown>;state:string;stage:number;approvers:string[];requested_by:string;version:number;history:{actor:string;stage:number;decision:string;comments:string;at:string}[]};
 
 const approvalModule=(kind:string)=>kind==='employees'?'Employee':kind==='employeeTransfers'?'Employee transfer':kind==='leaveEncashments'?'Encashment':kind==='outDutyRequests'?'Out duty':kind==='gatePasses'?'Gate pass':'Leave';
 const approvalStage=(row:Approval)=>{const step=stepsFor(row)[row.stage];return row.state==='PENDING'?`Stage ${step?.stage} · ${step?.label}: ${step?.approvers.join(' / ')}`:'Completed';};
@@ -260,9 +260,9 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
 
 
   /* Resubmit (owner, 16 Dec 2026): the login that submitted a form waiting for approval, or HR on a rejected form. */
-  const canResubmit=!!selected&&selected.kind==='employees'&&(selected.state==='PENDING'&&selected.requested_by===actor||selected.state==='REJECTED');
+  const canResubmit=!!selected&&!selected.site_view&&selected.kind==='employees'&&(selected.state==='PENDING'&&selected.requested_by===actor||selected.state==='REJECTED');
   async function resubmitEmployee(changes:Record<string,string>){if(!selected)return;setBusy(true);setError('');try{const r=await api<{changed:string[]}>(grant,`approvals/${selected.id}/resubmit`,'POST',{version:selected.version,officeData:changes});const name=`${selected.code} · ${selected.name}`;setSelected(null);notice(`${name} resubmitted${r?.changed?.length?` with ${r.changed.length} changed detail${r.changed.length>1?'s':''}`:''}. It is back with the first approver.`);await load();}finally{setBusy(false);}}
-  const canDecide=!!selected&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
+  const canDecide=!!selected&&!selected.site_view&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
 
   const employeeApprovals=kind==='employees';
   const transferApprovals=kind==='employeeTransfers';
@@ -310,14 +310,14 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
         <button aria-label="Close review" disabled={busy} onClick={()=>setSelected(null)}><X/></button>
       </div>
       <div className="approval-review-body">
-        {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={selected.state==='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged} resubmit={canResubmit?resubmitEmployee:undefined}/>:<ReviewFields data={selected.data}/>}
+        {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={selected.site_view||selected.state==='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged} resubmit={canResubmit?resubmitEmployee:undefined}/>:<ReviewFields data={selected.data}/>}
         <div className="approval-history">
           <h3>Decision history</h3>
           {selected.history.length?selected.history.map((h,i)=><p key={i}>Stage {h.stage}: {h.decision} by {h.actor} · {new Date(h.at).toLocaleString()}<br/>{h.comments}</p>):<p>No decisions yet.</p>}
         </div>
       </div>
       <ErrorBox message={error}/>
-      {selected.state==='PENDING'&&<div className="approval-decision">
+      {!selected.site_view&&selected.state==='PENDING'&&<div className="approval-decision">
         <p>{canDecide?'Review the employee details, then approve this stage or reject with a reason.':selected.kind==='employees'&&localReviewChanged?'Local changes are saved only on this browser. Reset to the submitted form before making an approval decision.':`Awaiting approval from ${stepsFor(selected)[selected.stage]?.approvers.join(' / ')||'the assigned approver'}. Only the assigned approver can approve this stage.`}</p>
         {otpStep&&<div className="leave-otp" aria-label="Directors' OTP">
           <p><b>Directors approve directly; the OTP is the backup when they are out of station.</b> {otpEnterer?(newEmployeeOtp?'The Directors got Approve / Reject and an OTP on the Employee Track bot when you approved. If no Director can approve, ask one for the OTP and enter it here: the employee becomes Active. Press Resend OTP if it expired.':'The Directors can approve in HRMS. If no Director can (out of station), press Request OTP: they get it on the Leave Request bot. Ask any one Director for the OTP and enter it here.'):canDecide?'Approve or reject below. Out of station? Tell Regional HR the OTP from the bot instead.':'Waiting for a Director to approve, or for Regional HR to enter the OTP from a Director.'}</p>

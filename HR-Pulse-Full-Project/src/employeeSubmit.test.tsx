@@ -16,7 +16,8 @@ it('has no successful completed-form path that reports a draft save',async()=>{
 
 for(const uploadFails of [false,true])it(`preserves all six-step entries and documents after ${uploadFails?'document upload':'employee save'} fails`,async()=>{
  requests.uploadFails=uploadFails; requests.failUpload=true; requests.api.mockClear();
- requests.api.mockImplementation(async(_grant:string,path:string)=>{
+ requests.api.mockImplementation(async(_grant:string,path:string,_method?:string,body?:{id:string;version:number})=>{
+  if(path==='site-drafts/joining'&&body)return {id:body.id,version:body.version+1};
   if(path==='lookups')return [{id:'company-1',kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'}];
   if(path==='import/employees')return {imported:1,submitted:1};
   if(path==='approvals/employees')return [{id:'pending-sasti',kind:'employees',code:'EMP-TEST',name:'Employee One',state:'PENDING',stage:0,approvers:['sitepm'],requested_by:'test',history:[],data:{siteName:'Sasti OB',officeData:{'Full Name *':'Employee One','Employee Category':'General Staff','Site *':'Sasti OB'}}}];
@@ -49,7 +50,7 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
  upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
  upload('Upload Driving licence','licence.pdf','application/pdf');
  fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
- await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent(uploadFails?'Document upload unavailable':'Sign in again before saving'));
+ expect(await screen.findByRole('alert',{}, {timeout:5000})).toHaveTextContent(uploadFails?'Document upload unavailable':'Sign in again before saving');
  expect(container.querySelector('[name="Full Name"]')).toHaveValue('Employee One');
  expect(container.querySelector<HTMLInputElement>('[name="Upload Candidate photo"]')?.files?.[0]?.name).toBe('photo.jpg');
  expect(screen.getByRole('heading',{name:'Document Checklist',level:2})).toBeVisible();

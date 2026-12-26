@@ -10,7 +10,7 @@ import type {TrialChecklistDocuments} from '../trialHandoff';
 
 export type Delivery = {message: string; recipients: number; connected: string[]; bot?: string; configured?: boolean; issues?: string[]};
 export type TrialScope = {company: string; site: string; region: string; group: string; department: string};
-export type TrialTrainer = {actor:string;name:string;site:string;reason?:string;roles?:string[];overview?:boolean;trainers?:{actor:string;name:string}[]};
+export type TrialTrainer = {sharing?:{edit:boolean};actor:string;name:string;site:string;reason?:string;roles?:string[];overview?:boolean;trainers?:{actor:string;name:string}[]};
 const target = ({site, region, group, company}: TrialScope) => ({site, region, group, company});
 type Attachment = {name: string; mime: string; data: string; kind?:'photo'|'trialResult'|'drivingVideo'|'aadhaar'|'drivingLicence'};
 const dlClassDetails = (row: Trial) => (row.dlClasses||[]).map(item=>[
@@ -59,11 +59,11 @@ export function deliveryStatus(d: Delivery, names: (key: string) => string = key
   return d.issues?.length ? base+' '+d.issues.join(' · ') : base;
 }
 
-export async function sendPart1(created: Trial[], scope: TrialScope, documents:TrialChecklistDocuments={}): Promise<Delivery & {formNos: string[]}> {
+export async function sendPart1(created: Trial[], scope: TrialScope, documents:TrialChecklistDocuments={},siteDraft?:import('../siteDrafts').DraftRef): Promise<Delivery & {formNos: string[]}> {
   const grant = grantOrThrow();
   const documentAttachments=await Promise.all([fileAttachment(documents.aadhaar,'aadhaar'),fileAttachment(documents.drivingLicence,'drivingLicence')]);
   const out = await api<{batchId: string; formNos?: string[]; telegram: Delivery}>(grant, 'telegram/trial-part1', 'POST', {
-    heading: scope.site, ...target(scope), department: scope.department, trialBy: 'driver trainer', batchId: created[0]?.batch || '',
+    siteDraft,heading: scope.site, ...target(scope), department: scope.department, trialBy: 'driver trainer', batchId: created[0]?.batch || '',
     candidates: created.map(row => ({formNo: row.formNo, clientId: row.id, fields: fields(row), attachments: [dataUrl('photo', row.photo,'photo'),...documentAttachments].filter(Boolean)})),
   });
   // The server gives a form the next free number when another site already holds the browser's number.

@@ -13,6 +13,7 @@ import {nagpurRecipients} from './employee-addition-bot.mjs';
 import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {keepTrialEmployeeId,trialAadhaar} from './trial-employee-id.mjs';
+import {finishDraft,trialSharing,canShareTrial} from './site-drafts.mjs';
 import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites} from './trial-access.mjs';
 import {siteNamesInText,siteDisplayName} from './site-names.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
@@ -991,7 +992,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const target={site:String(input.site||'').slice(0,80),region:String(input.region||'').slice(0,80),company:String(input.company||'').slice(0,120),group:String(input.group||'').slice(0,80)};
    const access=await trialAccess(pool,profile,target);
    const trainer=trialSite(target.site)&&(access.roles.length||access.overview)?await trialTrainerFor(pool,target):{actor:'',name:'',site:target.site};
-   return {...trainer,...access};
+   return {...trainer,...access,sharing:await trialSharing(pool,profile,target.site)};
   }
   if(route==='trial-next-number'&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
@@ -1002,9 +1003,10 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const scope=assignedSites(profile),templates=hierarchyTemplates.filter(item=>['NCL','WCL'].includes(item.group));
    // Joining follows Pulse site permissions independently of Trial Form roles.
    const joining=route==='trial-scope/joining';
+   const siteHr=canShareTrial(profile);
    if(joining&&profile.permissions?.hrAccountStatus&&profile.permissions.hrAccountStatus!=='Active')return {admin:false,sites:[]};
    // Preserve assignment-only accounts when there is no explicit Pulse scope.
-   const trialAssignments=joining&&(scope!==null||profile.permissions?.site||isAllSiteAdmin(profile))?undefined:assignedTrialSites(profile);
+   const trialAssignments=(joining||siteHr)&&(scope!==null||profile.permissions?.site||isAllSiteAdmin(profile))?undefined:assignedTrialSites(profile);
    if(joining){
     const mines=templates.filter(item=>item.code!=='NCL-JAYANT-W');
     // No site on the Pulse record is every site everywhere else in HR Pulse; a login with no trial role at all
@@ -1020,12 +1022,12 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     }
     return {admin,sites:mines.filter(item=>admin||names.has(siteDisplayName(item.name))).map(item=>({region:item.group,site:item.name,code:item.code}))};
    }
-   if(trialAssignments!==undefined){const sites=(trialAssignments===null?templates:trialAssignments.filter(item=>['NCL','WCL'].includes(item.group)));return {admin:trialAssignments===null,sites:sites.map(item=>({region:item.group,site:item.name,code:item.code}))};}
+   if(trialAssignments!==undefined&&!(siteHr&&trialAssignments?.length===0)){const sites=(trialAssignments===null?templates:trialAssignments.filter(item=>['NCL','WCL'].includes(item.group)));return {admin:trialAssignments===null,sites:sites.map(item=>({region:item.group,site:item.name,code:item.code}))};}
    if(scope===null)return {admin:true,sites:templates.map(item=>({region:item.group,site:item.name,code:item.code}))};
    if(!scope.length)return {admin:false,sites:[]};
    const rows=(await pool.query("SELECT id::text,code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND (id::text=ANY($1) OR lower(code)=ANY($1) OR lower(name)=ANY($1))",[scope])).rows;
    const allowed=new Set([...scope,...rows.flatMap(row=>[norm(row.id),norm(row.code),norm(row.name)])]);
-   return {admin:false,sites:templates.filter(item=>allowed.has(norm(item.code))||allowed.has(norm(item.name))).map(item=>({region:item.group,site:item.name,code:item.code}))};
+   return {admin:false,sites:templates.filter(item=>allowed.has(norm(item.code))||allowed.has(norm(item.name))||siteHr&&allowed.has(norm(siteDisplayName(item.name)))).map(item=>({region:item.group,site:item.name,code:item.code}))};
   }
   if(route==='trial-history'&&method==='POST'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
@@ -1076,6 +1078,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
      const name=r.fields['Name of candidate'];let id;
      if(old){id=old.id;await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[name,r,profile.actor,id]);}
      else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[r.formNo,name,r,profile.actor])).rows[0].id;
+     await finishDraft(db,profile,'trial',input.siteDraft,site,id);
      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SUBMIT_TRIAL_PART1','trialForms',$2,$3)",[profile.actor,id,{formNo:r.formNo,batchId}]);}
    if(batchId){const batch={batchId,site,trialBy,trialDate:records[0].fields['Trial date & time']};message=trialBatchSubmittedMessage(batch,records);
     const pdf=buildPdf({title:`Vehicle trial – Batch ${batchId}`,subtitle:[`Site: ${site||heading||'-'} · Trial date: ${fmtDate(batch.trialDate)||'-'} · Trial by: ${trialBy||'driver trainer'} · Submitted by: ${profile.name||profile.actor}`,company||''].filter(Boolean),
@@ -1253,17 +1256,19 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const template=trialHierarchySite({site:String(input.site||''),region:String(input.region||''),group:String(input.group||'')});
    if(!template)return {rows:[]};
    const access=await trialAccess(pool,profile,{site:template.code});
+   const sharing=await trialSharing(pool,profile,template.code);
+   if(sharing)access.overview=true;
    if(!access.overview&&!access.roles.length)return {rows:[]};
-   const scope=assignedSites(profile);
-   const rows=(await pool.query(`SELECT id,data FROM hr_records t WHERE kind='trialForms' AND status IN ('ACTIVE','REJECTED')
-    AND lower(data->>'site')=ANY($1)
+   const scope=sharing?null:assignedSites(profile);
+   const rows=(await pool.query(`SELECT t.id,t.data-'attachments' AS data,coalesce(d.created_by,t.created_by) AS creator,t.updated_by,t.updated_at FROM hr_records t LEFT JOIN hr_site_drafts d ON d.kind='trial' AND d.submitted=t.id::text WHERE t.kind='trialForms' AND t.status IN ('ACTIVE','REJECTED')
+    AND lower(t.data->>'site')=ANY($1)
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites'
       AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2))
       AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))
-    ORDER BY updated_at DESC LIMIT 300`,[[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
+    ORDER BY t.updated_at DESC`,[[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
    const readable=rows.filter(({data})=>canReadTrial(access,data)),names=await trialStepNames(pool,readable.map(r=>r.data));
    const joined=await trialJoiningStatuses(pool,readable.map(({data})=>data.formNo));
-   return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};
+   return {rows:readable.map(({id,data,creator,updated_by,updated_at})=>{const {attachments,...record}=data;return {...record,...(sharing?{activity:{creator,by:updated_by,at:updated_at}}:{}),joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};
   }
   /* Cleared by the Directors and not joined yet, for the sites whose Site HR this login is (owner, 12 Dec 2026). */
   if(route==='trial-joining-pending'&&method==='GET'){

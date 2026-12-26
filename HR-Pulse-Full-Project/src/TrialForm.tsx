@@ -77,7 +77,7 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
  const siteOptions=allowedSites;
  const update=(change:Partial<TrialSelection>)=>{const next={...scope,...change};setScope(next);saveSelection(next);};
  async function join(rows: Trial[],documents:TrialChecklistDocuments) {
-  const draft=await prepareTrialJoining(rows,scope,owner,documents);
+  const draft=await prepareTrialJoining(rows,{...scope,region,site},owner,documents);
   if (!draft?.trialHandoff) return;
   saveTrialHandoff(draft.trialHandoff,{});
   return ()=>onPassed?.(draft);

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {createService} from './service.mjs';
 
 /* Owner, 21 Nov 2026: Completed Form lists every fully approved employee in the user's Pulse sites, whoever
-   submitted or approved it; Employee Verify keeps only the user's own employee forms, so leave, OD and gate
+   submitted or approved it; Employee Verify also includes colleagues’ employee forms for site HR, so leave, OD and gate
    pass requests never push them out of the latest-200 list. */
 const siteId='40000000-0000-4000-8000-000000000001';
 function fixture(){
  const calls=[];
  const db={async query(sql,args=[]){calls.push({sql,args});
+  if(sql.startsWith("SELECT id::text,code,name FROM hr_records WHERE kind='sites'"))return {rows:[{id:siteId,code:'WCL-SASTI',name:'Sasti'}]};
   if(sql.startsWith("SELECT id FROM hr_records WHERE kind='sites'"))return {rows:[{id:siteId}],rowCount:1};
   if(sql.startsWith('SELECT a.*'))return {rows:[{id:'a1',kind:'employees',state:'APPROVED'}],rowCount:1};
   throw Error('Unexpected SQL: '+sql);
@@ -28,9 +29,15 @@ test('Completed Form lists every approved employee in the user sites, not only t
  assert.deepEqual(args,[[siteId]]);
 });
 
-test('Employee Verify lists only the user own employee forms that are not yet approved',async()=>{
+test('Employee Verify includes site HR colleagues in read-only mode',async()=>{
  const {service,calls}=fixture();
- await service.employeeApprovals(profile);
+ assert.equal((await service.employeeApprovals(profile))[0].site_view,true);
+ assert.doesNotMatch(listQuery(calls).sql,/a\.approvers \?|requested_by=/);
+ assert.deepEqual(listQuery(calls).args,[[siteId]]);
+});
+test('Employee Verify remains personal without HR form permission',async()=>{
+ const {service,calls}=fixture();
+ await service.employeeApprovals({...profile,permissions:{...profile.permissions,hrDesktopAccess:['Approval Management']}});
  const {sql,args}=listQuery(calls);
  assert.match(sql,/\(a\.approvers \? \$1 OR a\.requested_by=\$1\) AND r\.kind='employees' AND a\.state NOT IN \('APPROVED','RESUBMITTED'\)/);
  assert.match(sql,/LIMIT 200$/);

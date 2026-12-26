@@ -20,7 +20,7 @@ const siteCell = (site: string) => {
 };
 export function overviewTable(records: Trial[], canOpenJoining = false) {
   return table(['Form no.','Candidate','Site name','Post','Vehicle','Exp','Referred by','Trial date','Result','Status'], records.map(row=>`
-    <tr><td class="mono">${esc(row.formNo)}</td><td>${candidateLink(row)}<div class="muted small">${esc(row.mobile)}</div></td>
+    <tr><td class="mono">${esc(row.formNo)}</td><td>${candidateLink(row)}<div class="muted small">${esc(row.mobile)}</div>${row.activity?`<div class="muted small">Created by ${esc(row.activity.creator)} · Last updated by ${esc(row.activity.by)} · ${esc(dateTime(row.activity.at))}</div>`:""}</td>
     <td>${siteCell(row.site)}</td><td>${esc(row.post)}</td><td>${esc(equipment(row))}</td><td>${esc(row.experience)}${row.experience?' yrs':''}</td>
     <td>${esc(row.referredBy)}</td><td>${esc(dateTime(row.trialDate))}</td><td>${resultPill(row)}</td><td>${stagePill(row)}${canOpenJoining&&isClearedForJoining(row)?` <button type="button" class="btn pri sm" data-join-trial="${esc(row.id)}" aria-label="Open Step 2 for ${esc(row.name)}">Open Step 2</button>`:''}</td></tr>`).join(''));
 }

@@ -27,10 +27,15 @@
     <button data-tab="overview">All candidates</button>
   </div>
 
+  <section class="panel" id="siteDrafts" hidden>
+    <div class="panel-head"><h2>Site drafts</h2><button class="btn" id="refreshDrafts" type="button">Refresh</button></div>
+    <div id="draftList"></div><p id="draftStatus" role="status"></p>
+  </section>
   <section class="panel" id="v-aadhaar">
     <div class="panel-head"><h2>Upload Aadhaar Card &amp; Driving License</h2></div>
     <slot name="aadhaar-upload"></slot>
     <div class="actions">
+      <button type="button" class="btn" id="saveScanDraft" hidden>Save site draft</button>
       <button type="button" class="btn pri" id="aadhaarContinue">Continue to Part 1 →</button>
     </div>
   </section>
@@ -80,6 +85,7 @@
         <tbody id="f_docs"></tbody></table></div>
 
       <div class="actions">
+        <button type="button" class="btn" id="saveSiteDraft" hidden>Save site draft</button>
         <button type="button" class="btn" id="sReset">Clear form</button>
         <button type="submit" class="btn pri" id="sSubmit">Submit Part 1 → send to Driver Trainer</button>
       </div>

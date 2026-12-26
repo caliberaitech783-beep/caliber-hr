@@ -48,18 +48,20 @@ it('opens a completed operator trial at step two and saves it on the sixth step 
  vi.spyOn(drafts,'saveEmployeeDocuments').mockResolvedValue(undefined);
  const aadhaarFile=new File(['aadhaar'],'trial-aadhaar.jpg',{type:'image/jpeg'}),licenceFile=new File(['licence'],'trial-licence.jpg',{type:'image/jpeg'});
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile:{name:'Site HR',permissions:{application:'HR'}}}));
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({data:{attachments:[
+ vi.stubGlobal('fetch',vi.fn(async(url:string,opts?:RequestInit)=>url.endsWith('/site-drafts/joining')?Response.json({id:JSON.parse(String(opts?.body)).id,version:1}):Response.json({data:{attachments:[
   {name:aadhaarFile.name,mime:aadhaarFile.type,kind:'aadhaar',data:'YWFkaGFhcg=='},
   {name:licenceFile.name,mime:licenceFile.type,kind:'drivingLicence',data:'bGljZW5jZQ=='},
  ]}})));
  const preparedDraft=await prepareTrialJoining([{...row,id:'failed',result:'FAIL'},row],{
   employeeGroup:'OB / COAL',company:'Caliber Mining And Logistics Ltd',region:'NCL',site:'Jayant OB East',department:'Driver',subdepartment:'Heavy Vehicles',designation:'Tipper Driver',
  },'site-hr');
- expect(saved.size).toBe(1);
+ expect(saved.size).toBe(0);
+ expect(preparedDraft?.version).toBe(1);
  expect(preparedDraft?.step).toBe(1);
  saved.set(preparedDraft!.id,{...preparedDraft!,step:0});
  saveTrialHandoff(preparedDraft!.trialHandoff!,{});
  const request=vi.fn(async (url:string)=>{
+  if(url.endsWith('/site-drafts/joining'))return Response.json({id:preparedDraft!.id,version:2});
   if(url.endsWith('/lookups'))return Response.json([{id,kind:'companies',code:'CMLL',name:'Caliber Mining and Logistics'},{id,kind:'sites',code:'NCL-JAYANT',name:'Jayant OB'}]);
   if(url.endsWith('/import/trial-employee'))return Response.json({imported:1,submitted:0,status:'ACTIVE'});
   return Response.json({rows:[],total:0});
