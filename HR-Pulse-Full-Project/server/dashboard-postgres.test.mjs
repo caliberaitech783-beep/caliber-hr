@@ -380,7 +380,8 @@ export async function dashboardScenario(pool){
   // Imported from Excel says what each person still needs; a save on a screen with details missing moves nobody.
   const still=await lateList({k:'driverMaster',from:'excel'});
   assert.deepEqual(still.map(row=>row.code).sort(),['103','CMPL201']);
-  assert.match(still.find(row=>row.code==='CMPL201').missing,/^UAN, PAN, Bank name, IFSC code, Branch, VT certificate no\., VTC valid upto, Reference type, Reference name, DL number, DL valid upto$/);
+  assert.match(still.find(row=>row.code==='CMPL201').missing,/^Father's name, Date of birth, Mobile number, Emergency contact number, Married \/ Unmarried, Village \/ Address, District, State, PIN code, Aadhaar number, UAN, Bank name, IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local \/ Non-local, Working hours, Category, Caste category, DL number, DL valid upto$/,
+    'the mandatory boxes of the column status file (26 Dec 2026): no PAN, VTC or reference type');
   // Update licence is on the lines of drivers and operators in the lists of Serial No. 1.
   assert.equal(still.find(row=>row.code==='CMPL201').licence,1);assert.equal(changed[0].licence,1);
   // Update progress, on the real Audit Trail: who saved which line, with the names of the boxes only.
