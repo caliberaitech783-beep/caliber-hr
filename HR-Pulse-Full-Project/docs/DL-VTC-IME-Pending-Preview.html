@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DL, VTC and IME pending preview</title>
+<meta name="claude:search" content="A proposal page for showing three documents of each driver and operator in an HR system: driving licence, VT certificate and initial medical examination. It shows sample tables of who is pending for which document, a site-wise count, and eight numbered points to decide with a suggested answer each. Plain report layout with status chips.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Layout: one reading column, wide tables scroll inside their own box. Purple is HR Pulse's own colour. */
+:root{
+  --paper:#f6f5f9; --card:#ffffff; --ink:#1d1a26; --soft:#5d586b; --line:#dcd8e6;
+  --accent:#5b3aa6; --accent-soft:#ece6f8;
+  --bad:#b3261e; --bad-soft:#fbe9e7; --warn:#8a5a00; --warn-soft:#fdf1d6; --good:#1f6b3a; --good-soft:#e3f3e8;
+  --display:'IBM Plex Sans Condensed','Arial Narrow',Arial,sans-serif; --body:'IBM Plex Sans',Segoe UI,Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --paper:#16141c; --card:#1f1c28; --ink:#ece9f4; --soft:#a8a2b8; --line:#353043;
+  --accent:#b79cf2; --accent-soft:#2c2542;
+  --bad:#ff8f86; --bad-soft:#3b1f1d; --warn:#f0c060; --warn-soft:#372b12; --good:#7fd19a; --good-soft:#18301f;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --paper:#16141c; --card:#1f1c28; --ink:#ece9f4; --soft:#a8a2b8; --line:#353043;
+  --accent:#b79cf2; --accent-soft:#2c2542;
+  --bad:#ff8f86; --bad-soft:#3b1f1d; --warn:#f0c060; --warn-soft:#372b12; --good:#7fd19a; --good-soft:#18301f;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--body)}
+main{max-width:980px;margin:0 auto;padding:28px 18px 60px;display:flex;flex-direction:column;gap:26px}
+h1{font:600 30px/1.15 var(--display);margin:0;text-wrap:balance}
+h2{font:600 21px/1.2 var(--display);margin:0 0 10px;text-wrap:balance}
+p{margin:0 0 10px;max-width:68ch}
+.lead{color:var(--soft)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px}
+.note{font-size:14px;color:var(--soft)}
+.sample{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--warn);background:var(--warn-soft);padding:2px 8px;border-radius:4px;margin-bottom:10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
+th{font-weight:600;color:var(--soft);font-size:13px;background:var(--accent-soft)}
+td.n,th.n{text-align:right}
+tr.total td{font-weight:600;border-top:2px solid var(--accent)}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:13px;font-weight:500;margin:1px 3px 1px 0}
+.bad{background:var(--bad-soft);color:var(--bad)} .warn{background:var(--warn-soft);color:var(--warn)} .good{background:var(--good-soft);color:var(--good)}
+.count{font-weight:600}
+ul{margin:0;padding-left:20px;max-width:70ch} li{margin-bottom:6px}
+.switch{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.switch span{border:1px solid var(--line);border-radius:6px;padding:4px 12px;font-size:14px}
+.switch .on{background:var(--accent);color:var(--card);border-color:var(--accent)}
+ol.points{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+ol.points li{display:grid;grid-template-columns:34px 1fr;gap:10px;margin:0}
+.no{font:600 18px var(--display);color:var(--accent)}
+.q{font-weight:600;margin:0 0 4px}
+.a{margin:0;padding:8px 12px;background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:0 6px 6px 0;font-size:15px;max-width:72ch}
+.a b{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Driving licence, VTC and IME: three documents for every driver and operator</h1>
+  <p class="lead">Preview for HR Pulse (MIS HR), 26 December 2026. Nothing is built yet. Every name and figure below is a sample.</p>
+</header>
+
+<section>
+  <h2>What you asked</h2>
+  <p>A driver or operator must hold three documents: the driving licence (DL), the VT certificate (VTC) and the initial medical examination (IME). Against each person the system should name exactly the ones still pending: all three when none is there, only VTC when only VTC is left.</p>
+  <p class="note">The reason on the table is the Sub Area Manager's mail of today, "Submission of IME and VTC details of workers engaged by your firm at AGPEOCM". I saw the mail's first screen only; the attached letter (949) was not read.</p>
+</section>
+
+<section>
+  <h2>How it stands today</h2>
+  <ul>
+    <li><b>The boxes already exist.</b> VT certificate no., VTC date from, VTC valid upto, IME number, IME date and IME expired date are on the employee form, in Employee Master and in Update from Excel. No new box is needed.</li>
+    <li><b>Only the licence is asked.</b> "Still missing" in Serial No. 1 names DL number and DL valid upto for a driver or operator. VTC and IME became optional this morning with the Column Status file.</li>
+    <li><b>Serial No. 4 counts the licence only.</b> License Compliance, Category Wise shows expired, due soon and "DL date not entered", site by site and category by category.</li>
+    <li><b>Expiry is counted, absence is not.</b> The Documents tab counts VTC and medical fitness that are expired or due in 30 days. A driver with no VTC or IME at all appears in no pending list.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>The rule, person by person</h2>
+  <p>One reading for all three documents. Each is either held, expired or not entered. The Pending column names only what is not held, and a count of 0 to 3 stands before it.</p>
+  <span class="sample">Sample people</span>
+  <div class="scroll"><table>
+    <tr><th>Employee code</th><th>Name</th><th>Designation</th><th>DL valid upto</th><th>VTC valid upto</th><th>IME expired date</th><th>Pending</th></tr>
+    <tr><td>SAMPLE-01</td><td>Sample Driver A</td><td>Tipper Driver</td><td>Not entered</td><td>Not entered</td><td>Not entered</td><td><span class="count">3</span> <span class="chip bad">DL</span><span class="chip bad">VTC</span><span class="chip bad">IME</span></td></tr>
+    <tr><td>SAMPLE-02</td><td>Sample Driver B</td><td>Volvo Driver</td><td>14-03-2029</td><td>Not entered</td><td>09-08-2030</td><td><span class="count">1</span> <span class="chip bad">VTC</span></td></tr>
+    <tr><td>SAMPLE-03</td><td>Sample Operator C</td><td>Excavator Operator</td><td>22-11-2028</td><td>30-06-2027</td><td>02-11-2026</td><td><span class="count">1</span> <span class="chip warn">IME expired</span></td></tr>
+    <tr><td>SAMPLE-04</td><td>Sample Driver D</td><td>Tipper Driver</td><td>05-10-2026</td><td>18-01-2028</td><td>Not entered</td><td><span class="count">2</span> <span class="chip warn">DL expired</span><span class="chip bad">IME</span></td></tr>
+    <tr><td>SAMPLE-05</td><td>Sample Operator E</td><td>Dozer Operator</td><td>01-02-2030</td><td>12-09-2027</td><td>27-04-2029</td><td><span class="chip good">Complete</span></td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>Where you will see it</h2>
+  <ul>
+    <li><b>Serial No. 1, the three lists and "Still missing".</b> For a driver or operator, VTC and IME join the licence. The person's card says the same.</li>
+    <li><b>Serial No. 4, the compliance report.</b> A switch on top: All three, DL, VTC, IME. On DL, VTC or IME you get the expiry columns you have today for that document. On All three you get the table below.</li>
+    <li><b>The names list.</b> Any figure opens its people with the three dates and the Pending column shown above, ready for Smart Print and Excel.</li>
+  </ul>
+  <div class="switch"><span class="on">All three</span><span>DL</span><span>VTC</span><span>IME</span></div>
+  <span class="sample">Sample figures</span>
+  <div class="scroll"><table>
+    <tr><th>Site</th><th class="n">Drivers and operators</th><th class="n">All three complete</th><th class="n">DL pending</th><th class="n">VTC pending</th><th class="n">IME pending</th><th class="n">1 pending</th><th class="n">2 pending</th><th class="n">3 pending</th></tr>
+    <tr><td>Sample Site X</td><td class="n">120</td><td class="n">70</td><td class="n">12</td><td class="n">38</td><td class="n">26</td><td class="n">30</td><td class="n">14</td><td class="n">6</td></tr>
+    <tr><td>Sample Site Y</td><td class="n">84</td><td class="n">51</td><td class="n">8</td><td class="n">24</td><td class="n">18</td><td class="n">20</td><td class="n">9</td><td class="n">4</td></tr>
+    <tr class="total"><td>Both sites</td><td class="n">204</td><td class="n">121</td><td class="n">20</td><td class="n">62</td><td class="n">44</td><td class="n">50</td><td class="n">23</td><td class="n">10</td></tr>
+  </table></div>
+  <p class="note" style="margin-top:10px">Complete plus 1, 2 and 3 pending add up to the people. A site opens its categories (Volvo Driver, Tipper Driver, Excavator Operator), and a category opens its names.</p>
+</section>
+
+<section>
+  <h2>Eight points to decide</h2>
+  <ol class="points">
+    <li><span class="no">1</span><div><p class="q">Is an expired document pending?</p><p class="a"><b>Suggested:</b> yes. Not entered and expired are both pending, and the chip says which: "VTC" or "VTC expired". Today an expired licence counts as on record under "Still missing"; that stays, and only the new Pending column treats it as pending.</p></div></li>
+    <li><span class="no">2</span><div><p class="q">Who is covered?</p><p class="a"><b>Suggested:</b> drivers and operators only, as you said. The mail speaks of every worker engaged at the mine. If helpers, supervisors and other site staff should also be listed for VTC and IME (never for DL), say so and they get two chips in place of three.</p></div></li>
+    <li><span class="no">3</span><div><p class="q">What makes a document held?</p><p class="a"><b>Suggested:</b> its valid upto date is on record and not over: DL valid upto, VTC valid upto, IME expired date. The numbers (DL number, VT certificate no., IME number) are named under "Still missing" when blank, as DL number is today. No validity is worked out by the system: it reads the date HR entered.</p></div></li>
+    <li><span class="no">4</span><div><p class="q">Does a pending document stop anything?</p><p class="a"><b>Suggested:</b> no. It is shown and counted only. Attendance, trip cards, salary, Keep in waiting list and Send OTP go on as before.</p></div></li>
+    <li><span class="no">5</span><div><p class="q">This morning's rule made VTC and IME optional. Which wins?</p><p class="a"><b>Suggested:</b> for drivers and operators VTC and IME become mandatory again, with the red star. For everybody else they stay optional as in the Column Status file. Nobody already under "Excel to MIS HR updated" moves back.</p></div></li>
+    <li><span class="no">6</span><div><p class="q">How are VTC and IME entered?</p><p class="a"><b>Suggested:</b> the two ways that exist: the employee form (Site HR's OTP, then RHR's OTP) for one person, and Update from Excel for many at once, which fills a blank and never changes a date on record. The licence keeps its own Update licence box. A quick "Update VTC / IME" button on the lists, like the licence one, can be added if you want it.</p></div></li>
+    <li><span class="no">7</span><div><p class="q">What is Serial No. 4 called now?</p><p class="a"><b>Suggested:</b> "License, VTC &amp; IME Compliance – Category Wise". It keeps its place and its 15 days, 1, 3 and 6 months and custom period, now for each of the three documents.</p></div></li>
+    <li><span class="no">8</span><div><p class="q">The reply to the Sub Area Manager</p><p class="a"><b>Suggested:</b> the names list of one site, exported to Excel: employee code, name, designation, VT certificate no., VTC from and upto, IME number, IME date and expired date. It comes from the same list, so the reply and the pending count always agree.</p></div></li>
+  </ol>
+</section>
+
+<section>
+  <h2>What is not touched</h2>
+  <ul>
+    <li>Pulse-II (caliber-mis): no change. This is in HR Pulse only.</li>
+    <li>The VTC training days of Leave / OD / Gate pass / VTC: a training day and a certificate date are separate records, and stay so.</li>
+    <li>The licence check on Parivahan and the licence OTP rules.</li>
+  </ul>
+</section>
+</main>
+</body>
+</html>
