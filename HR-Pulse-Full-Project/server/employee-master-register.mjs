@@ -529,8 +529,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
   /* The automatic Employee Status as a column (26 Dec 2026: "add employee status column in Employee Master also"): the Dashboard's one
      reading of everybody, so the page, Serial No. 1 and the employee form never differ. Shown only: the line's Status is not changed.
      A person who left and a trial line have none. Not read in time: the column says so, never a guess. */
-  const withEmployeeStatus=async rows=>{
-    const all=employeeStatus?await employeeStatus():null;
+  const withEmployeeStatus=(rows,all)=>{
     for (const row of rows) row.employeeStatus=row.source==='trial'||LEFT_WORDS.test(String(row.status||'').trim())?'':all?(all.has(row.id)?statusWords(all.get(row.id)):''):'Not read';
     return Boolean(all);
   };
@@ -545,12 +544,22 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       const status = (params.get('status') || '').trim().toUpperCase().slice(0, 80);
       const values = [scope, site, search];
       if (status) values.push(status);
+      /* The Employee Status chips (26 Dec 2026: "add Leave / Inactive chip in Employee Master also"): employeeStatus=Leave|Inactive
+         lists the people the kept reading calls so. Not read: the chips are not sent, and a list asked by one is refused, never guessed. */
+      const awayAsked = {leave:'Leave',inactive:'Inactive'}[(params.get('employeeStatus') || '').trim().toLowerCase()] || '';
+      const identityOnly = params.get('export') === '1' && params.get('identity') === '1';
+      const reading = identityOnly || !employeeStatus ? null : await employeeStatus();
+      const idsOf = word => [...reading].filter(([,one])=>one?.status===word).map(([id])=>String(id));
+      if (awayAsked && !reading) throw fail('The Employee Status could not be read just now. Try again in a minute.',503);
+      const only = awayAsked ? idsOf(awayAsked) : null;
+      if (only) values.push(only);
       // joined=0: the imported lines only. The register's own Excel import asks this way, to see what it already holds.
       const lines = registerLines(params.get('joined') !== '0',params.get('export') !== '1',params.get('joined') !== '0');
       const filter = `($1::uuid[] IS NULL OR site_id=ANY($1))
         AND ($2='' OR site_code=$2)
         AND ${registerSearchSql('$3')}${status?`
-        AND ${statusKeySql('data')}=$4`:''}`;
+        AND ${statusKeySql('data')}=$4`:''}${only?`
+        AND id::text=ANY($${values.length}::text[])`:''}`;
       const selectRows = `${lines} SELECT id, site_name, site_code, data, source FROM lines
         WHERE ${filter} ORDER BY lower(name),id`;
       const siteLabel = row => row.source!=='register' ? siteNames[row.site_code] || row.site_name : row.site_name;
@@ -580,15 +589,15 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         // As the page: a fixed salary only on a Non-HPC line.
         const rows=formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay))
           .map(row=>salarySchemeCode(row.salaryScheme)==='FIX'?row:{...row,fixedSalary:null});
-        const employeeStatusRead=await withEmployeeStatus(rows);
+        const employeeStatusRead=withEmployeeStatus(rows,reading);
         return {
           complete:true,employeeStatusRead,
           rows,
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
       }
-      const [count, listing, sites, statuses] = await employeeRegisterPage(pool, {
-        lines,scope,site,search,status,page,pageSize,numberSql,
+      const [count, listing, sites, statuses, away] = await employeeRegisterPage(pool, {
+        lines,scope,site,search,status,page,pageSize,numberSql,only,away:reading?{leave:idsOf('Leave'),inactive:idsOf('Inactive')}:null,
       });
       // Every employee of the login's sites, joined ones too, whatever is searched or filtered.
       const labels = await employeeRegisterLabels(pool, {lines:registerLines(true,true),scope});
@@ -623,7 +632,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         }));
       }
       for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
-      const employeeStatusRead=await withEmployeeStatus(rows);
+      const employeeStatusRead=withEmployeeStatus(rows,reading);
       return {
         rows,employeeStatusRead,
         // The page's own names too, so a column just imported shows before the kept names are read again.
@@ -633,7 +642,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         statuses:(statuses?.rows??[]).map(entry=>({key:String(entry.key),label:statusGroupLabel(String(entry.key),entry.label),count:Number(entry.count)})),
         sites:[...siteList.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label))), canImport:scope===null,
         // Delete (employee-delete.mjs): the tick boxes are shown only to the RHR who may delete.
-        canDelete:mayDeleteEmployee(profile)};
+        canDelete:mayDeleteEmployee(profile),
+        // The two Employee Status chips: how many of the site and search are Leave and Inactive; left out when not read.
+        ...(away?{employeeStatuses:[{key:'Leave',label:'Employee Status: Leave',count:Number(away.leave)||0},{key:'Inactive',label:'Employee Status: Inactive',count:Number(away.inactive)||0}]}:{})};
     },
     async employeeMasterRegisterDetails(profile, id, edit=false) {
       const scope = await access(pool, profile);

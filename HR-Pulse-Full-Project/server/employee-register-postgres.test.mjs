@@ -54,6 +54,18 @@ test('fresh database migration and 10,000-employee register stay within the API 
     assert.ok(Date.now()-started<6000,`three searches took ${Date.now()-started} ms`);console.log('three searches',Date.now()-started,'ms');
     const empty=await service.employeeMasterRegister(admin,new URLSearchParams('search=no-such-employee'));
     assert.equal(empty.total,0);assert.deepEqual(empty.rows,[]);assert.deepEqual(empty.sites,page.sites);
+    // The Employee Status chips (26 Dec 2026), on the real statements: counted for the site and search, and a chip lists its people.
+    const [leaveId,inactiveId]=[page.rows[0].id,page.rows[1].id];
+    const chips=createEmployeeMasterRegister(pool,{employeeStatus:async()=>new Map([[leaveId,{status:'Leave',absent:40}],[inactiveId,{status:'Inactive',absent:95}],[page.rows[2].id,{status:'Working',absent:1}]])});
+    const counted=await chips.employeeMasterRegister(admin,new URLSearchParams());
+    assert.equal(counted.total,10001);assert.deepEqual(counted.employeeStatuses.map(entry=>[entry.key,entry.count]),[['Leave',1],['Inactive',1]]);
+    assert.equal(page.employeeStatuses,undefined,'not read: no chips');
+    const onLeave=await chips.employeeMasterRegister(admin,new URLSearchParams('employeeStatus=Leave'));
+    assert.equal(onLeave.total,1);assert.deepEqual(onLeave.rows.map(row=>[row.id,row.employeeStatus]),[[leaveId,'Leave · 40 days']]);
+    assert.deepEqual(onLeave.employeeStatuses.map(entry=>entry.count),[1,1],'the chips count whatever chip is pressed');
+    assert.deepEqual((await chips.employeeMasterRegister(admin,new URLSearchParams('export=1&employeeStatus=Inactive'))).rows.map(row=>row.id),[inactiveId]);
+    assert.equal((await chips.employeeMasterRegister(admin,new URLSearchParams('employeeStatus=Leave&search=no-such-employee'))).total,0);
+    await assert.rejects(service.employeeMasterRegister(admin,new URLSearchParams('employeeStatus=Leave')),{status:503});
     const exported=await service.employeeMasterRegister(admin,new URLSearchParams('export=1'));
     assert.equal(exported.rows.length,10001);
     // What Import Excel asks before reading a file: the same lines as the full read, their identity fields only.

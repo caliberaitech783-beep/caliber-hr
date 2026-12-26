@@ -531,3 +531,23 @@ it('shows the automatic Employee Status beside Status on Joining & Personal Deta
   expect(screen.getByText('Leave · 42 days')).toHaveClass('em-status','tone-warn');
   expect(screen.getByRole('status',{name:'Employee Status'})).toHaveTextContent(/not read/i);
 });
+
+/* 26 Dec 2026: "add Leave / Inactive chip in Employee Master also". */
+it('has Leave and Inactive chips of the Employee Status beside the Status chips; a chip asks its list and All clears it',async()=>{
+  const asked:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{asked.push(String(input));return Response.json({
+    rows:[{id:'e1',name:'Away Person',employeeId:'CMLL001',site:'Majri OB',status:'ACTIVE',employeeStatus:'Leave · 42 days'}],
+    total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:false,statuses:[{key:'ACTIVE',label:'Working',count:9}],
+    employeeStatuses:[{key:'Leave',label:'Employee Status: Leave',count:4},{key:'Inactive',label:'Employee Status: Inactive',count:2}],
+  });}));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Away Person');
+  const chips=screen.getByRole('group',{name:'Filter by status'});
+  expect(within(chips).getAllByRole('button').map(button=>button.textContent)).toEqual(['All','Working9','Employee Status: Leave4','Employee Status: Inactive2']);
+  fireEvent.click(within(chips).getByRole('button',{name:/Employee Status: Leave/}));
+  await waitFor(()=>expect(asked.some(url=>url.includes('employeeStatus=Leave'))).toBe(true));
+  expect(within(chips).getByRole('button',{name:/Employee Status: Leave/})).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByText(/Employee Status Leave/)).toBeInTheDocument();
+  fireEvent.click(within(chips).getByRole('button',{name:'All'}));
+  await waitFor(()=>expect(asked.at(-1)).not.toContain('employeeStatus'));
+});
