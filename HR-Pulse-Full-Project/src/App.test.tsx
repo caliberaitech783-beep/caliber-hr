@@ -62,7 +62,17 @@ it('finds candidates saved under the original sign-in and current HR account key
  const currentProfile={...profile,name:'Configured HR user',actor:'testuser'};
  window.location.hash='Employee%20Master';
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
- vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/trial-trainer')?{roles:['hr']}:{profile:url.endsWith('/config')?currentProfile:profile,modules:{}}));
+ const saves:{id:string;site:string;version:number}[]=[];
+ vi.stubGlobal('fetch',async(url:string,options?:RequestInit)=>{
+  if(url.endsWith('/site-drafts/joining')&&options?.method==='POST'){
+   const draft=JSON.parse(String(options.body));
+   saves.push(draft);
+   return Response.json({id:draft.id,version:draft.version+1});
+  }
+  if(url.includes('/site-drafts/joining?'))return Response.json({});
+  return Response.json(url.endsWith('/trial-trainer')?{roles:['hr']}:{profile:url.endsWith('/config')?currentProfile:profile,modules:{}});
+ });
+ const removeLocal=vi.spyOn(joiningDrafts,'removeJoiningDraft').mockResolvedValue(undefined);
  vi.spyOn(joiningDrafts,'listJoiningDrafts').mockResolvedValue([]);
  const saveDraft=vi.spyOn(joiningDrafts,'saveJoiningDraft').mockResolvedValue(undefined);
  const writeStorage=Storage.prototype.setItem;
@@ -109,6 +119,8 @@ it('finds candidates saved under the original sign-in and current HR account key
  expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({owner:'testuser',step:1,trialHandoff:expect.objectContaining({id:trial.id})}));
  const trialDraftIds=saveDraft.mock.calls.flatMap(([draft])=>draft.trialHandoff?.id===trial.id?[draft.id]:[]);
  expect(new Set(trialDraftIds).size).toBe(1);
+ expect(saves[0]).toMatchObject({id:trialDraftIds[0],site:trial.site,version:0,payload:{defaults:{region:'NCL',site:trial.site}}});
+ expect(removeLocal).toHaveBeenCalledWith(trialDraftIds[0]);
  window.location.hash='';
 });
 

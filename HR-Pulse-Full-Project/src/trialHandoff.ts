@@ -1,3 +1,4 @@
+import {pulseTrialSites} from './siteRights';
 import {readDraft,shareJoining} from './siteDrafts';
 import {listJoiningDrafts,saveJoiningDraft,removeJoiningDraft,type JoiningDraft} from './joiningDrafts';
 import type {TrialSelection} from './TrialForm';
@@ -59,8 +60,8 @@ export async function prepareTrialJoining(rows: Trial[], selection: TrialSelecti
   };
   const clearance={id,formNo,name,site,mobile,aadhaar,stage,result,history,post};
   const handoff:TrialHandoff={id,formNo,name,site,post,fields,owner,clearance};
-  const region=selection.region||(selection.site&&/^(jayant|dudh?ichua)/i.test(site)?'NCL':'');
-  const defaults={...selection,site:selection.site,region,joiningCategory:region==='Nagpur Corporate Office'?'CORPORATE':region==='Chandrapur Head Office'?'HO':region,department:post,
+  const region=pulseTrialSites(site,undefined)?.[0]?.region||selection.region;
+  const defaults={...selection,site:site||selection.site,region,joiningCategory:region==='Nagpur Corporate Office'?'CORPORATE':region==='Chandrapur Head Office'?'HO':region,department:post,
    subdepartment:post===selection.department?selection.subdepartment:'',designation:post===selection.department?selection.designation:''};
   const photo=/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(row.photo);
   const stored=documents.aadhaar&&documents.drivingLicence?{}:await storedChecklistDocuments(formNo);
