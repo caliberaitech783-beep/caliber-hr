@@ -47,6 +47,7 @@ import {reportBankDetails} from './employee-master-register.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {PERSON_FORM_RHR, PERSON_FORM_SITE_HR, mobileOf, officeRhr, personFormSiteHr} from './person-form-approvers.mjs';
 import {mainBotConnected, queueTelegram} from './telegram.mjs';
+import {employeeStatus} from './employee-status.mjs';
 import {currentWorkingHours, hoursLabel, loadWorkingHours, normalizeWorkingHours, workingHoursProblem} from './working-hours.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -55,53 +56,11 @@ const sourceKey = label => String(label).toUpperCase().replace(/[^A-Z0-9]/g, '')
 const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}` : '';
 
-/** The boxes: label, the joining form's heading(s), the workbook columns that hold it (the first is the one written when the line has none). */
-export const PERSON_FORM_FIELDS = Object.freeze({
-  designation: {label: 'Designation', office: ['Designation *'], line: 'designation'},
-  // Added on the owner's word, 21 Dec 2026 ("in this form also add working hours, resident employee category, department").
-  department: {label: 'Department', office: ['Department *', 'Department'], line: 'department'},
-  category: {label: 'Employee category', office: ['Employee Category'], line: 'category'},
-  workingHours: {label: 'Working hours', office: ['Working Hours *'], line: 'workingHours'},
-  resident: {label: 'Resident', office: ['Resident'], source: ['RESIDENT', 'RESIDENTTYPE', 'RESIDENTCATEGORY']},
-  uan: {label: 'UAN', office: ['UAN', 'UAN No.'], source: ['UAN', 'UANNO', 'UANNUMBER']},
-  pan: {label: 'PAN', office: ['PAN No.'], source: ['PANNO', 'PANCARDNUMBER', 'PAN', 'PANNUMBER', 'PANCARDNO', 'PANCRD']},
-  bankName: {label: 'Bank name', office: ['Bank Name'], line: 'bankName'},
-  ifscCode: {label: 'IFSC code', office: ['IFSC Code'], line: 'ifscCode'},
-  branch: {label: 'Branch', office: ['Branch Name'], line: 'branch'},
-  accountNo: {label: 'Account no.', office: ['New Account No', 'Bank Account No'], line: 'accountNo'},
-  vtcNo: {label: 'VT certificate no.', office: ['VT Certificate No.'], source: ['VTCERTIFICATENO', 'VTCNO', 'VTCNUMBER']},
-  vtcTill: {label: 'VTC valid upto', office: ['VTC Valid Upto'], source: ['VTCVALIDUPTO', 'VTCDATETO', 'VTCEXPREDDATE', 'VTCEXPIREDDATE'], date: true},
-  refType: {label: 'Reference type', office: ['Reference Type'], source: ['REFERENCETYPE']},
-  refName: {label: 'Reference name', office: ['Reference Name'], source: ['REFERENCENAME', 'REFERENCEBY', 'REFERREDBY', 'REFERENCE']},
-});
-export const REFERENCE_TYPES = Object.freeze(['Employee', 'Contractor', 'Local resident', 'Walk-in', 'Other']);
-export const RESIDENT_TYPES = Object.freeze(['CAMP', 'LOCAL', 'Non-local']);
+import {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MARITAL_TYPES, SKILL_TYPES, ACCOMMODATION_TYPES, LOCAL_TYPES, CASTE_TYPES, POLICE_VERIFICATION_TYPES, YES_NO, BLOOD_GROUPS,
+  MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed} from './person-form-fields.mjs';
+export {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MANDATORY_FIELDS, cleanPersonField} from './person-form-fields.mjs';
 /* Working hours as the Working Hour Master names them ("12", "12 hrs" → "12 hours"); anything else as written. */
 const hoursShown = value => { const m = text(value).toLowerCase().match(/^0?(\d{1,2})(?:\.0+)?\s*(?:h|hr|hrs|hour|hours)?\.?$/); return m && Number(m[1]) >= 1 && Number(m[1]) <= 24 ? hoursLabel(Number(m[1])) : text(value); };
-const listed = (list, value) => list.find(one => one.toLowerCase() === text(value).toLowerCase());
-const SENSITIVE = new Set(['uan', 'pan', 'accountNo', 'ifscCode']);
-
-/** A typed box as it is kept; refuses what cannot be one. */
-export function cleanPersonField(field, value, today = '', hours = currentWorkingHours()) {
-  const raw = text(value).replace(/\s+/g, ' ');
-  if (field === 'designation') { if (raw.length < 2 || raw.length > 80) fail('Choose the designation.'); return raw; }
-  if (field === 'department') { if (raw.length < 2 || raw.length > 80) fail('Choose the department.'); return raw; }
-  if (field === 'workingHours') { const v = normalizeWorkingHours(raw, hours); if (!v) fail(workingHoursProblem(raw, hours) || 'Choose the working hours.'); return v; }
-  if (field === 'resident') { const hit = listed(RESIDENT_TYPES, raw); if (!hit) fail('Choose the resident type from the list: CAMP, LOCAL or Non-local.'); return hit; }
-  if (field === 'uan') { const v = raw.replace(/\s/g, ''); if (!/^\d{12}$/.test(v)) fail('UAN is 12 digits.'); return v; }
-  if (field === 'pan') { const v = raw.replace(/\s/g, '').toUpperCase(); if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) fail('PAN is 5 letters, 4 digits and 1 letter, e.g. ABCPS1234K.'); return v; }
-  if (field === 'ifscCode') { const v = raw.replace(/\s/g, '').toUpperCase(); if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v)) fail('IFSC is 11 characters and its 5th is a zero, e.g. SBIN0001234.'); return v; }
-  if (field === 'accountNo') { const v = raw.replace(/\s/g, ''); if (!/^\d{9,18}$/.test(v)) fail('Account no. is 9 to 18 digits.'); return v; }
-  if (field === 'vtcTill') {
-    if (!ISO.test(raw) || new Date(raw + 'T00:00:00Z').toISOString().slice(0, 10) !== raw) fail('Enter the VTC valid upto date.');
-    if (today && raw > String(Number(today.slice(0, 4)) + 25) + today.slice(4)) fail('VTC valid upto is more than 25 years away. Check the year.');
-    return raw;
-  }
-  if (field === 'refType') { const hit = REFERENCE_TYPES.find(one => one.toLowerCase() === raw.toLowerCase()); if (!hit) fail('Choose the reference type from the list.'); return hit; }
-  if (raw.length > 80) fail(`${PERSON_FORM_FIELDS[field].label} is too long (80 letters at most).`);
-  if (!/[A-Za-z0-9]/.test(raw)) fail(`Enter the ${PERSON_FORM_FIELDS[field].label.toLowerCase()}.`);
-  return raw;
-}
 
 /** May this login open and save the form? Employee Master's Edit, in the menus and in User Access. */
 export function mayEditPerson(profile) {
@@ -127,15 +86,25 @@ export function personFormValues(line, form) {
     if (field === 'designation' && form) value = text(form.data?.designationTitle) || value || text(form.designation);
     // As the Employee Master lists a joined employee: the department master's name first, the form's own category last.
     if (field === 'department' && form) value = text(form.department) || value;
-    if (field === 'category' && form && !value) value = text(form.data?.category);
+    if (!value && spec.core && form) value = text(form.data?.[spec.core]);
+    if (!value && spec.officeFirst) value = text(office[spec.officeFirst]).split('|')[0].trim();
     if (!value && spec.line) value = text(spec.line in bank ? bank[spec.line] : data[spec.line]);
     if (spec.source) {
       const used = spec.source.find(key => over[key]) || spec.source.find(key => src[key]);
-      keys[field] = used || spec.source[0];
+      keys[field] = spec.own ? spec.source[0] : used || spec.source[0];
       if (!value && used) value = over[used] || src[used];
     }
-    values[field] = spec.date ? isoDate(value) : field === 'refType' ? (listed(REFERENCE_TYPES, value) || value) : field === 'resident' ? (listed(RESIDENT_TYPES, value) || value)
-      : field === 'workingHours' ? hoursShown(value) : value;
+    // A word the box does not hold itself is read from where the Employee Master already has it (Resident, the mess's Camp / Non-Camp, the HPC skill).
+    if (spec.norm) {
+      let read = spec.norm(value);
+      if (!value) {
+        for (const heading of spec.officeAlso || []) if (!read) read = spec.norm(office[heading]);
+        if (!read && spec.lineAlso) read = spec.norm(data[spec.lineAlso]);
+        for (const key of spec.also || []) if (!read) read = spec.norm(over[key] || src[key]);
+      }
+      value = read || value;
+    }
+    values[field] = spec.date ? isoDate(value) : spec.list ? (listed(spec.list, value) || value) : field === 'workingHours' ? hoursShown(value) : value;
   }
   return {values, keys};
 }
@@ -188,7 +157,7 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
 }
 
 /** deps: siteHr(code) → the Site HR of a site (person-form-approvers.mjs), hours() → the Working Hour Master's active hours; now(), people() → loadPeople's answer, saved() after the Employee Master changed, writeJoined (service.mjs writeJoinedFromMaster), notify(db,key,usernames,message). */
-export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool), siteHr: siteHrOf = personFormSiteHr,
+export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool), siteHr: siteHrOf = personFormSiteHr, status: statusOf = employeeStatus,
   notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt')} = {}) {
   const indiaDay = () => new Date(now() + 19_800_000).toISOString().slice(0, 10);
   const showTime = at => { const t = new Date(new Date(at).getTime() + 19_800_000).toISOString(); return `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(0, 4)}, ${t.slice(11, 16)}`; };
@@ -317,11 +286,18 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     if (params.get('check')) return setupCheck(profile);
     if (params.get('waiting')) return waitingList(profile);
     const {person, site, siteName} = await personOf(profile, params.get('person'));
+    // The automatic Employee Status (employee-status.mjs), asked apart so that the form never waits for the attendance.
+    if (params.get('status')) {
+      try { const {line} = await records(pool, person); return await statusOf(pool, {person, site, today: indiaDay(), aForm: text(line?.data?.aFormNo)}); }
+      catch { return {status: 'Not known', absent: 0, lastPresent: '', note: 'The attendance could not be read just now.'}; }
+    }
     const {line, form} = await records(pool, person), {values} = personFormValues(line, form);
     const kept = (await pool.query(`SELECT * FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' ORDER BY requested_at DESC LIMIT 1`, [keyOf(person)])).rows[0];
     const batch = kept?.batch_id ? (await liveBatches(pool)).get(kept.batch_id) : null;
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, gone: Boolean(person.gone), source: form ? 'Joining form' : 'Excel import in HR'},
       values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, residentTypes: RESIDENT_TYPES,
+      // 26 Dec 2026: the boxes that are mandatory (starred; a blank one is listed, it never stops a save) and the lists of the boxes.
+      mandatory: MANDATORY_FIELDS, lists: {marital: MARITAL_TYPES, category: SKILL_TYPES, accommodation: ACCOMMODATION_TYPES, local: LOCAL_TYPES, caste: CASTE_TYPES, policeVerification: POLICE_VERIFICATION_TYPES, cspRun: YES_NO, cspEligible: YES_NO, blood: BLOOD_GROUPS},
       workingHours: (await hours().catch(() => currentWorkingHours())).map(hoursLabel), today: indiaDay(), rhr: personFormRhr(site?.code || '').map(r => r.name),
       // The 1st OTP: the Site HR's, when this login is a junior HR of the site; null when the change goes straight to the RHR.
       siteHr: firstStage(actorOf(profile), site?.code || '', siteHrOf) === STAGE_SITE ? siteHrOf(site?.code).name : null,
@@ -339,6 +315,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (!Object.hasOwn(typed, field)) continue;
       const raw = text(typed[field]);
       if (raw === before[field]) continue;
+      if (PERSON_FORM_FIELDS[field].fillOnly && before[field]) fail(`${PERSON_FORM_FIELDS[field].label} is on record. It is changed in Employee Master › Edit.`);
       if (!raw) { if (before[field]) fail(`${PERSON_FORM_FIELDS[field].label} cannot be emptied here. Type the right value, or clear it in Employee Master › Edit.`); continue; }
       const value = cleanPersonField(field, raw, today, allowed);
       if (value !== before[field]) changed[field] = value;
@@ -364,7 +341,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       const patch = {}, over = {};
       for (const [field, value] of Object.entries(changed)) {
         const spec = PERSON_FORM_FIELDS[field];
-        if (spec.line) patch[spec.line] = value; else over[keys[field]] = spec.date ? showDay(value) : value;
+        if (spec.line) patch[spec.line] = spec.lineDate ? showDay(value) : value; else over[keys[field]] = spec.date ? showDay(value) : value;
       }
       if (Object.keys(over).length) patch.sourceOverrides = {...(line.data?.sourceOverrides && typeof line.data.sourceOverrides === 'object' ? line.data.sourceOverrides : {}), ...over};
       await db.query('UPDATE hr_employee_master_register SET data=data||$2::jsonb,version=version+1 WHERE id::text=$1', [line.id, JSON.stringify(patch)]);

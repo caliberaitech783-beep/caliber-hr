@@ -58,7 +58,7 @@ test('A: the names behind a figure are as many as the figure',async()=>{
 test('A: an Excel person moved by the form and the RHR\'s OTP is "Excel to MIS HR updated", for good',async()=>{
   // Persons 1, 5 (Excel, Majri), 2 (has a joining form), 4 (left), 8 (Excel, Sasti) and 10 (a clerk) each have a save with the RHR's OTP.
   const at='2026-12-22T12:12:00Z',updated=new Map([0,4,1,3,7,9].map(index=>[PEOPLE[index].id,{at,first:at,by:'stupal',firstBy:'stupal',fields:['UAN']}]));
-  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
+  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody',father:'F',joined:'2020-01-01',dob:'1990-01-01',mobile:'9000000001',emergency:'9000000002',marital:'Married',address:'A',district:'D',state:'S',pin:'442401',aadhaar:'1',nominee:'N',nomineeRel:'Wife',identMark:'Mole',accommodation:'Camp',local:'Local',hours:'12 hours',skill:'Skilled',caste:'OBC',department:'Mining'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
   Object.assign(PEOPLE[5],all,vtc);
   try{
     const one=make(NOV,{updated}),got=await one.report('driver-master');
@@ -72,7 +72,7 @@ test('A: an Excel person moved by the form and the RHR\'s OTP is "Excel to MIS H
     // Excel import in HR holds the rest and says what each still needs; a box filled outside the form does not move anybody.
     const left=await one.list({k:'driverMaster',from:'excel'});
     assert.equal(left.title,'Excel import in HR');
-    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL6','Nothing missing: save the form once'],['CMLL7','UAN, PAN, Bank name, IFSC code, Branch, Account no., VT certificate no., VTC valid upto, Reference type, Reference name, DL number, DL valid upto']]);
+    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL6','Nothing missing: save the form once'],['CMLL7',"Father's name, Date of birth, Mobile number, Emergency contact number, Married / Unmarried, Village / Address, District, State, PIN code, Aadhaar number, UAN, Bank name, Account no., IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local / Non-local, Working hours, Category, Caste category, Department, DL number, DL valid upto"]]);
     assert.deepEqual([list.rows.map(row=>row.licence),left.rows.map(row=>row.licence)],[[1,undefined,undefined,1],[undefined,1]]);
     assert.ok(!('from' in left.rows[0]));
     assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel import in HR','Excel to MIS HR updated','Excel to MIS HR updated','MIS HR enrolled','MIS HR enrolled']);
@@ -120,12 +120,16 @@ test('Excel to MIS HR updated is read from the saves with the RHR\'s OTP from 22
   assert.equal(MOVED_FROM,'2026-12-21T18:30:00Z','22-12-2026, 00:00 India time');
   assert.deepEqual(MOVE_SOURCES,['HR Analytics person form (RHR OTP)','Update licence (RHR OTP)'],'never Employee Master › Edit, nor a form kept without the OTP');
   assert.match(UPDATED_SQL,/created_at>=\$2/);
-  assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk'}),['UAN','PAN','Bank name','IFSC code','Branch','Account no.','Reference type','Reference name']);
-  assert.deepEqual(missingOf({group:'Operators',designation:'PC Operator',uan:1,pan:1,bankName:1,ifsc:1,branch:1,bank:1,refType:1,ref:1,vtcNo:1,vtcTill:1,dlNo:'X'}),['DL valid upto']);
+  // 26 Dec 2026: the mandatory boxes are the file's; PAN, VTC and Reference type are optional, the licence only for drivers and operators.
+  assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk',joined:'2020-01-01'}),"Father's name, Date of birth, Mobile number, Emergency contact number, Married / Unmarried, Village / Address, District, State, PIN code, Aadhaar number, UAN, Bank name, Account no., IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local / Non-local, Working hours, Category, Caste category, Department".split(', '));
+  const filled={father:1,joined:1,dob:1,mobile:1,emergency:1,marital:1,address:1,district:1,state:1,pin:1,aadhaar:1,uan:1,bankName:1,bank:1,ifsc:1,branch:1,nominee:1,nomineeRel:1,identMark:1,ref:1,accommodation:1,local:1,hours:1,skill:1,caste:1,department:1};
+  assert.deepEqual(missingOf({group:'Operators',designation:'PC Operator',...filled,dlNo:'X'}),['DL valid upto'],'no PAN, VTC or reference type asked');
+  assert.deepEqual(missingOf({group:'Helpers',designation:'Helper',...filled}),[],'a helper is asked neither a licence nor a VTC');
+  assert.deepEqual(missingOf({group:'Drivers',designation:'Driver',...filled,dlNo:'X',dlTill:'2030-01-01',skill:''}),['Category'],'a category that is not one of the four skills is asked');
   assert.ok(SCREEN_SOURCES.includes('Update licence (first entry)'));
   assert.ok(SCREEN_SOURCES.includes('')&&!SCREEN_SOURCES.some(source=>/excel|increment/i.test(source)));
   assert.equal(await loadUpdated(async()=>null),null);
-  assert.deepEqual(['source:VTCVALIDUPTO','source:REFERENCEBY','reportingTo','source:BLOODGROUP','someNewBox'].map(updatedLabel),['VTC valid upto','Reference name','Reporting to','BLOODGROUP','Some New Box']);
+  assert.deepEqual(['source:VTCVALIDUPTO','source:REFERENCEBY','reportingTo','source:BLOODGROUP','source:SHOESIZE','someNewBox'].map(updatedLabel),['VTC valid upto','Reference name','Reporting to','Blood group','SHOESIZE','Some New Box']);
 });
 
 test('B: once December is saved, each person not paid again is left, on leave, moved or to be checked, and the sum holds',async()=>{
@@ -174,10 +178,10 @@ test('a month before the first or after today is not asked for; sheets are read 
 
 test('update progress: sites best first, the logins of a site, the employees of a login, and never a value',async()=>{
   const ago=minutes=>new Date(NOW-minutes*60_000).toISOString(),save=(by,minutes,fields,n=1)=>({by,at:ago(minutes),day:istDay(NOW-minutes*60_000),n,fields});
-  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody',dlNo:'DL1',dlTill:'2030-01-01'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
+  const all={uan:'100200300400',pan:'ABCPS1234K',bankName:true,ifsc:true,branch:true,bank:true,refType:'Employee',ref:'Somebody',father:'F',joined:'2020-01-01',dob:'1990-01-01',mobile:'9000000001',emergency:'9000000002',marital:'Married',address:'A',district:'D',state:'S',pin:'442401',aadhaar:'1',nominee:'N',nomineeRel:'Wife',identMark:'Mole',accommodation:'Camp',local:'Local',hours:'12 hours',skill:'Skilled',caste:'OBC',department:'Mining',dlNo:'DL1',dlTill:'2030-01-01'},vtc={vtcNo:'V1',vtcTill:'2020-01-01'};
   // 1: complete, anita began it yesterday and bharat finished it five minutes ago. 5 (a helper, no VTC): anita today. 6: complete, never saved. 8: one box short, saved by chetan. 2 has a joining form.
   Object.assign(PEOPLE[0],all,vtc);Object.assign(PEOPLE[4],all);Object.assign(PEOPLE[5],all,vtc);Object.assign(PEOPLE[7],all,vtc,{pan:''});
-  const saves=new Map([[PEOPLE[0].id,[save('anita',1500,['Bank name','UAN']),save('bharat',5,['PAN'],2)]],[PEOPLE[4].id,[save('anita',120,['Designation'])]],[PEOPLE[7].id,[save('chetan',3000,[])]],[PEOPLE[1].id,[save('anita',1,['UAN'])]]]);
+  const saves=new Map([[PEOPLE[0].id,[save('anita',1500,['Bank name','UAN']),save('bharat',5,['Branch'],2)]],[PEOPLE[4].id,[save('anita',120,['Designation'])]],[PEOPLE[7].id,[save('chetan',3000,[])]],[PEOPLE[1].id,[save('anita',1,['UAN'])]]]);
   // Moved (the RHR's OTP): person 1 only; the other saves are partly filled.
   const updated=new Map([[PEOPLE[0].id,{at:ago(5),first:ago(5),by:'bharat',firstBy:'bharat',fields:[]}]]);
   try{
@@ -188,10 +192,10 @@ test('update progress: sites best first, the logins of a site, the employees of 
     assert.deepEqual([got.users,got.people],[[],[]]);
     const site=await one.report('update-progress',{place:'Majri OB'});
     assert.deepEqual(site.users.map(user=>[user.by,user.completed,user.partly,user.boxes,user.saves,user.employees,user.now,user.last,user.top.join()]),
-      [['bharat',1,0,1,2,1,true,'5 min ago','PAN'],['anita',0,1,3,2,2,false,'2 h ago','Bank name,Designation,UAN']]);
+      [['bharat',1,0,1,2,1,true,'5 min ago','Branch'],['anita',0,1,3,2,2,false,'2 h ago','Bank name,Designation,UAN']]);
     // A login's employees: the boxes that login changed; the balance: everybody not completed, with every box changed.
     const hers=await one.report('update-progress',{place:'Majri OB',by:'anita'});
-    assert.deepEqual(hers.people.map(row=>[row.code,row.changed.join(),row.missing.join(),row.status,row.by]),[['CMLL1','Bank name,UAN','','Completed','bharat'],['CMLL5','Designation','VT certificate no., VTC valid upto'.replace(', ',','),'Partly','anita']]);
+    assert.deepEqual(hers.people.map(row=>[row.code,row.changed.join(),row.missing.join(),row.status,row.by]),[['CMLL1','Bank name,UAN','','Completed','bharat'],['CMLL5','Designation','','Partly','anita']]);
     assert.deepEqual(hers.people[0].open,{k:'person',id:PEOPLE[0].id});
     const left=await one.report('update-progress',{place:'Majri OB',by:'*'});
     assert.deepEqual(left.people.map(row=>[row.code,row.status]),[['CMLL5','Partly'],['CMLL6','Not started']]);

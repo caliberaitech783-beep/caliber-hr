@@ -1,7 +1,7 @@
 // The employee's form on the HR Analytics person card (person-form.mjs). Every person and number below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personFormRegion,personFormGroup,personOtpMessages,firstStage,PERSON_FORM_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES,PERSON_OTP_MINUTES,PERSON_OTP_MAX} from './person-form.mjs';
+import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personFormRegion,personFormGroup,personOtpMessages,firstStage,PERSON_FORM_FIELDS,MANDATORY_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES,PERSON_OTP_MINUTES,PERSON_OTP_MAX} from './person-form.mjs';
 import {personFormSiteHr,mobileOf,PERSON_FORM_SITE_HR} from './person-form-approvers.mjs';
 import {SCREEN_SOURCES} from './driver-master.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
@@ -27,7 +27,21 @@ test('each box is kept one way, and what cannot be right is refused',()=>{
   // Added 21 Dec 2026: department, employee category, working hours (the Working Hour Master's hours only), resident.
   assert.equal(cleanPersonField('department','  Production '),'Production');
   assert.throws(()=>cleanPersonField('department','P'),/department/);
-  assert.equal(cleanPersonField('category','Driver'),'Driver');
+  // 26 Dec 2026: Category is the skill, one of four; the boxes of "Employee Master Data: Column Status".
+  assert.equal(cleanPersonField('category','semi skilled'),'Semi-skilled');
+  assert.throws(()=>cleanPersonField('category','Driver'),/Highly Skilled, Skilled, Semi-skilled, Unskilled/);
+  assert.equal(cleanPersonField('mobile','+91 98765 43210'),'9876543210');assert.throws(()=>cleanPersonField('emergency','12345'),/10-digit mobile/);
+  assert.equal(cleanPersonField('aadhaar','1234 5678 9012'),'123456789012');assert.throws(()=>cleanPersonField('nomineeAadhaar','1234'),/12 digits/);
+  assert.equal(cleanPersonField('pin','442401'),'442401');assert.throws(()=>cleanPersonField('pin','4424'),/6 digits/);
+  assert.equal(cleanPersonField('dob','1990-06-14','2026-12-26'),'1990-06-14');assert.throws(()=>cleanPersonField('dob','2010-01-01','2026-12-26'),/18 years/);
+  assert.throws(()=>cleanPersonField('joiningDate','2027-01-01','2026-12-26'),/cannot be after today/);
+  assert.equal(cleanPersonField('marital','unmarried'),'Unmarried');assert.throws(()=>cleanPersonField('marital','Yes'),/list/);
+  assert.equal(cleanPersonField('accommodation','camp'),'Camp');assert.equal(cleanPersonField('local','non local'),'Non-local');
+  assert.equal(cleanPersonField('caste','obc'),'OBC');assert.equal(cleanPersonField('caste','NT-B'),'NT-B','a caste word not on the list is kept as typed');
+  assert.equal(cleanPersonField('address','Ward 4, Sample village, near the school'),'Ward 4, Sample village, near the school');
+  // The mandatory boxes are the file's 27 (with Employee ID, Name and a driver's two licence boxes: 31); PAN, VTC and Reference type are not among them.
+  assert.equal(MANDATORY_FIELDS.length,27);assert.ok(['pan','vtcNo','vtcTill','refType','aForm','wuin','blood'].every(field=>!MANDATORY_FIELDS.includes(field)));
+  assert.ok(MANDATORY_FIELDS.every(field=>PERSON_FORM_FIELDS[field]));
   assert.equal(cleanPersonField('workingHours','12 hrs','',[8,12]),'12 hours');
   assert.throws(()=>cleanPersonField('workingHours','10','',[8,12]),/Working Hours must be/);
   assert.equal(cleanPersonField('resident','local'),'LOCAL');
@@ -51,8 +65,8 @@ const line={id:'l1',version:3,data:{employeeId:'CMLL90011',designation:'TIPPER D
 
 test('the boxes read the joining form first, then an Edit of the line, then the workbook, as the Employee Master does',()=>{
   const {values,keys}=personFormValues(line,null);
-  assert.deepEqual(values,{designation:'TIPPER DRIVER',department:'',category:'',workingHours:'',resident:'',uan:'100200300400',pan:'ABCPS1234K',bankName:'State Bank',ifscCode:'SBIN0001234',branch:'',accountNo:'30123456789',
-    vtcNo:'',vtcTill:'2027-06-30',refType:'',refName:'R Sharma'});
+  assert.deepEqual(values,{...Object.fromEntries(Object.keys(PERSON_FORM_FIELDS).map(field=>[field,''])),designation:'TIPPER DRIVER',uan:'100200300400',pan:'ABCPS1234K',bankName:'State Bank',ifscCode:'SBIN0001234',accountNo:'30123456789',
+    vtcTill:'2027-06-30',refName:'R Sharma'});
   // Written under the column the workbook already uses; a box the workbook never had goes under the tab's own column.
   assert.equal(keys.uan,'UANNO');assert.equal(keys.vtcTill,'VTCDATETO');assert.equal(keys.refName,'REFERREDBY');assert.equal(keys.vtcNo,'VTCERTIFICATENO');assert.equal(keys.pan,'PANNO');
   const form={id:'f1',version:2,data:{designationTitle:'',officeData:{'Designation *':'DOZER OPERATOR','UAN':'999900001111','New Account No':'555566667777','Bank Account No':'1'}}};
@@ -62,11 +76,11 @@ test('the boxes read the joining form first, then an Edit of the line, then the 
   // The new boxes: the line's own fields, hours as the master names them, Resident from the workbook column.
   const posted={...line,data:{...line.data,department:'PRODUCTION',category:'SKILLED',workingHours:'12',sources:[{fields:[['Resident','local']]}]}};
   const more=personFormValues(posted,null);
-  assert.deepEqual([more.values.department,more.values.category,more.values.workingHours,more.values.resident],['PRODUCTION','SKILLED','12 hours','LOCAL']);
+  assert.deepEqual([more.values.department,more.values.category,more.values.workingHours,more.values.resident],['PRODUCTION','Skilled','12 hours','LOCAL']);
   assert.equal(more.keys.resident,'RESIDENT');
   const joinedForm={id:'f1',version:2,department:'Driver',data:{category:'Driver',officeData:{'Department *':'Old name','Working Hours *':'8 hours','Resident':'CAMP'}}};
   const j=personFormValues(posted,joinedForm).values;
-  assert.deepEqual([j.department,j.category,j.workingHours,j.resident],['Driver','Driver','8 hours','CAMP'],'the joining form first, its department by the master\'s name');
+  assert.deepEqual([j.department,j.category,j.workingHours,j.resident],['Driver','Skilled','8 hours','CAMP'],'the joining form first, its department by the master\'s name');
 });
 
 /* A stand-in database: the two tables of the waiting list, the Employee Master lines and what was written. */
@@ -265,14 +279,45 @@ test('department, employee category, working hours and resident wait for the OTP
   const view=await service.personForm(hr,get('l1'));
   assert.deepEqual(view.residentTypes,['CAMP','LOCAL','Non-local']);assert.ok(view.workingHours.includes('12 hours'));
   await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{workingHours:'7 hours'}}),/Working Hours must be/);
-  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{department:'Production',category:'Driver',workingHours:'12 hours',resident:'LOCAL'}});
-  assert.deepEqual(kept.fields,['Department','Employee category','Working hours','Resident']);
+  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{department:'Production',category:'Skilled',workingHours:'12 hours',resident:'LOCAL'}});
+  assert.deepEqual(kept.fields,['Department','Category','Working hours','Resident']);
   assert.equal(updates.length,0,'nothing before the OTP');
   assert.match(sent[0].message,/Working hours: \(blank\) → 12 hours/);assert.match(sent[0].message,/Resident: \(blank\) → LOCAL/);
   await service.personFormSave(hr,{action:'verify',batch:kept.batch.id,otp:otpOf(kept.batch.id)});
-  assert.equal(updates[0].department,'Production');assert.equal(updates[0].category,'Driver');assert.equal(updates[0].workingHours,'12 hours');
+  assert.equal(updates[0].department,'Production');assert.equal(updates[0].category,'Skilled');assert.equal(updates[0].workingHours,'12 hours');
   assert.equal(updates[0].sourceOverrides.RESIDENT,'LOCAL');
   assert.equal('accommodation' in updates[0],false,'Camp / Non-Camp of the mess is not touched by Resident');
+});
+
+/* 26 Dec 2026, "Employee Master Data: Column Status": the new boxes are read where the Employee Master holds them, wait for
+   the OTP like every box, and are written to the line or as an Edit of the workbook column. */
+test('the boxes of the column status file: read from the workbook, mandatory ones named, saved after the OTP, identity numbers by their last 4',async()=>{
+  const data={employeeId:'CMLL90011',designation:'TIPPER DRIVER',category:'SEMI SKILLED',contact:'',accommodation:'NonCamp',joiningDate:'01-04-2023',
+    sources:[{fields:[['FATHER NAME','RAM SAMPLE'],['MOBILE NUMBER','9000000001'],['DOB','14-06-1990'],['MARRIED/UNMARRIED','MARRIED'],['AADHAR NO','123456789012'],['Resident','Non-local'],['DIST','Chandrapur'],['NOMINEE','SITA SAMPLE']]}]};
+  const {values,keys}=personFormValues({id:'l1',version:1,data},null);
+  assert.deepEqual([values.fatherName,values.mobile,values.dob,values.marital,values.aadhaar,values.district,values.nomineeName,values.joiningDate],['RAM SAMPLE','9000000001','1990-06-14','Married','123456789012','Chandrapur','SITA SAMPLE','2023-04-01']);
+  assert.equal(values.category,'Semi-skilled','the line\'s Category, as one of the four');
+  assert.equal(values.local,'Non-local','from the Resident column');assert.equal(values.accommodation,'Self','from Camp / Non-Camp of the mess');
+  assert.equal(keys.accommodation,'ACCOMMODATIONTYPE','written under its own column, never Resident');assert.equal(keys.fatherName,'FATHERNAME');
+  // A word that is not a skill is shown and is not "on record".
+  assert.equal(personFormValues({id:'l1',version:1,data:{...data,category:'Contract'}},null).values.category,'Contract');
+  // A joined employee: the HPC rate is the skill, the first family member the nominee.
+  const joinedValues=personFormValues(null,{id:'f1',version:1,data:{joiningDate:'2024-01-15',officeData:{'Skill Category':'1409','Family Member Name':'GITA|RAVI','Relationship':'Wife|Son','Resident':'CAMP'}}}).values;
+  assert.deepEqual([joinedValues.category,joinedValues.nomineeName,joinedValues.nomineeRelation,joinedValues.accommodation,joinedValues.joiningDate],['Skilled','GITA','Wife','Camp','2024-01-15']);
+
+  const {service,updates,sent,otpOf}=fake();
+  const view=await service.personForm(hr,get('l1'));
+  assert.ok(view.mandatory.includes('fatherName')&&view.mandatory.includes('caste')&&!view.mandatory.includes('pan'));
+  assert.deepEqual(view.lists.category,['Highly Skilled','Skilled','Semi-skilled','Unskilled']);
+  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{fatherName:'RAM SAMPLE',aadhaar:'1234 5678 9012',mobile:'9000000001',accommodation:'Camp',local:'Local',caste:'OBC',dob:'1990-06-14',pin:'442401'}});
+  assert.equal(updates.length,0,'nothing before the OTP');
+  assert.match(sent[0].message,/Aadhaar number: \(blank\) → ••••9012/);assert.match(sent[0].message,/Mobile number: \(blank\) → ••••0001/);assert.doesNotMatch(sent[0].message,/123456789012|9000000001/);
+  assert.match(sent[0].message,/Date of birth: \(blank\) → 14-06-1990/);
+  await service.personFormSave(hr,{action:'verify',batch:kept.batch.id,otp:otpOf(kept.batch.id)});
+  const over=updates[0].sourceOverrides;
+  assert.equal(updates[0].contact,'9000000001','the mobile is the line\'s own Contact');
+  assert.deepEqual([over.FATHERSPOUSENAME,over.AADHAARNO,over.ACCOMMODATIONTYPE,over.LOCALNONLOCAL,over.CASTECATEGORY,over.DATEOFBIRTH,over.PINCODE],['RAM SAMPLE','123456789012','Camp','Local','OBC','14-06-1990','442401']);
+  assert.equal('accommodation' in updates[0],false,'Camp / Non-Camp of the mess is not touched by Accommodation type');
 });
 
 test('a long list goes to the RHR in parts, the OTP in the last one',()=>{

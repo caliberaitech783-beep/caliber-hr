@@ -10,10 +10,11 @@ import {departmentStructureFor} from './joiningDepartments';
    the form keeps the change in the waiting list, or asks the OTP for it at once; the right OTP writes where the
    Employee Master reads (server/person-form.mjs), then the card is read again. */
 
-type Values={designation:string;department:string;category:string;workingHours:string;resident:string;uan:string;pan:string;bankName:string;ifscCode:string;branch:string;accountNo:string;vtcNo:string;vtcTill:string;refType:string;refName:string};
+type Values=Record<string,string>;
+type Status={status:string;absent:number;lastPresent:string;note:string};
 export type OtpBatch={id:string;step?:'SITE'|'RHR';sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
-type Waiting={id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Partial<Values>;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
-type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
+type Waiting={id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Values;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
+type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 type Kept={waiting:true;id:string;stage?:'SITE'|'RHR';siteHr?:string|null;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
 export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
 /** The clock time an OTP is valid till, in India. */
@@ -23,21 +24,40 @@ export const otpWords=(out:OtpResult&{forwarded?:{code:string;name:string;rhr:st
   ?`Site HR's OTP accepted: ${out.forwarded.map(one=>`${one.code} ${one.name}`).join(', ')} now waits for the RHR's OTP (${[...new Set(out.forwarded.flatMap(one=>one.rhr))].join(' / ')}). Nothing is in the Employee Master yet.`
   :[out.saved.length?`RHR's OTP accepted: saved ${out.saved.map(one=>`${one.code} ${one.name}`).join(', ')}. Employee Master now shows it.`:'RHR\'s OTP accepted, but nothing was saved.',
   ...out.refused.map(one=>`Not saved: ${one.code} ${one.name}: ${one.reason}`)].join(' ');
-type Field=keyof Values;
+type Field=string;
 /* The waiting list's Edit button of a person: the form of that person opens with its boxes open for editing. */
 export const editNext={person:''};
 
-const BOXES:{title:string;fields:[Field,string,{max?:number;hint?:string;upper?:boolean;digits?:boolean;date?:boolean}][]}[]=[
-  {title:'Identity and statutory',fields:[['uan','UAN',{max:12,hint:'12 digits',digits:true}],['pan','PAN',{max:10,hint:'e.g. ABCPS1234K',upper:true}]]},
-  {title:'Bank details',fields:[['bankName','Bank name',{max:80}],['ifscCode','IFSC code',{max:11,hint:'e.g. SBIN0001234',upper:true}],['branch','Branch',{max:80}],['accountNo','Account no.',{max:18,hint:'9 to 18 digits',digits:true}]]},
-  {title:'VTC',fields:[['vtcNo','VT certificate no.',{max:80}],['vtcTill','VTC valid upto',{date:true}]]},
+/* The boxes, block by block, as "Employee Master Data: Column Status" (26 Dec 2026) lists them: 51 columns, of which Employee
+   ID, Name, Age and Employee Status are shown and not typed, and the driving licence is entered in its own box below.
+   list: the box is a list (the server's lists, by this name); hints: words offered under a typed box; lock: a value on
+   record is not changed here. Which boxes are mandatory comes from the server (view.mandatory): they carry a star. */
+type Opt={max?:number;hint?:string;upper?:boolean;digits?:boolean;date?:boolean;list?:string;hints?:string;lock?:string};
+type Box=[Field,string,Opt]|['@age'|'@status'|'@id'|'@name',string];
+const BLOCKS:{title:string;fields:Box[]}[]=[
+  {title:'Personal',fields:[['@id','Employee ID'],['@name','Employee name'],['fatherName','Father\'s name',{max:80}],['dob','Date of birth',{date:true}],['@age','Age'],
+    ['marital','Married / Unmarried',{list:'marital'}],['identMark','Identification mark',{max:80}],['caste','Caste category',{max:80,hints:'caste'}],['blood','Blood group',{list:'blood'}],['qualification','Qualification',{max:80}]]},
+  {title:'Contact and address',fields:[['mobile','Mobile number',{max:10,hint:'10 digits',digits:true}],['emergency','Emergency contact number',{max:10,hint:'10 digits',digits:true}],['address','Village / Address',{max:200}],
+    ['policeStation','Police station',{max:80}],['district','District',{max:80}],['state','State',{max:80}],['pin','PIN code',{max:6,hint:'6 digits',digits:true}],['policeVerification','Police verification',{list:'policeVerification'}]]},
+  {title:'Identity and statutory',fields:[['aadhaar','Aadhaar number',{max:12,hint:'12 digits',digits:true}],['uan','UAN',{max:12,hint:'12 digits',digits:true}],['pan','PAN',{max:10,hint:'e.g. ABCPS1234K',upper:true}],
+    ['aForm','"A" Form No.',{max:80}],['wuin','WUIN',{max:80}]]},
+  {title:'Bank details',fields:[['bankName','Bank name',{max:80}],['accountNo','Account no.',{max:18,hint:'9 to 18 digits',digits:true}],['ifscCode','IFSC code',{max:11,hint:'e.g. SBIN0001234',upper:true}],['branch','Branch',{max:80}],
+    ['cspRun','CSP run done',{list:'cspRun'}],['cspEligible','CSP account eligible',{list:'cspEligible'}]]},
+  {title:'Job',fields:[['designation','Designation',{max:80,hints:'designations',hint:'Type to search the department master'}],['department','Department',{max:80,hints:'departments'}],['category','Category',{list:'category'}],
+    ['joiningDate','Date of joining',{date:true,lock:'On record: changed in Employee Master › Edit'}],['workingHours','Duty hours',{list:'workingHours'}],['accommodation','Accommodation type',{list:'accommodation'}],['local','Local / Non-local',{list:'local'}],['@status','Employee status']]},
+  {title:'VTC and IME',fields:[['vtcNo','VT certificate no.',{max:80}],['vtcFrom','VTC date from',{date:true}],['vtcTill','VTC valid upto',{date:true,hint:'VTC date to / expired date'}],['imeNo','IME number',{max:80}],['imeDate','IME date',{date:true}],['imeTill','IME expired date',{date:true}]]},
+  {title:'Nominee and reference',fields:[['nomineeName','Nominee name',{max:80}],['nomineeRelation','Nominee relation',{max:80,hints:'relations'}],['nomineeAadhaar','Nominee Aadhaar number',{max:12,hint:'12 digits',digits:true}],['nomineeDob','Nominee DOB',{date:true}],
+    ['refType','Reference type',{list:'refType'}],['refName','Reference name',{max:80,hint:'Name, and Employee ID if an employee'}]]},
 ];
+const TYPED=[...BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>box[0])),'resident'];
+const SKILLS=['Highly Skilled','Skilled','Semi-skilled','Unskilled'],RELATIONS=['Wife','Husband','Father','Mother','Son','Daughter','Brother','Sister'];
+/* Is the box filled? Category only as one of the four skills (a workbook's "Contract" or "Driver" is asked again). */
+const filled=(field:Field,value:string)=>field==='category'?SKILLS.includes(value.trim()):Boolean(value.trim());
+const ageOf=(dob:string,today:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(dob)||!today)return '';const years=Number(today.slice(0,4))-Number(dob.slice(0,4))-(today.slice(5)<dob.slice(5)?1:0);return years>=0&&years<120?years+' years':'';};
 /* Every designation of both department masters, once each, for the list under the Designation box. */
 const once=(names:string[])=>[...new Map(names.map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
 const DEPARTMENTS=once((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.keys(departmentStructureFor(group))));
-/* The joining form's Employee Category list; the box is typed freely, because an Excel line may hold another word (SKILLED…). */
-const CATEGORIES=['Staff','Worker','Driver','Operator','Security','Contract'];
-const EMPTY:Values={designation:'',department:'',category:'',workingHours:'',resident:'',uan:'',pan:'',bankName:'',ifscCode:'',branch:'',accountNo:'',vtcNo:'',vtcTill:'',refType:'',refName:''};
+const EMPTY:Values=Object.fromEntries(TYPED.map(field=>[field,'']));
 const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap(group=>Object.values(departmentStructureFor(group)).flatMap(one=>one.designations)).map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
 
 /* draft / onDraft: the boxes typed and not sent yet. The card is read again when a licence is saved from it, which
@@ -45,7 +65,11 @@ const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap
 export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [reason,setReason]=useState(''),[backing,setBacking]=useState(false),[editing,setEditing]=useState(false);
-  const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState('');
+  const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState(''),[status,setStatus]=useState<Status|null>(null);
+  /* The automatic Employee Status is read apart, after the form: the form never waits for the attendance. */
+  useEffect(()=>{let live=true;setStatus(null);
+    api<Status>(grant,'person-form?status=1&person='+encodeURIComponent(person)).then(out=>{if(live&&out&&typeof out.status==='string')setStatus(out);}).catch(()=>{if(live)setStatus({status:'Not known',absent:0,lastPresent:'',note:'The attendance could not be read just now.'});});
+    return()=>{live=false;};},[grant,person,again]);
   useEffect(()=>{
     let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);setEditing(false);
     api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');
@@ -53,7 +77,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     return()=>{live=false;};
   },[grant,person,again]);
-  const changed=useMemo(()=>view&&typed?(Object.keys(typed) as Field[]).filter(field=>typed[field].trim()!==view.values[field]):[],[view,typed]);
+  const changed=useMemo(()=>view&&typed?Object.keys(typed).filter(field=>(typed[field]||'').trim()!==(view.values[field]||'')):[],[view,typed]);
   useEffect(()=>{if(view&&typed&&(!view.waiting||view.waiting.stage==='BACK'))tell.current?.(Object.fromEntries(changed.map(field=>[field,typed[field]])));},[view,typed,changed]);
   const set=(field:Field,value:string)=>setTyped(current=>current?{...current,[field]:value}:current);
   const rhr=view?.rhr?.join(' / ')||'the RHR',wait=view?.waiting||null,sentBack=wait?.stage==='BACK';
@@ -84,7 +108,32 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const stopEdit=()=>{setEditing(false);setProblem('');if(view)setTyped({...view.values,...(wait?.values||{})});};
   const off=Boolean(busy)||Boolean(view?.person.gone)||!open;
   const noBank=view&&!(view.values.accountNo&&view.values.ifscCode);
-  const miss=(field:Field)=>view&&!view.values[field]?' miss':'';
+  /* Mandatory (26 Dec 2026): a star on the box; blank, it is orange and listed. It never stops Keep or Send OTP. */
+  const must=new Set(view?.mandatory||[]),need=(field:Field)=>must.has(field);
+  const lists:Record<string,string[]>={...(view?.lists||{}),workingHours:view?.workingHours||[],refType:view?.referenceTypes||[]};
+  const hints:Record<string,string[]>={designations:DESIGNATIONS,departments:DEPARTMENTS,relations:RELATIONS,caste:view?.lists?.caste||[]};
+  const labels=new Map(BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>[box[0],box[1]] as const)));
+  const lic=view?.licence||null,licMissing=lic?[...(lic.dlNo?[]:['Licence number']),...(lic.dlTillLabel?[]:['Licence validity'])]:[];
+  const missing=view&&typed?[...[...must].filter(field=>labels.has(field)&&!filled(field,typed[field]||'')).map(field=>labels.get(field)!),...licMissing]:[];
+  const total=[...must].filter(field=>labels.has(field)).length+2+(lic?2:0);
+  const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>;
+  function box([field,label,o]:[Field,string,Opt]){
+    if(!view||!typed)return null;
+    const value=typed[field]||'',req=need(field),blank=req&&!filled(field,value),locked=off||Boolean(o.lock&&view.values[field]);
+    const name=<span>{label}{req&&star}</span>,cls=blank?'miss':undefined;
+    const note=o.lock&&view.values[field]?<em>{o.lock}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
+    if(o.list)return <label key={field}>{name}<select className={cls} value={value} disabled={locked} onChange={event=>set(field,event.target.value)}>
+      <option value="">Not set</option>{[...new Set([...(lists[o.list]||[]),value].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{note}</label>;
+    return <label key={field}>{name}<input className={cls} type={o.date?'date':'text'} inputMode={o.digits?'numeric':undefined} list={o.hints?'dash-pform-'+o.hints:undefined} value={value} maxLength={o.max} placeholder={o.digits||o.upper?o.hint:undefined} disabled={locked}
+      onChange={event=>set(field,o.digits?event.target.value.replace(/\D/g,''):o.upper?event.target.value.toUpperCase():event.target.value)}/>{note}</label>;
+  }
+  const shown=(key:string,label:string)=>{
+    if(!view||!typed)return null;
+    if(key==='@id'||key==='@name')return <label key={key}><span>{label}{star}</span><input value={key==='@id'?view.person.code:view.person.name} readOnly disabled/><em>{key==='@id'?'Never changed':'Changed in Employee Master › Edit'}</em></label>;
+    if(key==='@age')return <label key={key}><span>{label} <i className="auto">Automatic</i></span><input className="auto" value={ageOf(typed.dob||'',view.today)} readOnly disabled/><em>From the date of birth</em></label>;
+    return <label key={key}><span>{label} <i className="auto">Automatic</i></span><input className={'auto'+(status?.status==='Leave'?' leave':status?.status==='Inactive'?' inactive':'')} value={status?status.status:'Reading…'} readOnly disabled/>
+      <em>{status?.note||'Absent more than 30 days in a row: Leave. 90 days: Inactive.'} Shown only; the Status of the Employee Master is not changed.</em></label>;
+  };
   return <section className="dash-pform" aria-label="Employee form">
     <h4><FilePenLine aria-hidden="true"/>Employee form{view?` · ${view.person.source}`:''}</h4>
     {busy==='load'&&<p role="status">Reading the form…</p>}
@@ -119,33 +168,16 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           onSaved(`Removed from the waiting list: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was changed. The boxes below still hold what was entered: correct them and keep or send again.`);
           tell.current?.(held);})}>Remove this change</button>
       </div>}
-      <h5>Job</h5>
-      <div className="dash-pform-grid">
-        <label>Designation<input list="dash-pform-designations" value={typed.designation} maxLength={80} disabled={off} onChange={event=>set('designation',event.target.value)}/>
-          <datalist id="dash-pform-designations">{DESIGNATIONS.map(name=><option key={name} value={name}/>)}</datalist><em>Type to search the department master</em></label>
-        <label>Department<input className={miss('department').trim()} list="dash-pform-departments" value={typed.department} maxLength={80} disabled={off} onChange={event=>set('department',event.target.value)}/>
-          <datalist id="dash-pform-departments">{DEPARTMENTS.map(name=><option key={name} value={name}/>)}</datalist>{!view.values.department&&<em className="warn">Missing: enter it here</em>}</label>
-        <label>Employee category<input className={miss('category').trim()} list="dash-pform-categories" value={typed.category} maxLength={80} disabled={off} onChange={event=>set('category',event.target.value)}/>
-          <datalist id="dash-pform-categories">{CATEGORIES.map(name=><option key={name} value={name}/>)}</datalist>{!view.values.category&&<em className="warn">Missing: enter it here</em>}</label>
-        <label>Working hours<select className={miss('workingHours').trim()} value={typed.workingHours} disabled={off} onChange={event=>set('workingHours',event.target.value)}>
-          <option value="">Not set</option>{[...new Set([...(view.workingHours||[]),typed.workingHours].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{!view.values.workingHours&&<em className="warn">Missing: choose it here</em>}</label>
-        <label>Resident<select className={miss('resident').trim()} value={typed.resident} disabled={off} onChange={event=>set('resident',event.target.value)}>
-          <option value="">Not set</option>{[...new Set([...(view.residentTypes||['CAMP','LOCAL','Non-local']),typed.resident].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{!view.values.resident&&<em className="warn">Missing: choose it here</em>}</label>
+      <div className="dash-pform-need" role="group" aria-label="Mandatory boxes">
+        <b>Mandatory filled {total-missing.length} / {total}</b>
+        <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP.</span>
       </div>
-      {BOXES.map(group=><div key={group.title}><h5>{group.title}</h5><div className="dash-pform-grid">
-        {group.fields.map(([field,label,o])=><label key={field}>{label}
-          <input className={miss(field).trim()} type={o.date?'date':'text'} inputMode={o.digits?'numeric':undefined} value={typed[field]} maxLength={o.max} placeholder={o.hint} disabled={off}
-            onChange={event=>set(field,o.digits?event.target.value.replace(/\D/g,''):o.upper?event.target.value.toUpperCase():event.target.value)}/>
-          {!view.values[field]&&<em className="warn">Missing: enter it here</em>}</label>)}
+      {Object.entries(hints).map(([name,words])=><datalist key={name} id={'dash-pform-'+name}>{words.map(word=><option key={word} value={word}/>)}</datalist>)}
+      {BLOCKS.map(block=><div key={block.title}><h5>{block.title}</h5><div className="dash-pform-grid">
+        {block.fields.map(one=>one.length===3?box(one):shown(one[0],one[1]))}
       </div></div>)}
-      <h5>Reference by</h5>
-      <div className="dash-pform-grid">
-        <label>Reference type<select className={miss('refType').trim()} value={typed.refType} disabled={off} onChange={event=>set('refType',event.target.value)}>
-          <option value="">Not set</option>{[...new Set([...view.referenceTypes,typed.refType].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select></label>
-        <label>Reference name<input className={miss('refName').trim()} value={typed.refName} maxLength={80} placeholder="Name, and Employee ID if an employee" disabled={off} onChange={event=>set('refName',event.target.value)}/></label>
-      </div>
       {/* The driving licence of a driver or operator: shown here, changed only in the Update licence box (one place, its own rules). */}
-      {view.licence&&<><h5>Driving licence</h5>
+      {view.licence&&<><h5>Driving licence<b className="req" title="Mandatory for a driver or operator" aria-hidden="true"> *</b></h5>
         <div className="dash-pform-lic">
           <span>DL number <b>{view.licence.dlNo||'not entered'}</b> · valid upto <b>{view.licence.dlTillLabel||'not entered'}</b>{view.licence.expired&&<em className="warn"> Expired</em>}
             {!(view.licence.dlNo&&view.licence.dlTillLabel)&&<em className="warn"> Missing: enter it with the button</em>}</span>

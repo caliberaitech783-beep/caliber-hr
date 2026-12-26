@@ -5,6 +5,7 @@
    site at a time, and a part that cannot be read is left out and said so on the page, never the whole page.
    What is read is kept for a few minutes for everybody (keeper below) and each login is then shown only its sites. */
 import {numberSql,joinedData,joinedFrom,BANK_ACCOUNT_KEYS,SALARY_SCHEME_KEYS,JOINING_DATE_KEYS,registerJoiningDate} from './employee-master-register.mjs';
+import {PERSON_FORM_FIELDS,skillOf,accommodationOf,localOf} from './person-form-fields.mjs';
 
 export const istDay=ms=>new Date(ms+5.5*3600_000).toISOString().slice(0,10);
 export const addDays=(day,count)=>new Date(Date.parse(day+'T00:00:00Z')+count*86_400_000).toISOString().slice(0,10);
@@ -43,6 +44,9 @@ export function groupOf(person){
 }
 /** A driving licence is asked of the people who drive or work a machine (License Compliance counts the same people). */
 export const needsLicence=person=>person?.group==='Drivers'||person?.group==='Operators';
+// The details of the employee form kept for "Still missing" (driver-master.mjs): [the person's detail, the form's box].
+const FORM_DETAILS=[['father','fatherName'],['emergency','emergency'],['marital','marital'],['address','address'],['district','district'],['state','state'],['pin','pin'],
+  ['nomineeRel','nomineeRelation'],['identMark','identMark'],['caste','caste'],['accommodation','accommodation'],['local','local']];
 // The raw workbook columns of an imported line that hold these details, named as the Employee Master names them:
 // upper case with spaces and punctuation taken out. A joining form holds the same details under its own labels.
 const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO','ESINO','ESICNUMBER'],aadhaar:['AADHARNO','AADHAARNO','AADHARNUMBER','AADHAARNUMBER','AADHARCARDNO'],
@@ -50,10 +54,16 @@ const SOURCE_KEYS={uan:['UANNO','UAN','UANNUMBER'],esic:['ESICNO','ESICACCOUNTNO
   vtcNo:['VTCNO','VTCERTIFICATENO','VTCNUMBER'],vtcTill:['VTCDATETO','VTCEXPREDDATE','VTCEXPIREDDATE','VTCVALIDUPTO'],medTill:['IMEEXPIREDDATE','IMEEXPREDDATE','MEDICALFITNESSVALIDUPTO'],
   dob:['DATEOFBIRTH','DOB'],nominee:['NOMINEENAME','NOMINEE'],ref:['REFERENCENAME','REFERENCEBY','REFERREDBY','REFERENCE'],refType:['REFERENCETYPE'],
   // Why the person left, for the Talent Pool's "Director needed" warning (talent-pool.mjs).
-  exit:['REASONFORLEAVING','REASONOFLEAVING','REASONFOREXIT','EXITREASON','LEAVINGREASON']};
+  exit:['REASONFORLEAVING','REASONOFLEAVING','REASONFOREXIT','EXITREASON','LEAVINGREASON'],
+  // The mandatory boxes of the employee form (26 Dec 2026, person-form-fields.mjs), read where that form reads them.
+  ...Object.fromEntries(FORM_DETAILS.map(([name,field])=>[name,PERSON_FORM_FIELDS[field].source])),
+  residentRaw:['RESIDENT','RESIDENTTYPE','RESIDENTCATEGORY','CAMPLOCAL'],skillRaw:[],mobileRaw:PERSON_FORM_FIELDS.mobile.source};
 const OFFICE_KEYS={uan:['UAN','UAN No.'],esic:['ESIC Account No'],aadhaar:['Aadhaar No. *'],pan:['PAN No.'],dlNo:['Driving Licence No.'],dlTill:['DL Valid Upto'],
   vtcNo:['VT Certificate No.'],vtcTill:['VTC Valid Upto'],medTill:['Medical Fitness Valid Upto'],dob:['Date of Birth'],nominee:['Family Member Name'],ref:['Reference Name'],refType:['Reference Type'],
-  exit:['Reason for Exit','Exit Reason','Reason of Leaving']};
+  exit:['Reason for Exit','Exit Reason','Reason of Leaving'],
+  ...Object.fromEntries(FORM_DETAILS.map(([name,field])=>[name,[...PERSON_FORM_FIELDS[field].office,...(PERSON_FORM_FIELDS[field].officeFirst?[PERSON_FORM_FIELDS[field].officeFirst]:[])]])),
+  residentRaw:['Resident','Accommodation Category'],skillRaw:['Skill Level','Skill Category'],mobileRaw:[]};
+OFFICE_KEYS.nominee=['Nominee Name','Family Member Name'];
 /* Bank account, salary scheme and date of joining are read as the Employee Master reads them: from the line itself,
    and where it holds none, from the columns of the workbook it was imported with (owner, 14 Dec 2026: the Dashboard
    listed Gauri Pauni OB people as having no bank account while their Bank Details showed one). */
@@ -93,7 +103,7 @@ const REGISTER_SQL=`SELECT r.id::text AS id,r.name,x.*,r.data->'sourceOverrides'
      WHERE jsonb_typeof(f)='array' AND COALESCE(f->>1,'')<>'' GROUP BY 1) q WHERE q.k=ANY($2::text[])) AS src
   FROM hr_employee_master_register r,
    LATERAL jsonb_to_record(r.data) AS x("employeeId" text,status text,department text,designation text,category text,"joiningDate" text,
-     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text,"bankName" text,"ifscCode" text,branch text)
+     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text,"bankName" text,"ifscCode" text,branch text,accommodation text)
   WHERE r.site_id=$1 AND hr_employee_register_visible(r.site_code,r.name,r.data)`;
 const JOINED_SQL=`SELECT e.id::text AS id,s.id::text AS site_id,e.name,${numberSql('e.code')} AS number,${joinedData()} AS data ${joinedFrom}`;
 
@@ -109,7 +119,7 @@ export async function loadPeople(pool){
       const over=overrides&&typeof overrides==='object'?first(Object.fromEntries(Object.entries(overrides).map(([key,value])=>[sourceKey(key),value])),keys):'';
       person[field]=first(office,OFFICE_KEYS[field])||over||first(src,keys)||person[field]||'';
     }
-    person.nominee=person.nominee.split('|')[0].trim();
+    person.nominee=person.nominee.split('|')[0].trim();person.nomineeRel=person.nomineeRel.split('|')[0].trim();
     // A workbook writes its dates day first (09-12-2026); every date is kept one way so that days can be compared.
     for(const field of ['dlTill','vtcTill','medTill','dob'])person[field]=isoDate(person[field]);
   };
@@ -122,7 +132,7 @@ export async function loadPeople(pool){
         gone:GONE.has(text(row.status).toUpperCase()),department:text(row.department),designation:text(row.designation),category:text(row.category),
         joined:joining,left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme)||text(row.salaryType)||first(src,SALARY_SCHEME_KEYS),bank:Boolean(text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS)),
         bankName:Boolean(text(row.bankName)||first(src,BANK_NAME_KEYS)),ifsc:Boolean(text(row.ifscCode)||first(src,IFSC_KEYS)),branch:Boolean(text(row.branch)||first(src,BRANCH_KEYS)),
-        manager:text(row.reportingTo),mobile:text(row.contact)};
+        manager:text(row.reportingTo),mobile:text(row.contact),lineCategory:text(row.category),lineStay:text(row.accommodation)};
       details(person,row.src||{},null,row.overrides);
       people.push(person);
       if(number){numbers.add(number);if(!bySiteNumber.has(site.id+'|'+number))bySiteNumber.set(site.id+'|'+number,person);}
@@ -144,7 +154,15 @@ export async function loadPeople(pool){
     details(person,{},office,null);
     if(!line)people.push(person);
   }
-  for(const person of people)person.group=groupOf(person);
+  for(const person of people){
+    person.group=groupOf(person);
+    // As the employee form reads them: the skill of the four (an Excel line's Category, a joining form's Skill Level or HPC rate),
+    // where the person stays and whether local (their own columns, else the Resident column), the mobile of the workbook.
+    person.skill=skillOf(person.skillRaw)||skillOf(person.lineCategory);
+    person.accommodation=accommodationOf(person.accommodation)||person.accommodation||accommodationOf(person.residentRaw)||accommodationOf(person.lineStay);
+    person.local=localOf(person.local)||person.local||localOf(person.residentRaw);
+    person.mobile=person.mobile||person.mobileRaw;
+  }
   return {sites,people,byId:new Map(people.flatMap(person=>[[person.id,person],...(person.joinedId?[[person.joinedId,person]]:[])]))};
 }
 
