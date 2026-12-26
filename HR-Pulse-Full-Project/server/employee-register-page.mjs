@@ -12,7 +12,7 @@ export const registerSearchSql = parameter => smartSearchSql(['name',"data->>'em
 
 // Read the page, count, site choices and status counts from one snapshot. Materializing lines
 // prevents the expensive workbook-source filters being repeated for each read.
-export async function employeeRegisterPage(pool, {lines, scope, site, search, status='', page, pageSize, numberSql}) {
+export async function employeeRegisterPage(pool, {lines, scope, site, search, status='', page, pageSize, numberSql, only=null, away=null}) {
   const result = await pool.query(`${lines},
     visible AS MATERIALIZED (
       SELECT * FROM lines WHERE ($1::uuid[] IS NULL OR site_id=ANY($1))
@@ -21,6 +21,7 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
       SELECT * FROM visible WHERE ($2='' OR site_code=$2)
         AND ${registerSearchSql('$3')}
         AND ($6='' OR ${statusKeySql('data')}=$6)
+        AND ($7::text[] IS NULL OR id::text=ANY($7::text[]))
     ),
     page_rows AS (
       SELECT id,name,site_id,site_name,site_code,data,source FROM matching
@@ -56,9 +57,13 @@ export async function employeeRegisterPage(pool, {lines, scope, site, search, st
         WHERE ($2='' OR site_code=$2)
           AND ${registerSearchSql('$3')}
         GROUP BY 1
-      ) c),'[]'::jsonb) AS statuses`, [scope,site,search,pageSize,(page-1)*pageSize,status]);
+      ) c),'[]'::jsonb) AS statuses,
+      -- The Employee Status chips (only, away: the ids of the Dashboard's kept reading): counted as the Status chips are.
+      (SELECT jsonb_build_object('leave',count(*) FILTER (WHERE id::text=ANY($8::text[])),'inactive',count(*) FILTER (WHERE id::text=ANY($9::text[]))) FROM visible
+        WHERE $8::text[] IS NOT NULL AND ($2='' OR site_code=$2)
+          AND ${registerSearchSql('$3')}) AS away`, [scope,site,search,pageSize,(page-1)*pageSize,status,only,away?.leave??null,away?.inactive??null]);
   const {total,rows,sites,statuses} = result.rows[0];
-  return [{rows:[{total}]},{rows},{rows:sites},{rows:statuses??[]}];
+  return [{rows:[{total}]},{rows},{rows:sites},{rows:statuses??[]},away?result.rows[0].away??null:null];
 }
 
 // The column names found in the workbooks and joining forms of every employee the login sees. Reading them unpacks

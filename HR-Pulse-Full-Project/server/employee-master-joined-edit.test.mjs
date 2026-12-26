@@ -310,3 +310,25 @@ test('Employee Master carries the automatic Employee Status of the kept reading,
     assert.deepEqual(got.rows.map(row=>row.employeeStatus),['Not read','Not read','Not read','','Not read','']);
   }
 });
+
+/* 26 Dec 2026: "add Leave / Inactive chip in Employee Master also". */
+test('an Employee Status chip sends the ids of the kept reading to the list, and is refused when the status was not read', async()=>{
+  const row={id:'1',site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register',data:{employeeId:'CMLL1',name:'Away'}};
+  const asked=[];
+  const pool={query:async(sql,values)=>{asked.push({sql,values});return sql.includes('page_rows')||sql.includes('employee_labels')?{rows:[{total:1,rows:[row],sites:[],labels:[],away:{leave:1,inactive:0}}]}:{rows:[row]};}};
+  const reading=new Map([['1',{status:'Leave',absent:42}],['2',{status:'Inactive',absent:120}],['3',{status:'Working',absent:0}]]);
+  const read=createEmployeeMasterRegister(pool,{employeeStatus:async()=>reading});
+  const page=await read.employeeMasterRegister(admin,new URLSearchParams({employeeStatus:'leave'}));
+  assert.deepEqual(page.employeeStatuses,[{key:'Leave',label:'Employee Status: Leave',count:1},{key:'Inactive',label:'Employee Status: Inactive',count:0}]);
+  const sent=asked.find(one=>one.sql.includes('page_rows')).values;
+  assert.deepEqual(sent.slice(6),[['1'],['1'],['2']],'the chip pressed, then the ids of Leave and of Inactive');
+  asked.length=0;
+  await read.employeeMasterRegister(admin,new URLSearchParams({export:'1',employeeStatus:'Inactive'}));
+  assert.deepEqual(asked[0].values.at(-1),['2']);assert.match(asked[0].sql,/id::text=ANY\(\$4::text\[\]\)/);
+  // No chip pressed: nobody is narrowed; a word that is no chip is not a filter.
+  asked.length=0;
+  await read.employeeMasterRegister(admin,new URLSearchParams({employeeStatus:'Working'}));
+  assert.equal(asked.find(one=>one.sql.includes('page_rows')).values[6],null);
+  await assert.rejects(createEmployeeMasterRegister(pool,{employeeStatus:async()=>null}).employeeMasterRegister(admin,new URLSearchParams({employeeStatus:'Leave'})),{status:503});
+  assert.equal((await createEmployeeMasterRegister(pool).employeeMasterRegister(admin,new URLSearchParams())).employeeStatuses,undefined);
+});

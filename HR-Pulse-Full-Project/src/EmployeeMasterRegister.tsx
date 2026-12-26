@@ -92,6 +92,8 @@ type Register = {
   employeeStatusRead?:boolean;
   /** Each Status of the site and search with its count (the chips); '-' is a line with none. */
   statuses?:{key:string;label:string;count:number}[];
+  /** The two Employee Status chips, Leave and Inactive, with their counts; absent when the status was not read. */
+  employeeStatuses?:{key:string;label:string;count:number}[];
 };
 const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 /* The tabs (owner, 23 Dec 2026, Employee-Master-Rebuild-Preview.html): the sections of Update Existing Employee, with
@@ -307,6 +309,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [search,setSearch] = useState('');
   const [query,setQuery] = useState('');
   const [status,setStatus] = useState('');
+  /* The Employee Status chip pressed (26 Dec 2026: "add Leave / Inactive chip in Employee Master also"): Leave or Inactive, beside the Status chips. */
+  const [away,setAway] = useState('');
   const [page,setPage] = useState(1);
   /* Column filters (owner, 22 Dec 2026: "make the column filter work on all pages of employee master"): kept by the
      column's own key. While one is on, every line of the site, search and status is read and filtered here. */
@@ -342,6 +346,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     setSelected(undefined);
     const params = new URLSearchParams({site,search:query,page:String(askPage)});
     if (status) params.set('status',status);
+    if (away) params.set('employeeStatus',away);
     api<Register>(grant,`employee-master-register?${params}`).then(result=>{
       if (active) setData(result);
     }).catch(error=>{
@@ -353,10 +358,10 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       if (active) setLoading(false);
     });
     return ()=>{active=false;};
-  },[grant,site,query,status,askPage,revision]);
+  },[grant,site,query,status,away,askPage,revision]);
 
   // Nobody hidden by a filter is deleted: the ticks go when the site, search, status or view changes.
-  useEffect(()=>{setTicked(new Map());},[site,query,status,colFilters]);
+  useEffect(()=>{setTicked(new Map());},[site,query,status,away,colFilters]);
   const canDelete=Boolean(data?.canDelete);
   useEffect(()=>{
     if(!canDelete)return;
@@ -365,7 +370,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     return ()=>{active=false;};
   },[grant,canDelete,revision]);
 
-  const listParams=(extra:Record<string,string>)=>{const params=new URLSearchParams({site,search:query,...extra});if(status)params.set('status',status);return params;};
+  const listParams=(extra:Record<string,string>)=>{const params=new URLSearchParams({site,search:query,...extra});if(status)params.set('status',status);if(away)params.set('employeeStatus',away);return params;};
   const cellValue=(row:EmployeeRow,key:string)=>key.startsWith('source:')?row.sourceValues?.[key.slice(7)]??'':String((row as Record<string,unknown>)[key]??'');
   const passes=(row:EmployeeRow)=>colFilters.every(filter=>matchesFilter({[filter.key]:cellValue(row,filter.key)},filter));
   /** Every line of the site, search and status, for the column filters; kept two minutes, read again after a save. */
@@ -381,8 +386,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     return promise;
   }
   // The column filters go when what they were chosen from changes: the site, search, status, view or section.
-  useEffect(()=>{setColFilters(current=>current.length?[]:current);},[site,query,status,employeeSection]);
-  useEffect(()=>{setFilled(undefined);},[site,query,status,employeeSection,colFilters,revision]);
+  useEffect(()=>{setColFilters(current=>current.length?[]:current);},[site,query,status,away,employeeSection]);
+  useEffect(()=>{setFilled(undefined);},[site,query,status,away,employeeSection,colFilters,revision]);
   useEffect(()=>{
     setEveryRows(undefined);
     if(!filtering)return;
@@ -463,7 +468,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const sectionSlug = employeeSection.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const reportTitle = `Employee Master – ${employeeSection}`;
   const siteName = data?.sites.find(entry=>entry.code===site)?.label||'All sites';
-  const statusChosen = data?.statuses?.find(entry=>entry.key===status);
+  const picked = data?.statuses?.find(entry=>entry.key===status);
+  // The chips pressed, as the count line and the print name them: the Status chip, then the Employee Status chip.
+  const statusChosen = picked||away ? {label:[picked?.label,away&&`Employee Status ${away}`].filter(Boolean).join(' · '),print:[picked&&`Status ${picked.label}`,away&&`Employee Status ${away}`].filter(Boolean).join(' · ')} : undefined;
   /* Print/Export follows the open section (owner, 3 Dec 2026): Employee ID, Name and Site / Office, then that section's
      columns as the tab shows them, then its workbook columns. "Download all sections (Excel)" keeps the whole register. */
   function sectionExportColumns(sectionSources:{key:string;label:string}[]=[]) {
@@ -495,14 +502,14 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const exportTabs:ExportTab[]=employeeMasterTabs.filter(name=>name!==ASSETS_SECTION).map(name=>({name,columns:[
     ...employeeTableColumns.filter(([key])=>sectionFixedKeys[name]?.has(key)).map(exportColumn),
     ...(data?.sourceColumns??[]).filter(column=>tabOf(column)===name).map(({key,label})=>({key:'source:'+key,label}))]}));
-  const narrowed=Boolean(site||query||status||colFilters.length);
+  const narrowed=Boolean(site||query||status||away||colFilters.length);
   const readSites=()=>api<{complete:boolean;rows:EmployeeRow[]}>(grant,'employee-master-register?export=1').then(({complete,rows})=>{
     if(!complete)throw new Error('The full employee list is temporarily unavailable. Try again shortly.');
     return rows;
   });
   const exportScopes:ExportScope[]=[
     {key:'filtered',label:narrowed?`As filtered now: ${total.toLocaleString('en-IN')} employees`:`Every employee of my sites: ${total.toLocaleString('en-IN')}`,
-      note:narrowed?[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · '):undefined,
+      note:narrowed?[siteName,query&&`Search “${query}”`,statusChosen?.print,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · '):undefined,
       read:()=>readEvery().then(rows=>rows.filter(passes))},
     ...(narrowed?[{key:'all',label:'Every employee of my sites',read:readSites}]:[]),
     ...(ticked.size?[{key:'ticked',label:`Only the ticked lines: ${ticked.size.toLocaleString('en-IN')}`,read:()=>(narrowed?readSites():readEvery()).then(rows=>rows.filter(row=>ticked.has(row.id)))}]:[]),
@@ -549,7 +556,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
         {/* Pulse's action buttons (owner, 1 Dec 2026): Actions ▾ and Print/Export ▾ over every line that matches the site,
             search and status, not only the page on screen. Download as Excel keeps the register's own layout, which
             Import Excel reads. The Assets section has its own Print/Export: one line per asset (EmployeeMasterAssets). */}
-        {!assetsOpen&&<SmartPrintToolbar key={sectionSlug} title={reportTitle} subtitle={[siteName,query&&`Search “${query}”`,statusChosen&&`Status ${statusChosen.label}`,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · ')}
+        {!assetsOpen&&<SmartPrintToolbar key={sectionSlug} title={reportTitle} subtitle={[siteName,query&&`Search “${query}”`,statusChosen?.print,...activeFilters(colFilters).map(filter=>describeFilter(filter,filterColumns))].filter(Boolean).join(' · ')}
           list={`employee-master-${sectionSlug}`} columns={printColumns} read={readAllEmployees} disabled={!canDownload}
           accent={EMPLOYEE_MASTER_ACCENT} onExport={()=>setExportOpen(true)}/>}
       </div>
@@ -561,9 +568,14 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     </div>}
 
     {!!data?.statuses?.length && <div className="em-chips" role="group" aria-label="Filter by status">
-      <button type="button" className={`em-chip${status?'':' on'}`} aria-pressed={!status} onClick={()=>{setStatus('');setPage(1);}}>All</button>
+      <button type="button" className={`em-chip${status||away?'':' on'}`} aria-pressed={!status&&!away} onClick={()=>{setStatus('');setAway('');setPage(1);}}>All</button>
       {data.statuses.map(entry=><button type="button" key={entry.key} className={`em-chip tone-${statusTone(entry.key==='-'?'':entry.label)}${status===entry.key?' on':''}`}
         aria-pressed={status===entry.key} onClick={()=>{setStatus(status===entry.key?'':entry.key);setPage(1);}}>
+        <i aria-hidden="true"/>{entry.label}<b>{entry.count.toLocaleString('en-IN')}</b>
+      </button>)}
+      {data.employeeStatuses?.map(entry=><button type="button" key={'away:'+entry.key} className={`em-chip tone-${entry.key==='Inactive'?'off':'warn'}${away===entry.key?' on':''}`}
+        title={entry.key==='Inactive'?'Automatic: absent 90 days or more in a row':'Automatic: absent 31 days or more in a row'}
+        aria-pressed={away===entry.key} onClick={()=>{setAway(away===entry.key?'':entry.key);setPage(1);}}>
         <i aria-hidden="true"/>{entry.label}<b>{entry.count.toLocaleString('en-IN')}</b>
       </button>)}
     </div>}
