@@ -109,6 +109,8 @@ const HELD={fatherName:p=>p.father,designation:p=>p.designation,joiningDate:p=>p
   nomineeRelation:p=>p.nomineeRel,identMark:p=>p.identMark,refName:p=>p.ref,accommodation:p=>p.accommodation,local:p=>p.local,workingHours:p=>p.hours,category:p=>p.skill,caste:p=>p.caste,department:p=>p.department};
 const REQUIRED=[...MANDATORY_FIELDS.map(field=>[PERSON_FORM_FIELDS[field].label,HELD[field]]),
   ['DL number',person=>!needsLicence(person)||person.dlNo],['DL valid upto',person=>!needsLicence(person)||person.dlTill]];
+/** The mandatory boxes of the file this person holds nothing for, by their keys (the Excel import's "Mandatory missing"); the licence is not one of them. */
+export const missingKeysOf=person=>MANDATORY_FIELDS.filter(field=>!HELD[field](person));
 /** The boxes of the form that hold nothing for this person. */
 export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([label])=>label);
 

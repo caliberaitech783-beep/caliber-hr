@@ -14,7 +14,7 @@ import {istDay,addDays,monthOf,nextMonth,monthsBack,isoDate,keeper,loadPeople,lo
 import {createBiometricStatus} from './biometric-status.mjs';
 import {createMoreLists,MARKS,TRIALS_SQL,TRIAL_STAGES,TRIAL_ROLES} from './dashboard-lists.mjs';
 import {createAnalytics} from './hr-analytics.mjs';
-import {createDriverMaster,DRIVER_REPORTS,loadUpdated,loadSaves} from './driver-master.mjs';
+import {createDriverMaster,DRIVER_REPORTS,loadUpdated,loadSaves,missingKeysOf} from './driver-master.mjs';
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createLicenceUpdate} from './licence-update.mjs';
 import {createEmployeeDelete} from './employee-delete.mjs';
@@ -984,5 +984,9 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
      and the reading goes on for the next open. */
   const employeeStatuses=(wait=4000)=>{let timer;
     return Promise.race([statuses().catch(error=>{log('Employee status: '+error.message);return null;}),new Promise(done=>{timer=setTimeout(()=>done(null),wait);timer.unref?.();})]).finally(()=>clearTimeout(timer));};
-  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,...licenceUpdate,...personForm,...employeeDelete};
+  /* The Excel import's "Mandatory missing" (26 Dec 2026): what each line of the Employee Master still lacks of the file's mandatory boxes,
+     from the kept reading of the people, as "Still missing" reads it. null when it could not be read. */
+  const mandatoryMissing=()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)).then(base=>id=>{const person=base.byId.get(String(id));return person?missingKeysOf(person):null;},
+    error=>{log('Mandatory missing: '+error.message);return null;});
+  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,...employeeDelete};
 }

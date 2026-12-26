@@ -25,6 +25,14 @@ import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
+import {PERSON_FORM_FIELDS,MANDATORY_FIELDS} from './person-form-fields.mjs';
+
+/* Mandatory missing (26 Dec 2026, the Column Status file on the Excel import: "Excel lists only"): for each employee of the file, the
+   mandatory boxes still blank after this upload. Listed only: no line is held for it. A box counts as filled by the file when one of
+   its changes is the box's own field or one of its workbook columns. */
+const filledBy=changes=>{const fields=new Set(changes.map(change=>change.field));
+  return field=>{const spec=PERSON_FORM_FIELDS[field];return [spec.line,spec.lineAlso].some(name=>name&&fields.has(name))||[...(spec.source||[]),...(spec.also||[])].some(key=>fields.has('source:'+key));};};
+const stillMissing=(now,changes)=>{const fills=filledBy(changes);return now.filter(field=>!fills(field)).map(field=>PERSON_FORM_FIELDS[field].label);};
 
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
@@ -161,7 +169,7 @@ async function importHeadings(pool, profile, headings) {
   return {canPoint,headings:saved};
 }
 
-export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
+export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null}={}) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
       if (input?.headings!==undefined) return importHeadings(pool,profile,input.headings);
@@ -170,6 +178,9 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
       const extra = parseExtra(input?.extra,section), limit = input?.full===true ? Infinity : LIST_LIMIT;
       // Salary and bank files only change people already in Employee Master.
       const single = section!=='';
+      // Read before the lock is taken; null (not read) leaves the list out, never a guess.
+      const missingNow = mandatory ? await Promise.resolve().then(mandatory).catch(()=>null) : null, lacking = [];
+      const lacks = (employeeId,name,now,changes) => {if(!missingNow||!now)return;const missing=stillMissing(now,changes);if(missing.length)lacking.push({employeeId,name,missing});};
       const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows, section, extra);
       const allowed = await loadWorkingHours(pool), messMaster = await loadMessMaster(pool), file = text(input?.file).slice(0,200);
       const db = await pool.connect();
@@ -219,6 +230,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
               site_id:site.id,site_code:site.code,site_name:siteName(site.code),name:values.name,
               data:{department:'',designation:'',category:'',reportingTo:'',contact:'',email:'',...values,employeeId,status:'ACTIVE',
                 sources:[{label:`${row.sheet||'Excel'} / Employee Master update / row ${row.row}`,fields:[['Employee ID',employeeId],...changes.map(change=>[change.label,change.to])]}]}});
+            lacks(employeeId,values.name,MANDATORY_FIELDS,changes);
             taken.add(Number(number));
             continue;
           }
@@ -249,6 +261,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
             kept.push(change);
           }
           if (notes.length) ignored.push(line(row,notes.join('; ')));
+          lacks(target.employee_id,shownName,missingNow?.(target.id),kept);
           if (!kept.length) { unchanged++; continue; }
           // A heading kept as a column of its own: the column is listed from the workbooks' headings, so the line's
           // first value of it is also written as a workbook value; from then on the override alone is shown.
@@ -332,7 +345,9 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null}={}) {
           held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,limit)])),
           ignored:ignored.length,ignoredList:ignored.slice(0,limit),notInFile:notInFile.length,notInFileList:notInFile.slice(0,LIST_LIMIT),
           siteOptions:siteOptions.map(item=>({code:item.code,label:siteName(item.code)})),listLimit:LIST_LIMIT,
-          newIds:additions.map(item=>item.data.employeeId)};
+          newIds:additions.map(item=>item.data.employeeId),
+          // Listed only; absent when the people could not be read.
+          ...(missingNow?{mandatory:lacking.length,mandatoryList:lacking.slice(0,limit)}:{})};
       } catch (error) {
         await db.query('ROLLBACK').catch(()=>{});
         if (error.code==='55P03') throw fail('Employee Master is being updated. Please preview the file again and retry.',409);

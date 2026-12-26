@@ -454,7 +454,23 @@ describe('Employee Master tabs',()=>{
   expect(email.required).toBe(false);
   expect(email.checkValidity()).toBe(true);
   const pan=screen.getByLabelText(/PAN No\./) as HTMLInputElement;
-  expect(pan.required).toBe(true);
+  expect(pan.required).toBe(false); // optional since 26 Dec 2026 (the Column Status file)
+  expect((document.querySelector('select[name="Reference Type"]') as HTMLSelectElement).required).toBe(false);
+  expect((screen.getByLabelText(/Reference Name/) as HTMLInputElement).required).toBe(true);
+  /* 26 Dec 2026: the file's other mandatory boxes carry the star and are listed while blank; none of them is a stop. */
+  const listedBoxes=['Date of Birth','Caste / Category','UAN No.','District','State','Pincode','Accommodation Type','Local / Non-local'];
+  for(const name of listedBoxes){
+   const control=document.querySelector(`[name="${name}"]`) as HTMLInputElement|HTMLSelectElement|null;
+   expect(control,name).toBeTruthy();expect(control!.required,name).toBe(false);
+   expect(control!.closest('label')!.querySelector('.listed-star'),name).toBeTruthy();
+  }
+  const blank=()=>screen.getByRole('status',{name:'Mandatory boxes still blank'}).textContent;
+  expect(blank()).toContain('Mandatory boxes still blank (8)');
+  const district=document.querySelector('[name="District"]') as HTMLInputElement,pin=document.querySelector('[name="Pincode"]') as HTMLInputElement;
+  fireEvent.input(district,{target:{value:'Chandrapur'}});
+  fireEvent.input(pin,{target:{value:'44 2401x9'}});expect(pin.value).toBe('442401');
+  await waitFor(()=>expect(blank()).toContain('(6)'));
+  expect(blank()).not.toContain('District');expect(blank()).toContain('They do not stop Submit');
   fireEvent.input(pan,{target:{value:'axbhg2345j'}});
   expect(pan.value).toBe('AXBHG2345J');
   expect(pan.checkValidity()).toBe(true);
@@ -498,11 +514,11 @@ describe('Employee Master tabs',()=>{
   expect(autoFilled('Designation').value).toBe('Manager');
   for(const name of ['Joining Category','Site','Department','Sub-department','Designation'])expect(document.querySelector(`select[name="${name}"]`)).toBeNull();
   expect((screen.getByLabelText(/Joining Category/) as HTMLInputElement).readOnly).toBe(true);
-  expect(screen.getByLabelText('UAN No.')).toBeTruthy();
+  expect(screen.getByLabelText(/^UAN No\./)).toBeTruthy();
   expect(screen.getByLabelText('ESIC')).toBeTruthy();
   expect((screen.getByLabelText(/Reference Name/) as HTMLInputElement).required).toBe(true);
   const referenceType=screen.getByLabelText(/Reference Type/);
-  expect((referenceType as HTMLSelectElement).required).toBe(true);
+  expect((referenceType as HTMLSelectElement).required).toBe(false); // optional since 26 Dec 2026 (the Column Status file)
   expect(within(referenceType).queryAllByRole('option').map(option=>option.textContent)).toEqual(['Select','Regional HR Manager','Supervisor','Driver','Others']);
   const otherReference=screen.getByLabelText('Write the other reference type') as HTMLInputElement;
   expect(otherReference.hidden).toBe(true);

@@ -504,7 +504,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createHolidayDocuments(pool),
     ...createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster,employeeStatus:()=>board.employeeStatuses()}),
     ...createWorkingHoursImport(pool),
-    ...createEmployeeMasterUpdate(pool,{writeJoined:writeJoinedFromMaster}),
+    ...createEmployeeMasterUpdate(pool,{writeJoined:writeJoinedFromMaster,mandatory:()=>board.mandatoryMissing()}),
     ...createBiometricExceptions(pool),
     ...createMessMaster(pool),
     ...createSalaryHeads(pool),
