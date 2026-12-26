@@ -20,7 +20,7 @@ import {createLicenceUpdate} from './licence-update.mjs';
 import {createEmployeeDelete} from './employee-delete.mjs';
 import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
-import {loadEmployeeStatuses} from './employee-status.mjs';
+import {loadEmployeeStatuses,statusWords} from './employee-status.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
 /* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
@@ -49,6 +49,9 @@ const added=(rows,keys,sums)=>{const out=new Map();for(const row of rows){const 
 
 // The parts a tab is made of. The page draws each kind one way; `list` on a tile, line or row is what a click opens.
 const tiles=items=>({type:'tiles',items});
+/* The automatic Employee Status on the tabs: how many of these people the kept reading calls Leave and Inactive; null when not read. */
+const AWAY_LISTS={statusLeave:'On leave: active employees absent 31 days or more in a row',statusInactive:'Inactive: active employees absent 90 days or more in a row'};
+const awayOf=(active,all)=>{if(!all)return null;const count={Leave:0,Inactive:0};for(const person of active){const word=all.get(person.id)?.status;if(word in count)count[word]++;}return count;};
 const table=(title,columns,rows,more={})=>({type:'table',title,columns:columns.map(([key,label,num])=>({key,label,num:Boolean(num)})),rows,...more});
 const lines=(title,items,more={})=>({type:'list',title,items,...more});
 const meter=(title,items,more={})=>({type:'meter',title,items,...more});
@@ -93,11 +96,11 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck,statusLoad=loadEmployeeStatuses}={}){
   const keep=keeper(now);
 
   /* One reading of everybody's Employee Status, kept ten minutes: the lists of Serial No. 1 and the employee form read the same one. */
-  const statuses=()=>keep('employeeStatus',STATUS_KEEP_MS,async()=>{const base=await keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool));return loadEmployeeStatuses(pool,{people:base.people,sites:base.sites,today:istDay(now())});});
+  const statuses=()=>keep('employeeStatus',STATUS_KEEP_MS,async()=>{const base=await keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool));return statusLoad(pool,{people:base.people,sites:base.sites,today:istDay(now())});});
   async function context(profile,params){
     if(!['Dashboard','Reports & MIS'].some(menu=>grantedMenus(profile).has(menu)))fail('Dashboard or Reports permission required',403);
     const ids=await siteIds(pool,profile),today=istDay(now());
@@ -138,6 +141,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       saves:()=>keep('saves',LIVE_KEEP_MS,()=>loadSaves(reader(pool,log),updatedFrom)),
       // The automatic Employee Status of everybody (employee-status.mjs), for the lists of Serial No. 1; null when it could not be read.
       status:()=>statuses().catch(error=>{log('Employee status: '+error.message);return null;}),
+      // The same reading for the tabs' own figures: a tab never waits more than 4 seconds for it (null: "not read").
+      statusSoon:()=>employeeStatuses(),
       read:reader(pool,log)};
   }
 
@@ -210,6 +215,11 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     if(editWaiting.length)warn.push({tone:'warn',text:editWaiting.length===1?'1 attendance rectification request is waiting for an OTP':`${editWaiting.length} attendance rectification requests are waiting for an OTP`,sub:'Attendance tab',n:editWaiting.length,list:{k:'rectification'}});
     const notLocked=await bio.alert(ctx);
     if(notLocked)warn.push(notLocked);
+    /* The automatic Employee Status (26 Dec 2026: "add Leave / Inactive count on the Dashboard also"): a line for each, opening its people.
+       Not read in time: no line, never a guess; the People tab says "not read". */
+    const away=awayOf(active,await ctx.statusSoon());
+    if(away?.Inactive)warn.push({tone:'warn',text:away.Inactive===1?'1 active employee is Inactive: absent 90 days or more in a row':`${away.Inactive} active employees are Inactive: absent 90 days or more in a row`,sub:'Automatic Employee Status. Their Status on the Employee Master is not changed',n:away.Inactive,list:{k:'people',f:'statusInactive'}});
+    if(away?.Leave)warn.push({tone:'warn',text:away.Leave===1?'1 active employee is on Leave: absent 31 days or more in a row':`${away.Leave} active employees are on Leave: absent 31 days or more in a row`,sub:'Automatic Employee Status. Inactive from 90 days',n:away.Leave,list:{k:'people',f:'statusLeave'}});
     const noBank=active.filter(person=>!person.bank).length;
     if(noBank)warn.push({tone:'warn',text:noBank===1?'1 active employee has no bank account on record':`${noBank} active employees have no bank account on record`,sub:'Salary cannot be paid into a bank for them',n:noBank,list:{k:'people',f:'noBank'}});
     warn.sort((a,b)=>(a.tone==='bad'?0:1)-(b.tone==='bad'?0:1));
@@ -231,6 +241,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const {people,active,month,today}=ctx,attendance=await ctx.attendance(),requests=await ctx.requests();
     const withDob=active.filter(person=>person.dob),served=active.filter(person=>person.joined&&person.joined<=today);
     const years=served.map(person=>daysBetween(person.joined,today)/365.25).sort((a,b)=>a-b);
+    const away=awayOf(active,await ctx.statusSoon()),awayTile=(label,key,note,tone)=>away?{label,value:away[key],note,tone:away[key]?tone:'',list:{k:'people',f:'status'+key}}:{label,value:'—',note:'not read just now'};
     const out=[tiles([
       {label:'On the Employee Master',value:people.length,note:'every line, left ones included',list:{k:'people',f:'all'}},
       {label:'Active',value:active.length,note:people.length?`${Math.round(active.length/people.length*100)}% of the list`:'',list:{k:'people',f:'active'}},
@@ -238,6 +249,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       {label:`Joined, ${monthWords(month)}`,value:people.filter(person=>monthOf(person.joined)===month).length,note:'by date of joining',tone:'good',list:{k:'people',f:'joined'}},
       {label:`Left, ${monthWords(month)}`,value:people.filter(person=>person.gone&&monthOf(person.left)===month).length,note:'by leaving date',list:{k:'people',f:'left'}},
       {label:'Usual length of service',value:years.length?`${years[Math.floor(years.length/2)].toFixed(1)} years`:'—',note:`middle value of ${years.length} with a joining date`,list:{k:'people',f:'service'}},
+      awayTile('On leave (automatic)','Leave','active, absent 31 days or more in a row','warn'),
+      awayTile('Inactive (automatic)','Inactive','active, absent 90 days or more in a row','bad'),
     ])];
     const groups=['Drivers','Operators','Helpers','Other staff'];
     const rows=ctx.sites.map(site=>{
@@ -770,7 +783,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   // ---- the people or records behind one number -------------------------------------------------------------------
   const PEOPLE_COLUMNS=[['code','Employee code'],['name','Name'],['site','Site'],['department','Department'],['designation','Designation'],['joined','Joined'],['detail','Detail']];
   const answer=(title,columns,rows,note='')=>({title,columns:columns.map(([key,label,num])=>({key,label,num:Boolean(num)})),rows,note});
-  function peopleList(ctx,spec){
+  async function peopleList(ctx,spec){
     const f=String(spec.f||'active'),month=/^\d{4}-\d{2}$/.test(String(spec.month||''))?spec.month:ctx.month,today=ctx.today;
     let rows=ctx.people,title='Employees',detail=()=>'';
     const missingOne=MISSING_DETAILS.find(([key])=>key===f);
@@ -781,6 +794,11 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     else if(f==='joined'){rows=rows.filter(person=>monthOf(person.joined)===month);title=`Joined in ${monthWords(month)}`;detail=person=>person.gone?'Has left':'';}
     else if(f==='left'){rows=rows.filter(person=>person.gone&&monthOf(person.left)===month);title=`Left in ${monthWords(month)}`;detail=person=>'Left '+showDay(person.left);}
     else if(f==='noBankOrUan'){rows=ctx.active.filter(person=>!person.bank||!person.uan);title='Active employees with no bank account or no UAN';detail=person=>[!person.bank&&'No bank account',!person.uan&&'No UAN'].filter(Boolean).join(', ');}
+    else if(AWAY_LISTS[f]){
+      const all=await ctx.status(),word=f.slice(6);
+      if(!all)fail('The Employee Status could not be read just now. Press Refresh in a minute.');
+      rows=ctx.active.filter(person=>all.get(person.id)?.status===word);title=AWAY_LISTS[f];detail=person=>statusWords(all.get(person.id));
+    }
     else if(missingOne){rows=ctx.active.filter(missingOne[2]);title=`Active employees with no ${missingOne[1].toLowerCase()} on record`;}
     else if(/^no:(dlTill|vtcTill|medTill)$/.test(f)){const field=f.slice(3);rows=ctx.active.filter(person=>!person[field]);title=`Active employees with no ${DOCUMENTS.find(one=>one[2]===field)[1].toLowerCase()} date on record`;}
     else fail('This list is not known.');

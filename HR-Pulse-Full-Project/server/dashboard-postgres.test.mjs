@@ -111,6 +111,27 @@ export async function dashboardScenario(pool){
   const head=(answer,label)=>answer.hero.find(item=>item.label.startsWith(label));
   const list=(profile,spec,more={})=>board.dashboardList(profile,new URLSearchParams({list:JSON.stringify(spec),...more}));
 
+  /* 26 Dec 2026: "add Leave / Inactive count on the Dashboard also". The People tab counts the kept reading's Leave and Inactive, the
+     Overview has a line for each, and each opens its people. Not read: "not read", no line, and the list is refused. */
+  {
+    const everybody=(await list(admin,{k:'people',f:'active'})).rows,[first,second,third]=everybody.map(row=>row.open.id);
+    const reading=new Map(everybody.map(row=>[row.open.id,{status:'Working',absent:0}]));
+    reading.set(first,{status:'Leave',absent:42});reading.set(second,{status:'Inactive',absent:120});reading.set(third,{status:'Inactive',absent:95});
+    const made=statusLoad=>createDashboard(pool,{payrollRead,salarySheet,log:()=>{},statusLoad});
+    const away=made(async()=>reading),see=name=>away.dashboard(admin,new URLSearchParams({tab:name}));
+    const peopleNow=await see('people');
+    assert.deepEqual(['On leave (automatic)','Inactive (automatic)'].map(label=>tile(peopleNow,label).value),[1,2]);
+    const lines=part(await see('overview'),'Needs your attention').items.map(item=>item.text);
+    assert.ok(lines.some(text=>/^2 active employees are Inactive: absent 90 days/.test(text)),lines.join(' | '));
+    assert.ok(lines.some(text=>/^1 active employee is on Leave: absent 31 days/.test(text)),lines.join(' | '));
+    const inactive=await away.dashboardList(admin,new URLSearchParams({list:JSON.stringify(tile(peopleNow,'Inactive (automatic)').list)}));
+    assert.match(inactive.title,/^Inactive: active employees absent 90 days/);
+    assert.deepEqual(inactive.rows.map(row=>row.detail).sort(),['Inactive · 120 days','Inactive · 95 days']);
+    assert.deepEqual(inactive.rows.map(row=>row.open.id).sort(),[second,third].sort());
+    const unread=made(async()=>{throw new Error('down');}),blank=await unread.dashboard(admin,new URLSearchParams({tab:'people'}));
+    assert.deepEqual([tile(blank,'On leave (automatic)').value,tile(blank,'Inactive (automatic)').list],['—',undefined]);
+    await assert.rejects(unread.dashboardList(admin,new URLSearchParams({list:JSON.stringify({k:'people',f:'statusLeave'})})),/could not be read/);
+  }
   await assert.rejects(tab(noMenu,'overview'),{status:403});
   await assert.rejects(tab(admin,'nothing'),{status:400});
   // Serial No. 1, Driver Master Details (driver-master.mjs), on the real tables: as many people as the band says.
