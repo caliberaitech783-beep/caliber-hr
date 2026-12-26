@@ -48,6 +48,7 @@ import {siteDisplayName} from './site-names.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {PERSON_FORM_FIELDS} from './person-form.mjs';
 import {MANDATORY_FIELDS} from './person-form-fields.mjs';
+import {statusWords} from './employee-status.mjs';
 
 export const DRIVER_REPORTS=['driver-master','left-added','update-progress','excel-moved'];
 export const SOURCE_NAMES={software:'MIS HR enrolled',excel:'Excel import in HR',updated:'Excel to MIS HR updated'};
@@ -111,6 +112,13 @@ const REQUIRED=[...MANDATORY_FIELDS.map(field=>[PERSON_FORM_FIELDS[field].label,
 /** The boxes of the form that hold nothing for this person. */
 export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([label])=>label);
 
+/* The automatic Employee Status in the lists (26 Dec 2026: "add employee status column in Serial No. 1 lists also"): the Dashboard's one
+   reading of everybody (ctx.status, employee-status.mjs). Shown only. Not read: the column says so, never a guess. */
+const STATUS_COLUMN=['status','Employee status'];
+async function statusReader(ctx){
+  const all=ctx.status?await ctx.status():null;
+  return person=>all?statusWords(all.get(person.id)):'Not read';
+}
 const sourceOf=person=>person.joinedId||person.source==='joining'?'software':'excel';
 /* Moved by the form and the RHR's OTP: for good, whatever is still blank (the list of Excel import says what is missing). */
 const isUpdated=(person,updated)=>Boolean(updated?.has(person.id));
@@ -245,6 +253,8 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
   async function progress(ctx,params){
     const ask=key=>String(params.get(key)||'').slice(0,120),drivers=ask('drivers'),group=ask('group'),category=ask('category'),placeAsked=ask('place'),by=ask('by'),today=ask('day')==='today',cat=ask('cat'),show=['done','all'].includes(ask('show'))?ask('show'):'balance';
     const updated=await updatedOf(ctx),saves=ctx.saves?await ctx.saves():new Map();
+    // Step 4 (the employees) carries the automatic Employee Status; the steps of figures do not ask for it.
+    const statusOf=by?await statusReader(ctx):()=>'';
     if(!updated||!saves)return {read:false,sites:[],users:[],people:[],categories:[]};
     const place=places(ctx),since=now()-WORKING_NOW_MS,sites=new Map(),users=new Map(),people=[],cats=new Map();
     const inDay=save=>!today||save.day===ctx.today;
@@ -268,7 +278,7 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
         for(const field of save.fields)user.boxes.set(field+'|'+person.id,field);
       }
       if(credit&&last&&inDay(credit)&&users.has(credit.by))users.get(credit.by)[done?'completed':'partly']++;
-      const row=changed=>({code:person.code,name:person.name,designation:person.designation,changed,missing,at:last?showTime(last.at):'',by:credit?.by||'',status,open:{k:'person',id:person.id}});
+      const row=changed=>({empStatus:statusOf(person),code:person.code,name:person.name,designation:person.designation,changed,missing,at:last?showTime(last.at):'',by:credit?.by||'',status,open:{k:'person',id:person.id}});
       if(by==='*'){if((!cat||kind===cat)&&(show==='all'||(show==='done')===done))people.push(row([...new Set(mine.flatMap(save=>save.fields))]));}
       else if(by){const own=mine.filter(save=>save.by===by&&inDay(save));if(own.length)people.push({...row([...new Set(own.flatMap(save=>save.fields))]),at:showTime(own[own.length-1].at)});}
     }
@@ -349,20 +359,21 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
     if(spec.k==='driverMaster'){
       const place=places(ctx);
       if(spec.from==='updated'){
+        const statusOf=await statusReader(ctx);
         const updated=await updatedOf(ctx);
         if(!updated)fail('The Audit Trail could not be read just now. Press Refresh in a minute.');
         const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>{const got=updated.get(person.id);
           return {code:person.code,name:person.name,site:place(person),designation:person.designation,
-            at:[showTime(got.at),got.by].filter(Boolean).join(' · '),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)};}).filter(fits).sort(order);
-        return answer(SOURCE_NAMES.updated+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['at','Last updated']],rows.map(({group:_g,category:_c,...row})=>row));
+            at:[showTime(got.at),got.by].filter(Boolean).join(' · '),status:statusOf(person),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)};}).filter(fits).sort(order);
+        return answer(SOURCE_NAMES.updated+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['at','Last updated'],STATUS_COLUMN],rows.map(({group:_g,category:_c,...row})=>row));
       }
       // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
-      const changed=await updatedOf(ctx);
-      const rows=ctx.active.map(person=>({code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
+      const changed=await updatedOf(ctx),statusOf=await statusReader(ctx);
+      const rows=ctx.active.map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
         .filter(row=>fits(row)&&(!spec.from||row.key===spec.from)).sort(order);
       // Imported from Excel says what each person still needs to move to Updated in software.
       const excel=spec.from==='excel';
-      return answer((spec.from==='software'?SOURCE_NAMES.software:excel?SOURCE_NAMES.excel:'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from']],
+      return answer((spec.from==='software'?SOURCE_NAMES.software:excel?SOURCE_NAMES.excel:'Active employees')+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['joined','Joined'],excel?['missing','Still missing']:['from','Data came from'],STATUS_COLUMN],
         rows.map(({group:_g,category:_c,key:_k,missing,from,...row})=>excel?{...row,missing}:{...row,from}));
     }
     if(!WHAT[spec.what])fail('This list is not known.');

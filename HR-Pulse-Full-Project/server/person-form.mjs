@@ -47,7 +47,6 @@ import {reportBankDetails} from './employee-master-register.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {PERSON_FORM_RHR, PERSON_FORM_SITE_HR, mobileOf, officeRhr, personFormSiteHr} from './person-form-approvers.mjs';
 import {mainBotConnected, queueTelegram} from './telegram.mjs';
-import {employeeStatus} from './employee-status.mjs';
 import {currentWorkingHours, hoursLabel, loadWorkingHours, normalizeWorkingHours, workingHoursProblem} from './working-hours.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
@@ -157,7 +156,7 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
 }
 
 /** deps: siteHr(code) → the Site HR of a site (person-form-approvers.mjs), hours() → the Working Hour Master's active hours; now(), people() → loadPeople's answer, saved() after the Employee Master changed, writeJoined (service.mjs writeJoinedFromMaster), notify(db,key,usernames,message). */
-export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool), siteHr: siteHrOf = personFormSiteHr, status: statusOf = employeeStatus,
+export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool), siteHr: siteHrOf = personFormSiteHr, status: statusOf = null,
   notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt')} = {}) {
   const indiaDay = () => new Date(now() + 19_800_000).toISOString().slice(0, 10);
   const showTime = at => { const t = new Date(new Date(at).getTime() + 19_800_000).toISOString(); return `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(0, 4)}, ${t.slice(11, 16)}`; };
@@ -288,7 +287,8 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const {person, site, siteName} = await personOf(profile, params.get('person'));
     // The automatic Employee Status (employee-status.mjs), asked apart so that the form never waits for the attendance.
     if (params.get('status')) {
-      try { const {line} = await records(pool, person); return await statusOf(pool, {person, site, today: indiaDay(), aForm: text(line?.data?.aFormNo)}); }
+      // The Dashboard's one reading of everybody (kept ten minutes), so the form and the lists of Serial No. 1 say the same.
+      try { const got = statusOf && await statusOf(person); if (got) return got; throw new Error('not read'); }
       catch { return {status: 'Not known', absent: 0, lastPresent: '', note: 'The attendance could not be read just now.'}; }
     }
     const {line, form} = await records(pool, person), {values} = personFormValues(line, form);

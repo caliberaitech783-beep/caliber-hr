@@ -273,26 +273,38 @@ export async function licenceUpdateScenario(pool){
   assert.equal(setup.rows.length,9);assert.equal(setup.notConnected,9,'nobody of the test database is on CMLLHRBOT');
   assert.ok(setup.rows.find(row=>row.username==='viratsingh').site.includes(majri.name.split(' ')[0]),'the RHR\'s region holds Majri');
 
-  // 26 Dec 2026: the automatic Employee Status of the form reads the attendance with its own statements (employee-status.mjs).
+  // 26 Dec 2026: the automatic Employee Status (employee-status.mjs) is read for everybody at once, site by site; its statements must run on PostgreSQL.
   {
-    const {employeeStatus}=await import('./employee-status.mjs'),where={id:majri.id,code:'WCL-MAJRI',name:majri.name,type:''},back=n=>addDays(today,-n);
-    assert.equal((await employeeStatus(pool,{person:{code:'CMPL777',number:'777',group:'Other staff',joined:''},site:where,today})).status,'Not known','no attendance of the site yet');
-    await pool.query("INSERT INTO hr_dat_machines(machine_key,site_id,machine_no) VALUES('status-check-1',$1,901)",[majri.id]);
-    // The machine recorded somebody every day for 100 days; 777 last punched 40 days ago, 778 never, 779 yesterday.
+    const {loadEmployeeStatuses}=await import('./employee-status.mjs'),back=n=>addDays(today,-n);
+    // A site of its own (nothing else of this check has machines, locked days or trip cards there), and an office.
+    const mine=id(9901),office=id(9902),sites=[{id:mine,code:'WCL-STATUS',name:'Status Check Mine',type:''},{id:office,code:'CMLL-CO',name:'An office',type:'Office'}];
+    const one=(id,number,group,more={})=>({id,code:'CMPL'+number,number,group,joined:'',siteId:mine,aForm:'',...more});
+    const people=[one('a','777','Other staff'),one('b','778','Other staff'),one('c','779','Other staff'),one('d','778','Other staff',{joined:back(10)}),one('e','778','Other staff',{siteId:office}),
+      one('f','778','Drivers'),one('g','780','Other staff',{gone:true}),one('h','781','Other staff')];
+    const read=async()=>loadEmployeeStatuses(pool,{people,sites,today});
+    assert.equal((await read()).get('a').status,'Not known','no attendance of the site yet');
+    await pool.query("INSERT INTO hr_dat_machines(machine_key,site_id,machine_no) VALUES('status-check-1',$1,901)",[mine]);
+    // The machine recorded somebody every day for 100 days; 777 last punched 40 days ago, 778 never, 779 yesterday (as 0779); 781 has a locked P 35 days ago.
     await pool.query(`INSERT INTO hr_dat_punches(device_serial,biometric_id,punched_at) SELECT 'status-check-1','900',($1::date-n)+time '08:00' FROM generate_series(1,100) n`,[today]);
     await pool.query(`INSERT INTO hr_dat_punches(device_serial,biometric_id,punched_at) VALUES('status-check-1','777',$1::date+time '08:00'),('status-check-1','0779',$2::date+time '08:00')`,[back(40),back(1)]);
-    const staff=number=>employeeStatus(pool,{person:{code:'CMPL'+number,number,group:'Other staff',joined:''},site:where,today});
-    const away=await staff('777');assert.deepEqual([away.status,away.absent,away.lastPresent],['Leave',39,back(40)]);
-    const gone=await staff('778');assert.deepEqual([gone.status,gone.absent],['Inactive',100]);
-    assert.equal((await staff('779')).status,'Working');
-    assert.equal((await employeeStatus(pool,{person:{code:'CMPL778',number:'778',group:'Other staff',joined:back(10)},site:where,today})).status,'Working','only the days since joining are looked at');
-    assert.equal((await employeeStatus(pool,{person:{code:'CMPL778',number:'778',group:'Other staff',joined:''},site:{...where,code:'CMLL-CO'},today})).status,'Working','office staff are not judged');
+    await pool.query(`INSERT INTO hr_dat_final(site_id,day,person_key,employee_code,status) VALUES($1,$2::date,'status-check','CMLL0781','P'),($1,$3::date,'status-check','CMLL0781','A')`,[mine,back(35),back(34)]);
+    let got=await read();
+    assert.deepEqual([got.get('a').status,got.get('a').absent,got.get('a').lastPresent],['Leave',39,back(40)]);
+    assert.deepEqual([got.get('b').status,got.get('b').absent],['Inactive',100]);
+    assert.equal(got.get('c').status,'Working');
+    assert.equal(got.get('d').status,'Working','only the days since joining are looked at');
+    assert.equal(got.get('e').status,'Working','office staff are not judged');
+    assert.deepEqual([got.get('h').status,got.get('h').absent,got.get('h').lastPresent],['Leave',34,back(35)],'the locked Final Report counts as a day at work');
+    assert.equal(got.has('g'),false,'a person who left has no status');
     // A driver is judged by the saved trip card days only: the machine's days say nothing of him.
-    const driver=()=>employeeStatus(pool,{person:{code:'CMPL778',number:'778',group:'Drivers',joined:''},site:where,today});
-    assert.equal((await driver()).status,'Not known');
-    await pool.query(`INSERT INTO hr_trip_card_days(site,day,rows,duties,saved_by) SELECT $1,$2::date-n,CASE WHEN n=35 THEN '[{"caliberCode":"CMLL0778","status":"Present"}]'::jsonb ELSE '[{"caliberCode":"CMLL5","status":"Present"}]'::jsonb END,1,'test' FROM generate_series(1,40) n`,[majri.name,today]);
-    const drove=await driver();assert.deepEqual([drove.status,drove.absent,drove.lastPresent],['Leave',34,back(35)]);
-    await pool.query("DELETE FROM hr_trip_card_days WHERE saved_by='test'");await pool.query("DELETE FROM hr_dat_punches WHERE device_serial='status-check-1'");await pool.query("DELETE FROM hr_dat_machines WHERE machine_key='status-check-1'");
+    assert.equal(got.get('f').status,'Not known');
+    await pool.query(`INSERT INTO hr_trip_card_days(site,day,rows,duties,saved_by) SELECT $1,$2::date-n,CASE WHEN n=35 THEN '[{"caliberCode":"CMLL0778","status":"Present"},{"caliberCode":"CMLL0779","status":"Absent"}]'::jsonb ELSE '[{"caliberCode":"CMLL5","status":"Present"}]'::jsonb END,1,'test' FROM generate_series(1,40) n`,['Status Check Mine',today]);
+    got=await read();
+    assert.deepEqual([got.get('f').status,got.get('f').absent,got.get('f').lastPresent],['Leave',34,back(35)]);
+    assert.equal(got.get('b').absent,100,'a trip card duty is not a day at work for other staff');
+    await pool.query("DELETE FROM hr_trip_card_days WHERE saved_by='test'");await pool.query("DELETE FROM hr_dat_final WHERE person_key='status-check'");
+    await pool.query("DELETE FROM hr_dat_punches WHERE device_serial='status-check-1'");await pool.query("DELETE FROM hr_dat_machines WHERE machine_key='status-check-1'");
+    // The form asks the Dashboard's one reading; the lists of Serial No. 1 carry the same.
     assert.ok(['Working','Not known'].includes((await service.personForm(editor,new URLSearchParams({person:naresh,status:'1'}))).status));
   }
 

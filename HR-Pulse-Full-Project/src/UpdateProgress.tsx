@@ -13,7 +13,7 @@ import {StepSection} from './steps/StepSection';
    (driver-master.mjs, tab=update-progress) sends the names of the boxes changed, never a value. */
 type Site={site:string;todo:number;done:number;balance:number;partly:number;pct:number;now:string[];last:string;lastAt:string;lastBy:string;lastCode:string;lastName:string};
 type User={by:string;completed:number;partly:number;boxes:number;saves:number;employees:number;last:string;lastAt:string;now:boolean;top:string[]};
-type Person={code:string;name:string;designation:string;changed:string[];missing:string[];at:string;by:string;status:string;open:ListSpec};
+type Person={code:string;name:string;designation:string;changed:string[];missing:string[];at:string;by:string;status:string;empStatus?:string;open:ListSpec};
 type Category={category:string;group:string;todo:number;done:number;balance:number;partly:number;pct:number};
 type Show='balance'|'done'|'all';
 type Progress={asOf:string;read:boolean;place:string;by:string;cat?:string;show?:Show;sites:Site[];users:User[];people:Person[];categories?:Category[]};
@@ -65,12 +65,14 @@ function People({rows,open}:{rows:Person[];open:Open}){
   const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='changed'||key==='missing'?row[key].join(', '):(row as unknown as Record<string,unknown>)[key]);
   const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
   return <div className="dash-scroll"><table className="dash-table dm-table up-table">
-    <thead><tr><th className="num">Sr.</th>{head('Employee code','code')}{head('Name','name')}{head('Designation','designation')}{head('What was updated','changed')}{head('Still missing','missing')}{head('Last updated','at')}{head('Counted under','by')}{head('Status','status')}</tr></thead>
+    <thead><tr><th className="num">Sr.</th>{head('Employee code','code')}{head('Name','name')}{head('Designation','designation')}{head('What was updated','changed')}{head('Still missing','missing')}{head('Last updated','at')}{head('Counted under','by')}{head('Status','status')}{head('Employee status','empStatus')}</tr></thead>
     <tbody>{sorted.map((row,index)=><tr key={row.code+index}>
       <td className="num">{index+1}</td><td>{row.code}</td>
       <td><button type="button" className="dash-link" title="Click for the person's card and form" onClick={()=>open(row.open)}>{row.name}</button></td>
       <td>{row.designation}</td><td><Boxes list={row.changed} tone="good" none="Nothing yet"/></td><td><Boxes list={row.missing} tone="warn" none="Nothing"/></td>
-      <td>{row.at||'—'}</td><td>{row.by||'—'}</td><td><span className={'dash-chip '+(STATUS[row.status]||'plain')}>{row.status}</span></td></tr>)}</tbody>
+      <td>{row.at||'—'}</td><td>{row.by||'—'}</td><td><span className={'dash-chip '+(STATUS[row.status]||'plain')}>{row.status}</span></td>
+      {/* Automatic (26 Dec 2026): Working, Leave from the 31st day absent, Inactive from 90. Shown only. */}
+      <td><span className={'dash-chip '+(/^Inactive/.test(row.empStatus||'')?'bad':/^Leave/.test(row.empStatus||'')?'warn':/^Working/.test(row.empStatus||'')?'good':'plain')}>{row.empStatus||'Not read'}</span></td></tr>)}</tbody>
   </table></div>;
 }
 

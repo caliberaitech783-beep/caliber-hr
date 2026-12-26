@@ -103,7 +103,7 @@ const REGISTER_SQL=`SELECT r.id::text AS id,r.name,x.*,r.data->'sourceOverrides'
      WHERE jsonb_typeof(f)='array' AND COALESCE(f->>1,'')<>'' GROUP BY 1) q WHERE q.k=ANY($2::text[])) AS src
   FROM hr_employee_master_register r,
    LATERAL jsonb_to_record(r.data) AS x("employeeId" text,status text,department text,designation text,category text,"joiningDate" text,
-     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text,"bankName" text,"ifscCode" text,branch text,accommodation text)
+     "leavingDate" text,"workingHours" text,"salaryScheme" text,"salaryType" text,"accountNo" text,"reportingTo" text,contact text,"bankName" text,"ifscCode" text,branch text,accommodation text,"aFormNo" text)
   WHERE r.site_id=$1 AND hr_employee_register_visible(r.site_code,r.name,r.data)`;
 const JOINED_SQL=`SELECT e.id::text AS id,s.id::text AS site_id,e.name,${numberSql('e.code')} AS number,${joinedData()} AS data ${joinedFrom}`;
 
@@ -132,7 +132,7 @@ export async function loadPeople(pool){
         gone:GONE.has(text(row.status).toUpperCase()),department:text(row.department),designation:text(row.designation),category:text(row.category),
         joined:joining,left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme)||text(row.salaryType)||first(src,SALARY_SCHEME_KEYS),bank:Boolean(text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS)),
         bankName:Boolean(text(row.bankName)||first(src,BANK_NAME_KEYS)),ifsc:Boolean(text(row.ifscCode)||first(src,IFSC_KEYS)),branch:Boolean(text(row.branch)||first(src,BRANCH_KEYS)),
-        manager:text(row.reportingTo),mobile:text(row.contact),lineCategory:text(row.category),lineStay:text(row.accommodation)};
+        manager:text(row.reportingTo),mobile:text(row.contact),lineCategory:text(row.category),lineStay:text(row.accommodation),aForm:text(row.aFormNo)};
       details(person,row.src||{},null,row.overrides);
       people.push(person);
       if(number){numbers.add(number);if(!bySiteNumber.has(site.id+'|'+number))bySiteNumber.set(site.id+'|'+number,person);}
@@ -150,7 +150,7 @@ export async function loadPeople(pool){
     Object.assign(person,{joinedId:row.id,code:text(data.employeeId)||person.code,name:text(data.name)||text(row.name)||person.name,gone:text(data.status)==='LEFT',
       department:text(data.department),designation:text(data.designation),category:text(data.category),joined:isoDate(data.joiningDate)||person.joined||'',left:isoDate(data.leavingDate),
       // A joining form with no bank account or scheme of its own keeps what the imported line it is merged into holds.
-      hours:text(data.workingHours),scheme:text(data.salaryScheme)||person.scheme||'',bank:Boolean(text(data.accountNo))||Boolean(person.bank),manager:text(data.reportingTo),mobile:text(data.contact)});
+      hours:text(data.workingHours),scheme:text(data.salaryScheme)||person.scheme||'',bank:Boolean(text(data.accountNo))||Boolean(person.bank),manager:text(data.reportingTo),mobile:text(data.contact),aForm:text(data.aFormNo)||person.aForm||''});
     details(person,{},office,null);
     if(!line)people.push(person);
   }

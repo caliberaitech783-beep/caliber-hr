@@ -2,7 +2,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createDriverMaster,categoryOf,loadSaves,SAVES_SQL,loadUpdated,updatedLabel,missingOf,SCREEN_SOURCES,UPDATED_SQL,UPDATED_FROM,MOVE_SOURCES,MOVED_FROM,SOURCE_NAMES} from './driver-master.mjs';
-import {groupOf,istDay} from './dashboard-data.mjs';
+import {groupOf,istDay,addDays} from './dashboard-data.mjs';
+import {statusFromDays,statusWords} from './employee-status.mjs';
 
 const NOW=Date.parse('2026-12-28T06:00:00Z');
 const SITES=[{id:'m',code:'WCL-MAJRI',name:'Majri OC'},{id:'s',code:'WCL-SASTI',name:'Sasti OC'},{id:'n',code:'HO-NAGPUR',name:'Nagpur CO'}];
@@ -17,12 +18,13 @@ const line=(number,more={})=>({number:String(number),employeeId:'CMLL'+number,na
 const NOV={'Majri OB|2026-11|HPC':[1,2,4,5].map(n=>line(n)),'Majri OB|2026-11|FIX':[line(6),line(7),line(77),line(50,{payableDays:0,toPay:0})],'Sasti OB|2026-11|HPC':[line(9),line(10)]};
 const DEC_MAJRI={'Majri OB|2026-12|HPC':[line(1),line(2),line(3)],'Majri OB|2026-12|FIX':[line(6,{payableDays:0,toPay:0})]};
 const DEC_SASTI={'Sasti OB|2026-12|HPC':[line(7),line(8),line(10)]};
-function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated,saves}={}){
+function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated,saves,status}={}){
   const asked=[],base={sites:SITES,people:PEOPLE,byId:new Map(PEOPLE.map(one=>[one.id,one]))},ids=new Set(sites.map(one=>one.id));
   const people=PEOPLE.filter(one=>ids.has(one.siteId));
   const ctx={profile:{actor:'x',permissions:{hrDesktopAccess:menus}},today:istDay(NOW),base,sites,people,active:people.filter(one=>!one.gone),
     ...(updated===undefined?{}:{updated:async()=>updated}),
     ...(saves===undefined?{}:{saves:async()=>saves}),
+    ...(status===undefined?{}:{status:async()=>status}),
     requests:async()=>({leave:[{status:'APPROVED',employeeId:PEOPLE[4].id,fromDate:'2026-11-28',toDate:'2026-12-20'},{status:'PENDING',employeeId:PEOPLE[5].id,fromDate:'2026-12-01',toDate:'2026-12-20'}]})};
   const board=createDriverMaster({now:at,log:()=>{},showDay:day=>day,monthWords:month=>month,fail:message=>{throw new Error(message);},
     answer:(title,columns,rows,note='')=>({title,columns,rows,...(note?{note}:{})}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
@@ -67,7 +69,7 @@ test('A: an Excel person moved by the form and the RHR\'s OTP is "Excel to MIS H
     const list=await one.list({k:'driverMaster',from:'updated'});
     assert.equal(list.title,'Excel to MIS HR updated');
     assert.deepEqual(list.rows.map(row=>[row.code,row.at]),[['CMLL1',at+' · stupal'],['CMLL5',at+' · stupal'],['CMLL10',at+' · stupal'],['CMLL8',at+' · stupal']]);
-    assert.deepEqual(list.columns.map(column=>column[0]),['code','name','site','designation','at']);
+    assert.deepEqual(list.columns.map(column=>column[0]),['code','name','site','designation','at','status']);
     assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
     // Excel import in HR holds the rest and says what each still needs; a box filled outside the form does not move anybody.
     const left=await one.list({k:'driverMaster',from:'excel'});
@@ -103,6 +105,33 @@ test('Serial No. 2: the moves day by day, by site and category, down to the empl
   assert.deepEqual(changes.rows.map(row=>[row.by,row.approved,row.field,row.before,row.after]),[['hr1','viratsingh','Designation','HELPER','DUMPER HELPER'],['hr1','viratsingh','UAN',changes.rows[1].before,'changed']]);
   assert.match(changes.rows[1].before,/never in the Audit Trail/);
   assert.equal((await make(NOV,{updated:null}).report('excel-moved')).read,false);
+});
+
+/* 26 Dec 2026: "add employee status column in Serial No. 1 lists also". The lists show the Dashboard's one reading of everybody
+   (employee-status.mjs): Working, Leave from the 31st day absent in a row, Inactive from 90. Shown only. */
+test('the lists of Serial No. 1 carry the automatic Employee Status, and say so when it was not read',async()=>{
+  const status=new Map([[PEOPLE[0].id,{status:'Leave',absent:42,lastPresent:'2026-11-10',note:''}],[PEOPLE[4].id,{status:'Inactive',absent:120,lastPresent:'',note:''}],[PEOPLE[5].id,{status:'Working',absent:3,lastPresent:'2026-12-20',note:''}]]);
+  const one=make(NOV,{updated:new Map(),saves:new Map(),status}),all=await one.list({k:'driverMaster',place:'Majri OB'});
+  assert.deepEqual(all.columns.at(-1),['status','Employee status']);
+  const shown=Object.fromEntries(all.rows.map(row=>[row.code,row.status]));
+  assert.equal(shown[PEOPLE[0].code],'Leave · 42 days');assert.equal(shown[PEOPLE[4].code],'Inactive · 120 days');assert.equal(shown[PEOPLE[5].code],'Working');
+  assert.ok(all.rows.some(row=>row.status==='Not known'),'a person the reading holds nothing for');
+  const excel=await one.list({k:'driverMaster',from:'excel',place:'Majri OB'});
+  assert.deepEqual(excel.columns.slice(-2).map(column=>column[0]),['missing','status']);
+  const step=await one.report('update-progress',{place:'Majri OB',by:'*',show:'all'});
+  assert.equal(step.people.find(row=>row.code===PEOPLE[0].code).empStatus,'Leave · 42 days');
+  // Not read (no reading, or it failed): the column says so; nobody is called Leave or Inactive by a guess.
+  const none=await make(NOV,{updated:new Map(),saves:new Map(),status:null}).list({k:'driverMaster',place:'Majri OB'});
+  assert.ok(none.rows.length&&none.rows.every(row=>row.status==='Not read'));
+  // The rule itself: the days counted after the last day at work, since joining, up to yesterday.
+  const days=Array.from({length:100},(_,i)=>addDays('2026-12-25',-i)).sort();
+  assert.deepEqual(statusFromDays({last:addDays('2026-12-25',-30),counted:days,from:'2026-08-01',to:'2026-12-25'}),{status:'Working',absent:30,lastPresent:addDays('2026-12-25',-30)});
+  assert.equal(statusFromDays({last:addDays('2026-12-25',-31),counted:days,from:'2026-08-01',to:'2026-12-25'}).status,'Leave','the 31st day');
+  assert.equal(statusFromDays({last:addDays('2026-12-25',-89),counted:days,from:'2026-08-01',to:'2026-12-25'}).status,'Leave');
+  assert.equal(statusFromDays({last:addDays('2026-12-25',-90),counted:days,from:'2026-08-01',to:'2026-12-25'}).status,'Inactive','90 days and beyond');
+  assert.deepEqual(statusFromDays({last:'',counted:days,from:addDays('2026-12-25',-9),to:'2026-12-25'}),{status:'Working',absent:10,lastPresent:''},'only the days since joining');
+  assert.equal(statusFromDays({last:'',counted:days.filter((_,i)=>i%2),from:'2026-08-01',to:'2026-12-25'}).absent,50,'a day HR Pulse cannot judge is not counted');
+  assert.equal(statusWords(undefined),'Not known');
 });
 
 test('A: when the Audit Trail is not read the column says so, and the list is refused',async()=>{
