@@ -307,3 +307,25 @@ test('headings pointed by hand are read by every login that imports and saved by
     await assert.rejects(service.updateEmployeeMasterFromExcel(admin,{headings:bad}),{status:400});
   await assert.rejects(service.updateEmployeeMasterFromExcel({actor:'x',permissions:{hrDesktopAccess:['Dashboard']}},{headings:'read'}),{status:403});
 });
+
+/* 26 Dec 2026, the Column Status file on the Excel import: "Excel lists only". */
+test('the check lists the mandatory boxes each employee of the file will still be missing, and holds nobody for it', async()=>{
+  const {pool} = database();
+  // What the Employee Master lacks now, by the line's id; the file fills Designation and Working hours of CMLL101.
+  const now = {'10000000-0000-4000-8000-000000000001':['designation','workingHours','uan'],'10000000-0000-4000-8000-000000000002':['caste']};
+  const read = createEmployeeMasterUpdate(pool,{mandatory:async()=>id=>now[id]??null});
+  const result = await read.updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI'});
+  assert.deepEqual([result.updated,result.added,result.same],[1,1,1],'nobody is held for it');
+  const listed = Object.fromEntries(result.mandatoryList.map(line=>[line.employeeId,line.missing]));
+  assert.deepEqual(listed.CMLL101,['UAN']);
+  assert.deepEqual(listed.CMLL102,['Caste category'],'a line the file does not change is listed too');
+  // A new person: every mandatory box the file does not bring (it brings Department and Working hours).
+  assert.ok(listed.CMLL107.includes('Aadhaar number')&&listed.CMLL107.includes('Bank name'));
+  assert.ok(!listed.CMLL107.includes('Department')&&!listed.CMLL107.includes('Working hours'));
+  assert.equal(result.mandatory,result.mandatoryList.length);
+  // Not read, or not offered: no list at all, never a guess.
+  for(const none of [createEmployeeMasterUpdate(pool,{mandatory:async()=>null}),createEmployeeMasterUpdate(pool,{mandatory:async()=>{throw new Error('down');}}),createEmployeeMasterUpdate(pool)]){
+    const got = await none.updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI'});
+    assert.equal(got.mandatory,undefined);assert.equal(got.mandatoryList,undefined);
+  }
+});

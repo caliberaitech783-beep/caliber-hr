@@ -86,6 +86,18 @@ test('joining requests fail before an employee record is written when mandatory 
  await assert.rejects(service.saveTrialEmployee(profile,{employee:incompleteTrial,trial}),/Driving licence is required/);
 });
 
+/* 26 Dec 2026, the Column Status file on the joining form: "PAN and Reference type optional". The file's other mandatory boxes are
+   listed on the screen and never stop Submit. */
+test('a joining is not stopped for a blank PAN or Reference Type, nor for the boxes that are only listed',async()=>{
+ const {missingJoiningField,requiredEmployeeDetail}=await import('./joining-required.mjs');
+ const office={...employee.__officeData};
+ assert.equal(missingJoiningField(office),undefined);
+ for(const label of ['PAN No.','Reference Type','Date of Birth','UAN','Caste/category','District','State','Pincode','Accommodation Type','Local / Non-local']){
+  assert.equal(missingJoiningField({...office,[label]:''}),undefined,label);assert.equal(requiredEmployeeDetail(label),false,label);
+ }
+ assert.equal(missingJoiningField({...office,'Reference Name':''}),'Reference Name');
+});
+
 test('joining requires marital status and Aadhaar number for each entered family row',async()=>{
  const {missingJoiningField}=await import('./joining-required.mjs');
  const office={...employee.__officeData};

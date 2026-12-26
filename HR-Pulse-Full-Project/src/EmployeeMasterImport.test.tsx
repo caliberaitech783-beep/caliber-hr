@@ -32,6 +32,7 @@ const answer = (applied:boolean,rows:{employeeId:string}[]) => {
     updatedList:has('CMLL101')?[{employeeId:'CMLL101',name:'Asha Verma',site:'Majri OB',sheet:'Sheet1',row:2,changes:[
       {field:'designation',label:'Designation',from:'HELPER',to:'Tyre Helper'},{field:'source:AADHAARNO',label:'Aadhaar No. *',from:'',to:'452188301234'}]}]:[],
     addedList:has('CMLL102')?[{employeeId:'CMLL102',name:'Ravi Meshram',site:'Majri OB',department:'',designation:'Helper'}]:[],
+    ...(has('CMLL101')?{mandatory:1,mandatoryList:[{employeeId:'CMLL101',name:'Asha Verma',missing:['UAN','Bank name']}]}:{}),
     held:applied?{...held,otherName:0}:held,
     lists:{twoValues:[],twoLines:[],otherSite:[],joined:[],notFound:[],otherName:applied?[]:[{employeeId:'CMLL103',name:'Mahesh Patel',sheet:'Sheet1',row:4,detail:'Employee Master: MAHESH PATIL'}]},
     ignored:0,ignoredList:[],siteOptions:sites,newIds:has('CMLL102')?['CMLL102']:[]};
@@ -86,7 +87,12 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
 
   // Step 3: tiles. Updates are ticked, new people are not.
   const tiles = within(await box.findByRole('group',{name:'Lines of the file'}));
-  expect(tiles.getAllByRole('button').map(tile=>tile.textContent)).toEqual(['1Will update','1New people','0Already the same','2Held','0Cells skipped']);
+  expect(tiles.getAllByRole('button').map(tile=>tile.textContent)).toEqual(['1Will update','1New people','0Already the same','2Held','0Cells skipped','1Mandatory missing']);
+  // The Column Status file (26 Dec 2026): what each employee will still be missing, listed only.
+  fireEvent.click(tiles.getByRole('button',{name:/Mandatory missing/}));
+  expect(box.getByText(/Listed only: no line is held for it/)).toBeInTheDocument();
+  expect(box.getByText('UAN, Bank name')).toBeInTheDocument();
+  fireEvent.click(tiles.getByRole('button',{name:/Will update/}));
   expect(box.getByRole('checkbox',{name:'Update CMLL101 Asha Verma'})).toBeChecked();
   expect(box.getByText('Designation: HELPER → Tyre Helper')).toBeVisible();
   expect(box.getByText('Aadhaar No. *: (blank) → 452188301234')).toBeVisible();

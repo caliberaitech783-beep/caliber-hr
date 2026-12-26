@@ -21,9 +21,11 @@ type Result = {
   addedList:{employeeId:string;name:string;site:string;department:string;designation:string}[];
   held:Record<HeldKey,number>;lists:Record<HeldKey,Held[]>;ignored:number;ignoredList:Held[];
   siteOptions:{code:string;label:string}[];newIds?:string[];
+  /** The Column Status file's mandatory boxes still blank after this upload, for each employee of the file. Listed only; absent when not read. */
+  mandatory?:number;mandatoryList?:{employeeId:string;name:string;missing:string[]}[];
 };
 type RawSheet = {name:string;rows:unknown[][];rawRows:unknown[][]};
-type Tile = 'upd'|'new'|'same'|'held'|'cell';
+type Tile = 'upd'|'new'|'same'|'held'|'cell'|'mand';
 type Line = {id:string;employeeId:string;name:string;what:string[];mark:string;tone:string};
 
 const STEPS = ['Choose file','Columns','Check lines','Done'];
@@ -154,6 +156,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
     if (tile==='upd') return preview.updatedList.map(line=>({id:idKey(line.employeeId),employeeId:line.employeeId,name:line.name,what:line.changes.map(change=>`${change.label}: ${change.from||'(blank)'} → ${change.to}`),mark:'Will update',tone:'ok'}));
     if (tile==='new') return preview.addedList.map(line=>({id:idKey(line.employeeId),employeeId:line.employeeId,name:line.name,what:[['New at '+line.site,line.designation,line.department].filter(Boolean).join(' · ')],mark:'New – tick to add',tone:'new'}));
     if (tile==='held') return heldLines.map((line,index)=>({id:String(index),employeeId:line.employeeId||'—',name:line.name||`(${line.sheet} row ${line.row})`,what:[line.reason],mark:'Held',tone:'bad'}));
+    if (tile==='mand') return (preview.mandatoryList??[]).map((line,index)=>({id:String(index),employeeId:line.employeeId,name:line.name,what:[line.missing.join(', ')],mark:`${line.missing.length} missing`,tone:'warn'}));
     if (tile==='cell') return preview.ignoredList.map((line,index)=>({id:String(index),employeeId:line.employeeId,name:line.name,what:[line.detail],mark:'Cell skipped',tone:'warn'}));
     return [];
   },[preview,tile,heldLines]);
@@ -167,7 +170,8 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
   const columns = read?.sheets ?? [];
   const unknown = columns.flatMap(sheet=>sheet.mapping??[]).filter(column=>!column.known);
   const lineCount = read ? read.entries.length+read.problems.length : 0;
-  const tiles:[Tile,number,string][] = preview ? [['upd',preview.updated,'Will update'],['new',preview.added,'New people'],['same',preview.same,'Already the same'],['held',heldLines.length,'Held'],['cell',preview.ignored,'Cells skipped']] : [];
+  const tiles:[Tile,number,string][] = preview ? [['upd',preview.updated,'Will update'],['new',preview.added,'New people'],['same',preview.same,'Already the same'],['held',heldLines.length,'Held'],['cell',preview.ignored,'Cells skipped'],
+    ...(preview.mandatory===undefined?[]:[['mand',preview.mandatory,'Mandatory missing'] as [Tile,number,string]])] : [];
   const target = (column:UpdateColumn) => <select aria-label={`Where ${column.heading} goes`} value={pointed[column.key]||''} disabled={Boolean(busy)}
     onChange={event=>setPointed(old=>{const next={...old};if(event.target.value)next[column.key]=event.target.value;else delete next[column.key];return next;})}>
     <option value="">Do not import</option>
@@ -178,6 +182,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
     await downloadWorkbook('Employee-Master-import-held',[
       {name:'Held lines',columns:['Employee ID','Name','Sheet','Row','Reason'],rows:heldLines.map(line=>({'Employee ID':line.employeeId,Name:line.name,Sheet:line.sheet,Row:line.row,Reason:line.reason}))},
       ...(preview?.ignoredList.length?[{name:'Cells skipped',columns:['Employee ID','Name','Sheet','Row','Cell not used'],rows:preview.ignoredList.map(line=>({'Employee ID':line.employeeId,Name:line.name,Sheet:line.sheet,Row:line.row,'Cell not used':line.detail}))}]:[]),
+      ...(preview?.mandatoryList?.length?[{name:'Mandatory missing',columns:['Employee ID','Name','Mandatory boxes still blank'],rows:preview.mandatoryList.map(line=>({'Employee ID':line.employeeId,Name:line.name,'Mandatory boxes still blank':line.missing.join(', ')}))}]:[]),
     ],`Employee Master import: held lines of ${file?.name}`);
   }
   async function changesExcel() {
@@ -238,6 +243,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
           {tile==='same' ? <p>{plural(preview.same,'employee')} of the file {preview.same===1?'is':'are'} already the same in Employee Master. Nothing changes for them.</p> : <>
             {tile==='new'&&<p>{preview.added?'These Employee IDs are not in Employee Master. Each is added only when ticked.':site?'No new Employee ID in this file.':'A new Employee ID is added only when the site of the file is chosen in step 1; they are under Held.'}</p>}
             {tile==='cell'&&<p>The rest of these lines is still applied; what is saved for these cells stays.</p>}
+            {tile==='mand'&&<p>{preview.mandatory?'Mandatory boxes these employees will still be missing after this upload. Listed only: no line is held for it. Fill them in the file, or later on the employee form.':'No employee of this file will be missing a mandatory box after this upload.'}</p>}
             <div className="em-imp-row">
               <input type="search" aria-label="Search in these lines" placeholder="Search in these lines" value={search} onChange={event=>setSearch(event.target.value)}/>
               {tickable&&<><button type="button" onClick={()=>tick(shown.map(line=>line.id),true)}>Tick all shown</button><button type="button" onClick={()=>tick(shown.map(line=>line.id),false)}>Untick all shown</button></>}
@@ -260,7 +266,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
               [preview.updated-final.updated+preview.added-final.added,'not ticked or changed meanwhile']] as [number,string][]).map(([value,label])=><div key={label}><b>{count(value)}</b>{label}</div>)}
           </div>
           <div className="em-imp-row">
-            {heldLines.length+preview.ignoredList.length>0&&<button type="button" onClick={()=>void heldExcel()}>Download the held lines as Excel, with the reason</button>}
+            {heldLines.length+preview.ignoredList.length+(preview.mandatoryList?.length??0)>0&&<button type="button" onClick={()=>void heldExcel()}>Download the held lines as Excel, with the reason</button>}
             <button type="button" onClick={()=>void changesExcel()}>Download what changed (old → new) as Excel</button>
           </div>
           <p className="em-imp-small">Every change is in the Audit Trail with the file’s name.</p>
