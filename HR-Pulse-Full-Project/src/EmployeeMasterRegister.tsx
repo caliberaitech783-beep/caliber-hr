@@ -80,7 +80,10 @@ type EmployeeEditSnapshot = {
   locked?:Record<string,string>;
   /** A joined employee with no Excel line (owner, 18 Dec 2026): the joining form is the only record. */
   source?:'joining';
+  /** The mandatory boxes of the Column Status file with the boxes of this window that hold each (26 Dec 2026). Starred and listed only. */
+  mandatory?:{label:string;keys:string[];also:string[]}[];
 };
+const EDIT_STAR=<b className="req" title="Mandatory in the Employee Master column status file. Listed while blank; it does not stop Save."> *</b>;
 /* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
 const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
 type Register = {
@@ -175,6 +178,10 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
   const changes=Object.fromEntries(changed.filter(([key])=>!key.startsWith('source:')));
   const sourceChanges=Object.fromEntries(changed.filter(([key])=>key.startsWith('source:')).map(([key,value])=>[key.slice(7),value]));
   const changeCount=Object.keys(changes).length+Object.keys(sourceChanges).length;
+  // The Column Status file: a star on each mandatory box of this window, and the ones still blank named above the form. Never a stop.
+  const starred=new Set((snapshot?.mandatory??[]).flatMap(one=>one.keys)),star=(key:string)=>starred.has(key)?EDIT_STAR:null;
+  const stillBlank=(snapshot?.mandatory??[]).filter(one=>{const here=[...one.keys,...one.also].filter(key=>values&&key in values);
+    return here.length>0&&here.every(key=>!String(values?.[key]??'').trim());}).map(one=>one.label);
   const siteLabel=snapshot?.sites.find(site=>site.code===values?.siteCode)?.label??employee.site;
   const planSite=!!messSiteOf(siteLabel)?.plans;
   async function save(event:FormEvent) {
@@ -206,14 +213,16 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
     </p>}
     {error && <p role="alert" className="error">{error}</p>}
     {!snapshot && !error && <p role="status">Loading employee details…</p>}
+    {snapshot && values && stillBlank.length>0 && <p className="hint em-edit-blank" role="status" aria-label="Mandatory boxes still blank">
+      <b>Mandatory boxes still blank ({stillBlank.length}):</b> {stillBlank.join(', ')}. They do not stop Save.</p>}
     {snapshot && values && <form onSubmit={save} aria-label="Employee details form">
       <div className="record-form">
-        {employeeEditColumns.map(([key,label])=><label key={key} title={snapshot.locked?.[key]}>{label}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
+        {employeeEditColumns.map(([key,label])=><label key={key} title={snapshot.locked?.[key]}>{label}{star(key)}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
           <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving||!!snapshot.locked?.[key]}
             onChange={event=>setValues({...values,[key]:event.target.value})}/>
           {snapshot.locked?.[key]&&<small className="hint">{snapshot.locked[key]}</small>}
         </label>)}
-        <label>Working Hours{snapshot.joined?' (joining form)':''}
+        <label>Working Hours{star('workingHours')}{snapshot.joined?' (joining form)':''}
           <select value={values.workingHours} disabled={saving} onChange={event=>setValues({...values,workingHours:event.target.value})}>
             <option value="">Not set</option>
             {!workingHoursOptions().includes(values.workingHours) && values.workingHours && <option value={values.workingHours}>{values.workingHours}</option>}
@@ -255,7 +264,7 @@ function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
       {!!snapshot.sourceColumns?.length&&<details open className="hr-register-source-edit">
         <summary>All additional Employee Master columns ({snapshot.sourceColumns.length})</summary>
         <p>The imported value is preserved for audit. Saving here makes the corrected value current in Employee Master and its Excel download.</p>
-        <div className="record-form">{snapshot.sourceColumns.map(({key,label})=><label key={key}>{label}
+        <div className="record-form">{snapshot.sourceColumns.map(({key,label})=><label key={key}>{label}{star('source:'+key)}
           <input value={values[`source:${key}`]??''} maxLength={6000} disabled={saving}
             onChange={event=>setValues({...values,[`source:${key}`]:event.target.value})}/>
         </label>)}</div>
