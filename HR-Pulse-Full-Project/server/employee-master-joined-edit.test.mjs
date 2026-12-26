@@ -287,3 +287,26 @@ test('the joining form\'s own words for a salary type are read as that type; an 
   assert.equal(displaySalaryClassification('HPC Rate (Govt daily wage)','1409').salaryScheme,'HPC');
   assert.equal(displaySalaryClassification('Standard Salary (Corporate / Head Office)','').salaryScheme,'Standard Salary (Corporate / Head Office)');
 });
+
+/* 26 Dec 2026: "add employee status column in Employee Master also". The page and the download carry the Dashboard's one reading:
+   shown only; a person who left and a trial line have none; not read is said, never guessed. */
+test('Employee Master carries the automatic Employee Status of the kept reading, on the page and in the download', async()=>{
+  const line=(id,name,more={})=>({id,site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register',data:{employeeId:'CMLL'+id,name,...more}});
+  const rows=[line('1','Away'),line('2','Long away'),line('3','Here'),line('4','Gone',{status:'LEFT'}),line('5','New line'),{...line('6','On trial'),source:'trial'}];
+  const pool={query:async sql=>sql.includes('page_rows')||sql.includes('employee_labels')?{rows:[{total:rows.length,rows,sites:[],labels:[]}]}:{rows}};
+  const reading=new Map([['1',{status:'Leave',absent:42}],['2',{status:'Inactive',absent:120}],['3',{status:'Working',absent:2}],['4',{status:'Inactive',absent:200}],['6',{status:'Working',absent:0}]]);
+  const read=createEmployeeMasterRegister(pool,{employeeStatus:async()=>reading});
+  const expected=['Leave · 42 days','Inactive · 120 days','Working','','',''];
+  const page=await read.employeeMasterRegister(admin,new URLSearchParams());
+  assert.equal(page.employeeStatusRead,true);
+  assert.deepEqual(page.rows.map(row=>row.employeeStatus),expected);
+  const download=await read.employeeMasterRegister(admin,new URLSearchParams({export:'1'}));
+  assert.equal(download.employeeStatusRead,true);
+  assert.deepEqual(download.rows.map(row=>row.employeeStatus),expected);
+  // Not read in time, or no reading at all: "Not read" on a working line, nothing on a person who left or a trial line.
+  for(const none of [createEmployeeMasterRegister(pool,{employeeStatus:async()=>null}),createEmployeeMasterRegister(pool)]){
+    const got=await none.employeeMasterRegister(admin,new URLSearchParams());
+    assert.equal(got.employeeStatusRead,false);
+    assert.deepEqual(got.rows.map(row=>row.employeeStatus),['Not read','Not read','Not read','','Not read','']);
+  }
+});
