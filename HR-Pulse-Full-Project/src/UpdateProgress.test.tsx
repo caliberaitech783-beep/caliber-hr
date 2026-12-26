@@ -50,7 +50,7 @@ it('an Excel import in HR figure of a site opens the sites, then who has updated
   // Step 4: the employees of a login: names of boxes only, and the name opens the person card.
   fireEvent.click(within(box).getByRole('button',{name:'anita'}));
   await within(box).findByText('Step 4 · Jayant OB · updated by anita');
-  expect(cells(within(box).getByText('ABDUL HAK',{selector:'button'}).closest('tr'))).toEqual(['1','CMLL1','ABDUL HAK','Volvo Driver','Bank name, UAN','PAN','21-12-2026 14:30','anita','Partly']);
+  expect(cells(within(box).getByText('ABDUL HAK',{selector:'button'}).closest('tr'))).toEqual(['1','CMLL1','ABDUL HAK','Volvo Driver','Bank name, UAN','PAN','21-12-2026 14:30','anita','Partly','Not read']);
   fireEvent.click(within(box).getByRole('button',{name:'ABDUL HAK'}));
   expect(open).toHaveBeenCalledWith({k:'person',id:'p1'});
   // Today only, the balance, and Close.

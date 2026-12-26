@@ -20,13 +20,14 @@ import {createLicenceUpdate} from './licence-update.mjs';
 import {createEmployeeDelete} from './employee-delete.mjs';
 import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
+import {loadEmployeeStatuses} from './employee-status.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
 /* HR Analytics (owner, 15 Dec 2026): the Dashboard and HR Analytics as one page of eleven tabs, merged() below. */
 export const DASHBOARD_TABS=[['overview','Overview'],['people','People & workforce'],['attrition','Attrition & retention'],['attendance','Attendance'],['leave','Leave & OD'],
   ['payroll','Payroll & cost'],['approvals','Approvals'],['documents','Documents & data health'],['hiring','Hiring & training'],['mess-assets','Mess & assets'],['system','System']];
 const MIS_ORIGIN='https://pulse-ll.cmll.in';
-const PEOPLE_KEEP_MS=5*60_000,LIVE_KEEP_MS=2*60_000,PAYROLL_WAIT_MS=25_000,LIST_LIMIT=2000;
+const STATUS_KEEP_MS=10*60_000,PEOPLE_KEEP_MS=5*60_000,LIVE_KEEP_MS=2*60_000,PAYROLL_WAIT_MS=25_000,LIST_LIMIT=2000;
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const KIND_NAMES={trialForms:'Trial form',leaveRequests:'Leave',outDutyRequests:'Out duty (OD)',gatePasses:'Gate pass',employees:'New employee',employeeTransfers:'Transfer',holidays:'Holiday',leaveEncashments:'Leave encashment'};
 const kindName=kind=>KIND_NAMES[kind]||String(kind||'Other');
@@ -95,6 +96,8 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
 export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck}={}){
   const keep=keeper(now);
 
+  /* One reading of everybody's Employee Status, kept ten minutes: the lists of Serial No. 1 and the employee form read the same one. */
+  const statuses=()=>keep('employeeStatus',STATUS_KEEP_MS,async()=>{const base=await keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool));return loadEmployeeStatuses(pool,{people:base.people,sites:base.sites,today:istDay(now())});});
   async function context(profile,params){
     if(!['Dashboard','Reports & MIS'].some(menu=>grantedMenus(profile).has(menu)))fail('Dashboard or Reports permission required',403);
     const ids=await siteIds(pool,profile),today=istDay(now());
@@ -133,6 +136,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       // Driver Master Details › Updated in software: the Employee Master lines changed on a screen, from the Audit Trail.
       updated:()=>keep('updated',LIVE_KEEP_MS,()=>loadUpdated(reader(pool,log),updatedFrom)),
       saves:()=>keep('saves',LIVE_KEEP_MS,()=>loadSaves(reader(pool,log),updatedFrom)),
+      // The automatic Employee Status of everybody (employee-status.mjs), for the lists of Serial No. 1; null when it could not be read.
+      status:()=>statuses().catch(error=>{log('Employee status: '+error.message);return null;}),
       read:reader(pool,log)};
   }
 
@@ -954,7 +959,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},
     ...(licenceCheck?{checker:createLicenceCheck(pool,{now,...licenceCheck})}:{})});
   // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
-  const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined});
+  const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined,status:async person=>(await statuses()).get(person.id)});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
   const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
   return {dashboard,dashboardList,hrAnalytics,...licenceUpdate,...personForm,...employeeDelete};
