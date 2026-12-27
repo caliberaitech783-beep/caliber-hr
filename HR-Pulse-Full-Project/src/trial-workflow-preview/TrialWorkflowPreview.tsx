@@ -48,7 +48,6 @@ export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region
       reset: () => {setUploadVersion(version => version + 1);setAadhaarFile(undefined);setLicenceFront(undefined);},
       setDisabled,
       documents:()=>checklistDocuments.current,
-      restore:files=>{setAadhaarFile(files.aadhaar);setLicenceFront(files.drivingLicence);},
     },onCleared?async rows=>cleared.current?.(rows,checklistDocuments.current):undefined);
     setDisabled(Boolean(savedSession()?.grant));
     setWorkflow(mounted);
@@ -56,13 +55,13 @@ export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region
     const refreshTrainer=()=>{
       if(!savedSession()?.grant)return;
       void fetchTrialTrainer({site,region,group,company,department})
-        .then(trainer=>{if(active){mounted.setTrainer(trainer.name,trainer.reason);mounted.setTrainers(trainer.trainers||[]);mounted.setRoles(trainer.roles,trainer.overview,trainer.sharing);}})
+        .then(trainer=>{if(active){mounted.setTrainer(trainer.name,trainer.reason);mounted.setTrainers(trainer.trainers||[]);mounted.setRoles(trainer.roles,trainer.overview);}})
         .catch(error=>{if(active){mounted.setTrainer('',error instanceof Error?error.message:'Could not load the Driver Trainer hierarchy.');mounted.setRoles([]);}});
     };
     window.addEventListener('focus',refreshTrainer);
     if(savedSession()?.grant){
       void fetchTrialTrainer({site,region,group,company,department})
-        .then(trainer=>{if(active){mounted.setTrainer(trainer.name,trainer.reason);mounted.setTrainers(trainer.trainers||[]);mounted.setRoles(trainer.roles,trainer.overview,trainer.sharing);}})
+        .then(trainer=>{if(active){mounted.setTrainer(trainer.name,trainer.reason);mounted.setTrainers(trainer.trainers||[]);mounted.setRoles(trainer.roles,trainer.overview);}})
         .catch(error=>{if(active){mounted.setTrainer('',error instanceof Error?error.message:'Could not load the Driver Trainer hierarchy.');mounted.setRoles([]);}});
     } else mounted.setTrainer(signerName);
     return ()=>{active=false;window.removeEventListener('focus',refreshTrainer);mounted.dispose();};
