@@ -42,8 +42,10 @@ test('only a completed trial in the matching post can use direct employee save',
 test('a passed trial creates an active employee once without creating an approval',async()=>{
  let linked, active=false, employees=0;
  const db={release(){},async query(sql,params){
+  if(sql.startsWith("SELECT code,name FROM hr_records WHERE kind='sites'"))return {rows:[{code:'NCL-JAYANT'}]};
   if(sql.includes("kind='joiningHierarchies'"))return {rows:[{code:'NCL-JAYANT',data:{group:'NCL',steps:[{label:'HR Manager',approvers:['hr']}]}}]};
   if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory_xact_lock')||sql.includes('INSERT INTO hr_audit')) return {rows:[]};
+  if(sql.startsWith("SELECT id,data FROM hr_records WHERE kind='trialForms'"))return {rows:[{id,data:{site:trial.site,stage:'CLEARED',history:trial.history,fields:{Result:'PASS','Aadhaar no.':trial.aadhaar,'If PASS – recommended for':'Driver'}}}]};
   if (sql.includes("data->>'employeeCode'")) return {rows:[]}; // no number was given at the trial (trial-employee-id.mjs)
   if (sql.includes("WHERE t.kind='trialJoinings'")) return {rows:linked?[linked]:[]};
   if(sql.startsWith("SELECT id FROM hr_records WHERE kind=$1")&&params[0]==='sites'){
@@ -70,6 +72,8 @@ test('a passed trial creates an active employee once without creating an approva
  assert.equal(linked.data.employeeCode,'EMP-1');
  assert.equal(linked.data.siteId,id);
  assert.deepEqual(await service.saveTrialEmployee(profile,{employee,trial}),{imported:1,submitted:0,status:'ACTIVE'});
+ const colleague={actor:'colleague',permissions:{application:'HR',hrDesktopAccess:['Employee Master'],hrTrialAssignments:[]}};
+ await assert.rejects(service.saveTrialEmployee(colleague,{employee,trial:{...trial,id:'00000000-0000-4000-8000-000000000002'}}),{status:409});
  await assert.rejects(service.saveTrialEmployee(profile,{employee:{...employee,code:'EMP-2'},trial}),{status:409});
  assert.equal(employees,1);
 });

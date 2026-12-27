@@ -24,7 +24,7 @@ function fixture({siteCode,hierarchyActive=false,steps=obSteps}){
  const approvals=[];let saved;
  const db={release(){},async query(sql,params=[]){
   if(/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)||sql.includes('pg_advisory'))return {rows:[],rowCount:0};
-  if(sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees'){saved={id:params[0],kind:'employees',code:params[2],name:params[3],data:params[4],status:params[5],version:1};return {rows:[saved],rowCount:1};}
+  if(sql.startsWith('INSERT INTO hr_records')&&params[1]==='employees'){saved={id:params[0],kind:'employees',code:params[2],name:params[3],data:params[4],status:params[5],created_by:params[6],version:1};return {rows:[saved],rowCount:1};}
   if(sql.startsWith('SELECT id FROM hr_records WHERE kind=$1')&&params[0]==='sites'&&params[1]===siteCode)return {rows:[{id:siteId}],rowCount:1};
   if(saved&&sql.startsWith('SELECT * FROM hr_records WHERE id=$1')&&params[0]===saved.id)return {rows:[saved],rowCount:1};
   if(sql.startsWith('SELECT * FROM hr_records WHERE id=$1 AND kind=$2'))return {rows:[{id:params[0],kind:params[1],code:params[1]==='sites'?siteCode:'C1',name:'Ref',status:'ACTIVE',data:{}}],rowCount:1};

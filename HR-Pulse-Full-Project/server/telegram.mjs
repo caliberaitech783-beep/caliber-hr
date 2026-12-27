@@ -13,7 +13,8 @@ import {nagpurRecipients} from './employee-addition-bot.mjs';
 import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {keepTrialEmployeeId,trialAadhaar} from './trial-employee-id.mjs';
-import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites,jayantTrialNames} from './trial-access.mjs';
+import {trialReader,joiningEditor,mayReadTrial,formLocations,formScope} from './submitted-forms.mjs';
+import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites,jayantTrialNames,trialSiteKeys} from './trial-access.mjs';
 import {siteNamesInText,siteDisplayName} from './site-names.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
 import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME,otpReplacedNote} from './employee-track.mjs';
@@ -997,7 +998,8 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    const target={site:String(input.site||'').slice(0,80),region:String(input.region||'').slice(0,80),company:String(input.company||'').slice(0,120),group:String(input.group||'').slice(0,80)};
    const access=await trialAccess(pool,profile,target);
    const trainer=trialSite(target.site)&&(access.roles.length||access.overview)?await trialTrainerFor(pool,target):{actor:'',name:'',site:target.site};
-   return {...trainer,...access};
+   const shared=await mayReadTrial(pool,profile,target.site);
+   return {...trainer,...access,...(shared?{overview:access.overview||!access.roles.length,canStartJoining:joiningEditor(profile)}:{})};
   }
   if(route==='trial-next-number'&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
@@ -1025,6 +1027,10 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
      for(const row of rows){names.add(siteDisplayName(row.name,row.code));known(row.code);known(row.name);}
     }
     return {admin,sites:mines.filter(item=>admin||names.has(siteDisplayName(item.name))).map(item=>({region:item.group,site:item.name,code:item.code}))};
+   }
+   if(trialReader(profile)){
+    const allowed=await formLocations(pool,profile);
+    return {admin:formScope(profile)===null,sites:templates.filter(t=>allowed.includes(t.code)).map(t=>({region:t.group,site:t.name,code:t.code}))};
    }
    if(trialAssignments!==undefined){const sites=(trialAssignments===null?templates:trialAssignments.filter(item=>['NCL','WCL'].includes(item.group)));return {admin:trialAssignments===null,sites:sites.map(item=>({region:item.group,site:item.name,code:item.code}))};}
    if(scope===null)return {admin:true,sites:templates.map(item=>({region:item.group,site:item.name,code:item.code}))};
@@ -1104,9 +1110,9 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   }
   if(route==='trial-form'&&method==='POST'){   /* one saved trial form with its attachments (Part 2 opens it) */
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
-   const formNo=String(input.formNo||'').trim().slice(0,40),scope=trialReadScope(profile);const row=(await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code=$1
+   const formNo=String(input.formNo||'').trim().slice(0,40),scope=trialReader(profile)?null:trialReadScope(profile);const row=(await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code=$1
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites' AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2)) AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))`,[formNo,scope])).rows[0];if(!row)fail('Trial form not found',404);
-   if(!canReadTrial(await trialAccess(pool,profile,row.data),row.data))fail('This trial is not assigned to you.',403);
+   if(!await mayReadTrial(pool,profile,row.data.site)&&!canReadTrial(await trialAccess(pool,profile,row.data),row.data))fail('This trial is not assigned to you.',403);
    const joined=(await trialJoiningStatuses(pool,[formNo])).get(formNo);
    return {data:input.joiningStatusOnly===true?{joined:joined||null}:{...row.data,joined:joined||null}};
   }
@@ -1256,30 +1262,31 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   }
   if(route==='trial-review-queue'&&method==='POST'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
-   const template=trialHierarchySite({site:String(input.site||''),region:String(input.region||''),group:String(input.group||'')});
+   const template=trialHierarchySite({site:trialSite(input.site)?.code||String(input.site||''),region:String(input.region||''),group:String(input.group||'')});
    if(!template)return {rows:[]};
    const access=await trialAccess(pool,profile,{site:template.code});
-   if(!access.overview&&!access.roles.length)return {rows:[]};
-   const scope=trialReadScope(profile);
-   const rows=(await pool.query(`SELECT id,data FROM hr_records t WHERE kind='trialForms' AND status IN ('ACTIVE','REJECTED')
+   const shared=await mayReadTrial(pool,profile,template.code);
+   if(!shared&&!access.overview&&!access.roles.length)return {rows:[]};
+   const scope=shared?null:trialReadScope(profile);
+   const rows=(await pool.query(`SELECT id,data-'attachments' AS data,created_by,created_at FROM hr_records t WHERE kind='trialForms' AND status IN ('ACTIVE','REJECTED')
     AND lower(data->>'site')=ANY($1)
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites'
       AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2))
       AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))
-    ORDER BY updated_at DESC LIMIT 300`,[template.code==='NCL-JAYANT'?jayantReadKeys:[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
-   const readable=rows.filter(({data})=>canReadTrial(access,data)),names=await trialStepNames(pool,readable.map(r=>r.data));
+    ORDER BY updated_at DESC`,[trialSiteKeys(template),scope])).rows;
+   const readable=rows.filter(({data})=>shared||canReadTrial(access,data)),names=await trialStepNames(pool,readable.map(r=>r.data));
    const joined=await trialJoiningStatuses(pool,readable.map(({data})=>data.formNo));
-   return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};
+   return {rows:readable.map(({id,data,created_by,created_at})=>{const {attachments,...record}=data;return {...record,submittedBy:data.part1Name||data.part1By||created_by,submittedAt:data.part1At||created_at,joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};
   }
-  /* Cleared by the Directors and not joined yet, for the sites whose Site HR this login is (owner, 12 Dec 2026). */
+  /* Cleared trials awaiting joining at an assigned site. */
   if(route==='trial-joining-pending'&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))return {rows:[]};
    const {rows}=await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND data->>'stage'='CLEARED'
     AND data->'fields'->>'Result'='PASS' AND NOT EXISTS(SELECT 1 FROM hr_records j WHERE j.kind='trialJoinings' AND j.name=t.code)
-    ORDER BY updated_at DESC LIMIT 100`);
-   const hrAt=new Map(),mine=[];
+    ORDER BY updated_at DESC`);
+   const hrAt=new Map(),mine=[],locations=joiningEditor(profile)?await formLocations(pool,profile):null;
    for(const {data} of rows){
-    if(!hrAt.has(data.site))hrAt.set(data.site,(await trialAccess(pool,profile,data)).roles.includes('hr'));
+    if(!hrAt.has(data.site))hrAt.set(data.site,locations?locations.includes(data.site):(await trialAccess(pool,profile,data)).roles.includes('hr'));
     if(hrAt.get(data.site))mine.push({formNo:data.formNo,name:data.fields?.['Name of candidate']||data.formNo,site:data.site||'',employeeCode:data.employeeCode||''});
    }
    return {rows:mine};

@@ -98,6 +98,17 @@ describe('OTP approval and several Driver Trainers (owner, 20 Nov 2026)',()=>{
 });
 
 describe('Trial workflow preview',()=>{
+  it('allows a site HR observer to start joining after final approval without acquiring trial actions',async()=>{
+    sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile:{actor:'B',name:'B',permissions:{application:'HR'}}}));
+    vi.spyOn(window,'fetch').mockImplementation(async()=>Response.json({...hierarchyTrainer,roles:[],overview:true,canStartJoining:true}));
+    vi.mocked(telegramSend.fetchReviewQueue).mockResolvedValueOnce([reviewTrial({id:'shared',site:scope.site,formNo:'TF/2026-27/0123',submittedBy:'A',submittedAt:'2026-12-23T10:00:00Z',stage:'CLEARED',fields:{Result:'PASS','Name of candidate':'Sample','If PASS – recommended for':'Driver'},history:(['pm','ohr','rhr','director'] as const).map(role=>({role,action:'Approved',by:'Reviewer',at:'2026-12-24'}))})!]);
+    const start=vi.fn(async()=>{});
+    const {el,click}=setup({owner:'B'},start);
+    await waitFor(()=>expect(el('#ovList')).toHaveTextContent('Sample'));
+    expect(el('#sSubmit')).toBeDisabled();
+    click('[data-join-trial="shared"]');
+    await waitFor(()=>expect(start).toHaveBeenCalled());
+  });
   it('sends a Part 1 form that never reached the server again and takes the number the server kept',async()=>{
     sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43)}));
     const key='hrPulse.localTrialWorkflow.v1:'+JSON.stringify([scope.owner,scope.company,scope.site]);

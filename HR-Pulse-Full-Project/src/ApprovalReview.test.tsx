@@ -47,7 +47,7 @@ for(const completed of [false,true])it('shows and sorts by site after Record on 
  vi.stubGlobal('fetch',async()=>new Response(JSON.stringify(rows)));
  render(<Approvals grant="test" actor="reviewer" kind="employees" completed={completed} notice={()=>{}}/>);
  await screen.findByText('Sasti OB');
- expect(screen.getAllByRole('columnheader').slice(0,3).map(h=>h.textContent)).toEqual(['Record','Site Name','Module']);
+ expect(screen.getAllByRole('columnheader').slice(0,3).map(h=>h.textContent)).toEqual(['Record','Site Name','Submitted By']);
  fireEvent.click(screen.getByRole('button',{name:/Site Name/i}));
  const first=screen.getAllByRole('row')[1] as HTMLTableRowElement;
  expect(first.cells[0].textContent).toContain('E1');

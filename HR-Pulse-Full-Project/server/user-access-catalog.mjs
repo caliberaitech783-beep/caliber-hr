@@ -195,6 +195,7 @@ export function routeNeed(method, path, kindMenus = {}) {
   }
   if ((m = p.match(/^deletion\/([a-zA-Z]+)/))) { const keys = kindKeys(m[1], kindMenus); return keys ? of(keys, 'del') : null; }
   if (p === 'employee-code/next' || p === 'aadhaar/scan') return of([...EMPLOYEE_FORMS, k('Employee Master', 'Trial Form')], 'edit');
+  if (read && ['approvals/employees','approvals/completed-employees'].includes(p)) return of(['Approval Management', k('Employee Master','Employee Management')]);
   if (/^approvals(\/|$)/.test(p)) return of(['Approval Management']);
   if (p === 'recruitment') return of(['Recruitment Management']);
   if ((m = p.match(/^attendance\/(.+)$/))) {

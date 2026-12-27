@@ -97,22 +97,15 @@ it('does not apply an older local copy to a changed submission',()=>{
  expect((screen.getByLabelText('Full Name *') as HTMLInputElement).value).toBe('New submitted employee');
  expect(screen.getByRole('status').textContent).toContain('submitted details changed');
 });
-it('opens, edits and saves a review without new API calls and keeps approval tied to submitted data',async()=>{
+it('keeps a reviewer read-only while allowing approval of submitted data',async()=>{
  const approval={...record,kind:'employees',state:'PENDING',stage:0,approvers:['reviewer'],requested_by:'maker',version:1,history:[]};
  const fetchMock=vi.fn(async()=>new Response(JSON.stringify([approval])));vi.stubGlobal('fetch',fetchMock);
  render(<Approvals grant="test" actor="reviewer" kind="employees" notice={()=>{}}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Review'}));
- const requestCount=fetchMock.mock.calls.length;
- fireEvent.click(screen.getByRole('button',{name:'Edit'}));
- fireEvent.change(screen.getByLabelText('Full Name *'),{target:{value:'Local correction'}});
- fireEvent.click(screen.getByRole('button',{name:'Save & Lock'}));
- expect(fetchMock.mock.calls.length).toBe(requestCount);
- expect((screen.getByRole('button',{name:'Approve'}) as HTMLButtonElement).disabled).toBe(true);
- fireEvent.click(screen.getByRole('button',{name:'Edit'}));
- fireEvent.click(screen.getByRole('button',{name:'Reset to submitted form'}));
- await waitFor(()=>expect((screen.getByRole('button',{name:'Approve'}) as HTMLButtonElement).disabled).toBe(false));
- expect((screen.getByLabelText('Full Name *') as HTMLInputElement).value).toBe('Original Employee');
- expect(fetchMock.mock.calls.length).toBe(requestCount);
+ expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Resubmit'})).toBeNull();
+ expect(screen.getByRole('button',{name:'Approve'})).toBeEnabled();
+ expect(screen.getByLabelText('Full Name *')).toHaveValue('Original Employee');
 });
 
 it('preserves the frozen account while a new account number is saved and restored',()=>{
@@ -156,7 +149,7 @@ it('resubmits the edited details to HR Pulse for approval again (owner, 16 Dec 2
  expect(sent).toMatchObject({method:'POST',body:{version:3,officeData:{'Full Name *':'Corrected Employee'}}});
  expect(localStorage.length).toBe(0);
 });
-it('offers Resubmit only to the submitter of a waiting form, and to HR on a rejected form',async()=>{
+it('offers Resubmit only to the submitter of a waiting or rejected form',async()=>{
  const waiting={...record,id:'approval-2',kind:'employees',state:'PENDING',stage:0,approvers:['pm'],approval_steps:[{stage:1,label:'Project Manager',approvers:['pm']}],requested_by:'sitehr',version:1,history:[]};
  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify([waiting]))));
  const first=render(<Approvals grant="test" actor="pm" kind="employees" completed={false} notice={()=>{}}/>);
@@ -164,7 +157,13 @@ it('offers Resubmit only to the submitter of a waiting form, and to HR on a reje
  expect(screen.queryByRole('button',{name:'Resubmit'})).toBeNull();
  first.unmount();
  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify([{...waiting,state:'REJECTED'}]))));
- render(<Approvals grant="test" actor="otherhr" kind="employees" completed={false} notice={()=>{}}/>);
+ const colleague=render(<Approvals grant="test" actor="otherhr" kind="employees" completed={false} notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'Resubmit'})).toBeNull();
+ expect(screen.getByText('Submitted form · Read only')).toBeTruthy();
+ colleague.unmount();
+ render(<Approvals grant="test" actor="sitehr" kind="employees" completed={false} notice={()=>{}}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Review'}));
  expect(screen.getByRole('button',{name:'Resubmit'})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Edit'}));

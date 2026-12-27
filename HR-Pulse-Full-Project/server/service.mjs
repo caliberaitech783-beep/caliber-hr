@@ -59,9 +59,10 @@ import {createMisLeaveOd} from './mis-leave-od.mjs';
 import {createMisDeputations} from './mis-deputations.mjs';
 import {createReportingManagers} from './reporting-managers.mjs';
 import {createTransferOptions} from './transfer-options.mjs';
-import {validateTrialJoining} from './trial-joining.mjs';
+import {validateTrialJoining,verifiedTrial} from './trial-joining.mjs';
 import {reserveEmployeeCode} from './employee-code.mjs';
 import {checkTrialEmployeeId} from './trial-employee-id.mjs';
+import {joiningReader,joiningEditor,formLocations,mayReadTrial} from './submitted-forms.mjs';
 import {requireTrialRole,trialSite} from './trial-access.mjs';
 import {isProjectManager,PM_EMPLOYEE_WRITE_ERROR} from './pm-access.mjs';
 import {missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
@@ -191,11 +192,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     return saved;
   }
 
-  const approvalRows=async(profile,{mine,filter='',limit})=>{
-    if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
-    const sites=await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
-    const where=[mine?'(a.approvers ? $1 OR a.requested_by=$1)':'',filter,scopeSql('r',mine?'$2':'$1')].filter(Boolean).join(' AND ');
-    return (await pool.query("SELECT a.*,r.kind,a.record_snapshot->>'code' AS code,a.record_snapshot->>'name' AS name,a.record_snapshot->'data' AS data,(a.record_snapshot ? 'telegramFlow') AS telegram_flow,COALESCE(a.record_snapshot->'data'->'officeData'->>'Designation *',a.record_snapshot->'data'->>'designationTitle',(SELECT d.name FROM hr_records d WHERE d.kind='designations' AND d.id::text=a.record_snapshot->'data'->>'designationId')) AS designation FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE "+where+" ORDER BY a.created_at DESC LIMIT "+Number(limit),params)).rows;
+  const approvalRows=async(profile,{mine,filter='',limit,locations})=>{
+    if(!locations&&!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
+    const sites=locations?locations.ids:await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
+    const where=[mine?'(a.approvers ? $1 OR a.requested_by=$1)':'',filter,locations?"r.status<>'DRAFT'":'',scopeSql('r',mine?'$2':'$1')].filter(Boolean).join(' AND ');
+    return (await pool.query("SELECT a.*,r.kind,a.record_snapshot->>'code' AS code,a.record_snapshot->>'name' AS name,a.record_snapshot->'data' AS data,(a.record_snapshot ? 'telegramFlow') AS telegram_flow,COALESCE(a.record_snapshot->'data'->'officeData'->>'Designation *',a.record_snapshot->'data'->>'designationTitle',(SELECT d.name FROM hr_records d WHERE d.kind='designations' AND d.id::text=a.record_snapshot->'data'->>'designationId')) AS designation FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE "+where+" ORDER BY a.created_at DESC"+(locations?"":" LIMIT "+Number(limit)),params)).rows;
   };
   const audit = (db,actor,action,kind,id,detail={}) => db.query('INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,$3,$4,$5)',[actor,action,kind,id,detail]);
   async function transaction(fn) {
@@ -210,6 +211,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const lettersSent=new Map();
   const selfRequestKinds=['leaveRequests','outDutyRequests','gatePasses'];
   function ownRequest(profile,kind,record){
+    if(kind==='employees'&&record.status==='DRAFT'&&record.created_by!==profile.actor)throw problem('Only the creator can change this draft.',403);
+    if(kind==='employees'&&record.status==='REJECTED')throw problem('Use Employee Verify to resubmit a rejected joining form.',409);
     if(selfOnly(profile)&&selfRequestKinds.includes(kind)&&record.created_by!==profile.actor)throw problem('You can change only the requests you raised yourself',403);
   }
   /* Security audit, 8 Dec 2026, finding 4: the Leave menu lets an employee login read the employees list (the request forms
@@ -546,6 +549,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       const self=selfOnly(profile);   /* an employee login: its own line and its own requests only, and no search by Aadhaar (audit finding 4) */
       let filter="r.kind=$1 AND "+smartSearchSql(['r.code','r.name',...(self?[]:["CASE WHEN $1='employees' THEN COALESCE(r.data->'officeData'->>'Aadhaar No. *',r.data->'officeData'->>'Aadhaar No.') END"])],'$2')+" AND ($3='' OR r.status=$3) AND "+scopeSql('r','$4','$5');
       const values=[kind,search,status,await siteIds(pool,profile),profile.actor];
+      if(kind==='employees')filter+=" AND (r.status<>'DRAFT' OR r.created_by=$5)";
       if(self&&kind==='employees'){values.push(String(profile.name||''),selfLogin(profile));filter+=' AND '+ownLineSql('r','$'+(values.length-1),'$'+values.length);}
       if(self&&selfRequestKinds.includes(kind)){values.push(await ownEmployeeIds(profile));filter+=" AND (r.created_by=$5 OR r.data->>'employeeId'=ANY($"+values.length+"::text[]))";}
       const filters=[['leaveTypeId',"r.data->>'leaveTypeId'"],['periodId',"r.data->>'periodId'"],['year',"left(r.data->>'date',4)"],['departmentId',"COALESCE(r.data->>'departmentId',(SELECT e.data->>'departmentId' FROM hr_records e WHERE e.id::text=r.data->>'employeeId'))"]];
@@ -653,8 +657,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     /* Employee Verify › Review › Resubmit (owner, 16 Dec 2026: "I need here the option of resubmit"). The details edited in
        the review form are saved on the joining record and the form goes through its approval route again from the first
        step, exactly as Submit Employee sends it. A form waiting for approval is resubmitted only by the login that
-       submitted it (its approval is closed as RESUBMITTED); a rejected form by any HR login of its site that may write
-       employees. Employee Code, Site and Status stay as submitted. */
+       submitted it. The same applies after rejection. Employee Code, Site and Status stay as submitted. */
     async resubmitEmployee(profile,approvalId,{version,officeData}={}) {
       if(!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
       authorize(profile,'employees',true);
@@ -671,6 +674,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           if(approval.requested_by!==profile.actor)throw problem('Only '+approval.requested_by+', who submitted this form, can resubmit it while it waits for approval. To ask for changes, reject it with a reason.',403);
           if(record.status!=='PENDING')throw problem('This form changed. Close it and open it again before resubmitting.',409);
         }else if(approval.state==='REJECTED'){
+          if(approval.requested_by!==profile.actor)throw problem('Only the original submitter can correct and resubmit this form.',403);
           if(record.status!=='REJECTED')throw problem('This form has already been sent again. Close it and open the latest one.',409);
         }else throw problem('Only a form waiting for approval or a rejected form can be resubmitted.',409);
         const before=record.data.officeData||{};
@@ -762,7 +766,13 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             const underage=underageBirthDate(officeData?.['Date of Birth']||input.dateOfBirth);
             if(underage)throw problem('Row '+(count+1)+': '+underage);
           }
-          if(trialClearance)await requireTrialRole(db,profile,'hr',trialClearance);
+          if(trialClearance){
+            if(!joiningEditor(profile)||!await mayReadTrial(db,profile,trialClearance.site)){
+              if(profile.userAccess||profile.loginType)throw problem('Joining access is required for this trial site.',403);
+              await requireTrialRole(db,profile,'hr',trialClearance);
+            }
+            trialClearance=await verifiedTrial(db,trialClearance,record,officeData);
+          }
           if(trialClearance)await checkTrialEmployeeId(db,trialClearance.formNo,input.code);
           if(!input.companyId){
             const companies=await db.query("SELECT id FROM hr_records WHERE kind='companies' AND status IN ('ACTIVE','APPROVED') ORDER BY (lower(code)='cmll') DESC,created_at LIMIT 2");
@@ -788,8 +798,12 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           }
           if (trialClearance) {
             await locationAccess(db,profile,'employees',input);
-            await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['trial-joining:'+trialClearance.id]);
-            const used=(await db.query("SELECT t.data,t.created_by,e.status FROM hr_records t LEFT JOIN hr_records e ON e.id::text=t.data->>'employeeId' AND e.kind='employees' WHERE t.kind='trialJoinings' AND t.code=$1",[trialClearance.id])).rows[0];
+            const location=(await db.query("SELECT code,name FROM hr_records WHERE kind='sites' AND id=$1",[input.siteId])).rows[0];
+            const expected=trialSite(trialClearance.site)?.code;
+            if(!expected||![location?.code,location?.name].some(site=>trialSite(site)?.code===expected))
+              throw problem('The joining site must match the cleared trial.',409);
+            await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['trial-joining:'+trialClearance.formNo]);
+            const used=(await db.query("SELECT t.data,t.created_by,e.status FROM hr_records t LEFT JOIN hr_records e ON e.id::text=t.data->>'employeeId' AND e.kind='employees' WHERE t.kind='trialJoinings' AND (t.code=$1 OR t.name=$2 OR t.data->>'formNo'=$2)",[trialClearance.id,trialClearance.formNo])).rows[0];
             if (used) {
               if (used.status==='ACTIVE' && used.created_by===profile.actor && used.data.employeeCode===input.code && used.data.siteId===(input.siteId||'')) {
                 return {imported:1,submitted:0,status:'ACTIVE'};
@@ -826,16 +840,33 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     async approvals(profile) {
       return approvalRows(profile,{mine:true,limit:200});
     },
-    /* Employee Verify: the user's employee forms not yet fully approved, so leave, OD and gate pass requests
-       never push them out of the latest-200 list (owner, 21 Nov 2026). */
+    // Site visibility applies only to the submitted register. The action inbox remains personal.
     async employeeApprovals(profile) {
-      return approvalRows(profile,{mine:true,filter:"r.kind='employees' AND a.state NOT IN ('APPROVED','RESUBMITTED')",limit:200});
+      const shared=joiningReader(profile);
+      const locations=shared?await formLocations(pool,profile):undefined;
+      return approvalRows(profile,{mine:!shared,locations,filter:"r.kind='employees' AND a.state IN ('PENDING','REJECTED')",limit:200});
     },
     /* Completed Form: every fully approved employee in the user's Pulse sites, whoever submitted or approved it
        (owner, 21 Nov 2026). */
     async completedEmployees(profile) {
-      const rows=await approvalRows(profile,{mine:false,filter:"r.kind='employees' AND a.state='APPROVED'",limit:2000});
-      return rows;
+      const locations=joiningReader(profile)?await formLocations(pool,profile):undefined;
+      const rows=await approvalRows(profile,{mine:false,locations,filter:"r.kind='employees' AND a.state='APPROVED'",limit:2000});
+      if(!locations)return rows;
+      // A cleared driver/operator joining is saved directly as Active, without a second approval.
+      const direct=await pool.query(`SELECT j.id, e.kind,e.code,e.name,e.data,j.created_by AS requested_by,j.created_at,
+        'APPROVED' AS state,0 AS stage,ARRAY[]::text[] AS approvers,t.data->'history' AS history,j.name AS trial_number
+        FROM hr_records j JOIN hr_records e ON e.id::text=j.data->>'employeeId' AND e.kind='employees'
+        LEFT JOIN hr_records t ON t.kind='trialForms' AND t.status='ACTIVE' AND t.code=j.name
+          AND t.data->>'site'=j.data->>'site'
+        WHERE j.kind='trialJoinings' AND j.status='ACTIVE' AND e.status IN ('ACTIVE','APPROVED')
+        AND ($1::text[] IS NULL OR (e.data->>'siteId'=ANY($1) AND j.data->>'siteId'=ANY($1)))
+        AND NOT EXISTS (SELECT 1 FROM hr_approvals a WHERE a.record_id=e.id AND a.state='APPROVED')`,[locations.ids]);
+      for(const row of direct.rows){
+        row.history=(Array.isArray(row.history)?row.history:[]).map((h,index)=>({
+          stage:index+1,actor:h.by||h.actor||h.role,decision:h.action,comments:h.comments||h.remarks||'',at:h.at
+        }));
+      }
+      return [...rows,...direct.rows].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
     },
     // Completed Form › permanent delete erased an employee without any OTP: closed (owner, 21 Dec 2026; employee-delete.mjs).
     async permanentDeleteCompletedEmployee() { throw deleteOnlyHere(); },

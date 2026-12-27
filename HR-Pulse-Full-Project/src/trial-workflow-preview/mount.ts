@@ -71,7 +71,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   let roleLocked = false;
   let allowedRoles:Role[]|null=savedSession()?.grant?[]:null;
   const canAct=(assigned:Role)=>assigned!=='observer'&&(allowedRoles===null||allowedRoles.includes(assigned));
-  const canJoin=()=>Boolean(onCleared)&&canAct('hr');
+  let siteJoining:boolean|undefined;
+  const canJoin=()=>Boolean(onCleared)&&(siteJoining??canAct('hr'));
   let submittingResults = false;
   let submittingApproval = false;
   let modalFocus: HTMLElement | null = null;
@@ -1105,7 +1106,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   };
 
   async function prepareJoining(rows: Trial[]) {
-    if(!canAct('hr'))return;
+    if(!canJoin())return;
     openingJoining=true;
     try {return await onCleared?.(rows);}
     catch(error) {if (!effects.signal.aborted) {toast(error instanceof Error?error.message:'Could not prepare the joining draft. Try again.');void syncFromServer();}}
@@ -1298,7 +1299,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     trainerName=String(name||'').trim();
     if(!trainerName&&reason)toast(reason);
   }
-  function setRoles(assigned?:string[],overview=false){
+  function setRoles(assigned?:string[],overview=false,canStartJoining?:boolean){
+    siteJoining=canStartJoining;
     const allowed=[...new Set((assigned||[]).filter((item):item is Role=>item!=='observer'&&Object.hasOwn(ROLES,item)))] as Role[];
     if(overview)allowed.push('observer');
     allowedRoles=allowed;

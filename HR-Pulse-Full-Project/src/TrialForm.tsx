@@ -22,12 +22,12 @@ const TrialWorkflowPreview=lazy(()=>import('./trial-workflow-preview/TrialWorkfl
 /* Trial Joining Form – Driver & Operator. Mirrors Trial_Joining_Form_Driver_Operator.docx.
    Shown under Employee Master whenever the OB / COAL employee group is selected. */
 export type TrialSelection={employeeGroup:'Corporate / HO'|'OB / COAL';company:string;region:string;site:string;department:string;subdepartment:string;designation:string};
-const SELECTION_KEY='hrPulse.employeeSelection',DRAFT_KEY='hrPulse.trialForm',COUNTER_KEY='hrPulse.trialForm.counter';
-const DRAFTS_KEY=DRAFT_KEY+'.drafts';
+const SELECTION_KEY='hrPulse.employeeSelection',COUNTER_KEY='hrPulse.trialForm.counter';
+function trialDraftKey(){const p=savedSession()?.profile,owner=p?.actor||p?.username||p?.email;return 'hrPulse.trialForm'+(owner?'.'+encodeURIComponent(owner):'');}
 export type TrialSnapshot={formNo:string;step:number;values:Record<string,string>;checks:Record<string,boolean>;photo:string;savedAt:number};
 export type TrialDraft=TrialSnapshot&{name:string;site:string;company:string;department:string};
-export function listTrialDrafts():TrialDraft[]{try{const list=JSON.parse(localStorage.getItem(DRAFTS_KEY)||'[]');return Array.isArray(list)?list:[];}catch{return [];}}
-function writeTrialDrafts(list:TrialDraft[]){try{localStorage.setItem(DRAFTS_KEY,JSON.stringify(list.slice(0,200)));}catch{/* storage full or unavailable */}}
+export function listTrialDrafts():TrialDraft[]{try{const list=JSON.parse(localStorage.getItem(trialDraftKey()+'.drafts')||'[]');return Array.isArray(list)?list:[];}catch{return [];}}
+function writeTrialDrafts(list:TrialDraft[]){try{localStorage.setItem(trialDraftKey()+'.drafts',JSON.stringify(list.slice(0,200)));}catch{/* storage full or unavailable */}}
 export function upsertTrialDraft(draft:TrialDraft){writeTrialDrafts([draft,...listTrialDrafts().filter(d=>d.formNo!==draft.formNo)]);}
 export function removeTrialDrafts(formNos:string[]){writeTrialDrafts(listTrialDrafts().filter(d=>!formNos.includes(d.formNo)));}
 const companyShort:Record<string,string>={'Caliber Mining And Logistics Ltd':'CMLL','Caliber Mining And Logistics Ltd SCR JV':'CMPL SCR JV','KSR FREIGHT CARRIERS':'KSR','CHADDA TRADING COMPANY':'CHADDA TRADING CO.'};
@@ -86,6 +86,7 @@ export default function TrialForm({selection,onPassed,owner: draftOwner,legacyOw
 }
 
 export function CurrentTrialForm({selection,onPassed}:{selection:TrialSelection;onPassed?:(handoff:TrialHandoff)=>void;canManage?:boolean}){
+ const DRAFT_KEY=trialDraftKey();
  const form=useRef<HTMLFormElement>(null),[step,setStep]=useState(0),[photo,setPhoto]=useState<File|undefined>(),[photo2,setPhoto2]=useState<File|undefined>(),[formNo]=useState(()=>{try{return localStorage.getItem(DRAFT_KEY+'.no')||sessionStorage.getItem(DRAFT_KEY+'.no')||'';}catch{return '';}}),[saved,setSaved]=useState(''),[error,setError]=useState(''),[candidatePhoto,setCandidatePhoto]=useState<string>(''),[dobValue,setDobValue]=useState(''),photoInput=useRef<HTMLInputElement>(null),pendingHandoff=useRef<TrialHandoff|null>(null),copyRef=useRef<(()=>void)|null>(null),[popup,setPopup]=useState<{result:string;message:string;connected:string[];recipients:number;bot?:string;configured?:boolean;issues?:string[]}|null>(null),[saving,setSaving]=useState(false);
  const[trialCheck,setTrialCheck]=useState<TrialCheck>({aadhaar:'',complete:false,pending:false,blocked:false,error:false}),historyRef=useRef(trialCheck);historyRef.current=trialCheck;
  const no=useRef(formNo),fresh=useRef(!formNo),[,renumbered]=useState('');if(!no.current){no.current=nextFormNo();try{localStorage.setItem(DRAFT_KEY+'.no',no.current);}catch{/* ignore */}}

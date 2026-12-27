@@ -1,3 +1,4 @@
+import {pulseTrialSites} from './siteRights';
 import {listJoiningDrafts,saveJoiningDraft,type JoiningDraft} from './joiningDrafts';
 import type {TrialSelection} from './TrialForm';
 import {isClearedForJoining,type Trial} from './trial-workflow-preview/records';
@@ -36,7 +37,7 @@ export async function prepareTrialJoining(rows: Trial[], selection: TrialSelecti
    if(result.data?.joined)throw new Error(`Step 2 is already completed for ${row.name}${result.data.joined.employeeCode?' ('+result.data.joined.employeeCode+')':''}. Open the employee in Employee Master.`);
   }
   const post=row.outcome.post;
-  const prior=existing.find(draft=>draft.trialHandoff?.id===row.id);
+  const prior=existing.find(draft=>draft.trialHandoff?.formNo===row.formNo||draft.trialHandoff?.id===row.id);
   if (prior) {prepared??=prior;continue;}
   const {id,formNo,name,site,mobile,aadhaar,stage,result,history}=row;
   const fields={
@@ -47,14 +48,15 @@ export async function prepareTrialJoining(rows: Trial[], selection: TrialSelecti
   };
   const clearance={id,formNo,name,site,mobile,aadhaar,stage,result,history,post};
   const handoff:TrialHandoff={id,formNo,name,site,post,fields,owner,clearance};
-  const region=selection.region||(selection.site&&/^(jayant|dudh?ichua)/i.test(site)?'NCL':'');
-  const defaults={...selection,site:selection.site,region,joiningCategory:region==='Nagpur Corporate Office'?'CORPORATE':region==='Chandrapur Head Office'?'HO':region,department:post,
+  const region=pulseTrialSites(site,undefined)?.[0]?.region||selection.region;
+  const defaults={...selection,site:site||selection.site,region,joiningCategory:region==='Nagpur Corporate Office'?'CORPORATE':region==='Chandrapur Head Office'?'HO':region,department:post,
    subdepartment:post===selection.department?selection.subdepartment:'',designation:post===selection.department?selection.designation:''};
   const photo=/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(row.photo);
-  const stored=documents.aadhaar&&documents.drivingLicence?{}:await storedChecklistDocuments(formNo);
+  // The open form may hold private uploads for a different candidate.
+  if(grant)documents=await storedChecklistDocuments(formNo);
   const files:Record<string,File[]>={};
   if(photo)files['Upload Candidate photo']=[new File([Uint8Array.from(atob(photo[1]),char=>char.charCodeAt(0))],'trial-candidate.jpg',{type:'image/jpeg'})];
-  const aadhaarDocument=documents.aadhaar||stored.aadhaar,drivingLicenceDocument=documents.drivingLicence||stored.drivingLicence;
+  const aadhaarDocument=documents.aadhaar,drivingLicenceDocument=documents.drivingLicence;
   if(aadhaarDocument)files['Upload Aadhaar (masked display)']=[aadhaarDocument];
   if(drivingLicenceDocument)files['Upload Driving licence']=[drivingLicenceDocument];
   const draft:JoiningDraft={id:crypto.randomUUID(),owner,group:selection.employeeGroup,category:post,step:1,defaults,

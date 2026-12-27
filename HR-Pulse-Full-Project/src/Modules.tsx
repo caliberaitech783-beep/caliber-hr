@@ -214,10 +214,11 @@ type ApprovalStep={stage:number;label:string;approvers:string[];otp?:boolean;otp
 
 const stepsFor=(a:Approval):ApprovalStep[]=>a.approval_steps?.length?a.approval_steps:a.approvers.map(actor=>({stage:1,label:'Approval',approvers:[actor]}));
 
-type Approval={telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation?:string;id:string;code:string;name:string;kind:string;data:Record<string,unknown>;state:string;stage:number;approvers:string[];requested_by:string;version:number;history:{actor:string;stage:number;decision:string;comments:string;at:string}[]};
+type Approval={created_at?:string;trial_number?:string;telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation?:string;id:string;code:string;name:string;kind:string;data:Record<string,unknown>;state:string;stage:number;approvers:string[];requested_by:string;version:number;history:{actor:string;stage:number;decision:string;comments:string;at:string}[]};
 
 const approvalModule=(kind:string)=>kind==='employees'?'Employee':kind==='employeeTransfers'?'Employee transfer':kind==='leaveEncashments'?'Encashment':kind==='outDutyRequests'?'Out duty':kind==='gatePasses'?'Gate pass':'Leave';
-const approvalStage=(row:Approval)=>{const step=stepsFor(row)[row.stage];return row.state==='PENDING'?`Stage ${step?.stage} · ${step?.label}: ${step?.approvers.join(' / ')}`:'Completed';};
+const submissionDate=(timestamp?:string)=>timestamp?new Date(timestamp).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
+const approvalStage=(row:Approval)=>{if(row.state==='REJECTED')return 'Rejected';if(row.trial_number)return 'Joined after trial '+row.trial_number;const step=stepsFor(row)[row.stage];return row.state==='PENDING'?`Stage ${step?.stage} · ${step?.label}: ${step?.approvers.join(' / ')}`:'Completed';};
 function approvalSite(row:Approval){
   const site=String(row.data?.siteId||'').trim();
   const office=row.data?.officeData as Record<string,string>|undefined;
@@ -259,14 +260,14 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
   async function decide(decision:string){if(!selected)return;setBusy(true);try{const r=await api<{otpSentTo?:string[]}>(grant,`approvals/${selected.id}/decision`,'POST',{version:selected.version,decision,comments,chargeEmployeeId});setSelected(null);setComments('');notice(r?.otpSentTo?`Approved. The Directors got the OTP on Telegram (${r.otpSentTo.join(' / ')||'none linked'}). Open this form again and enter the OTP a Director tells you.`:'Approval decision saved');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
 
 
-  /* Resubmit (owner, 16 Dec 2026): the login that submitted a form waiting for approval, or HR on a rejected form. */
-  const canResubmit=!!selected&&selected.kind==='employees'&&(selected.state==='PENDING'&&selected.requested_by===actor||selected.state==='REJECTED');
+  /* Only the submitter may correct pending or rejected joining forms. */
+  const canResubmit=!!selected&&selected.kind==='employees'&&selected.requested_by===actor&&['PENDING','REJECTED'].includes(selected.state);
   async function resubmitEmployee(changes:Record<string,string>){if(!selected)return;setBusy(true);setError('');try{const r=await api<{changed:string[]}>(grant,`approvals/${selected.id}/resubmit`,'POST',{version:selected.version,officeData:changes});const name=`${selected.code} · ${selected.name}`;setSelected(null);notice(`${name} resubmitted${r?.changed?.length?` with ${r.changed.length} changed detail${r.changed.length>1?'s':''}`:''}. It is back with the first approver.`);await load();}finally{setBusy(false);}}
   const canDecide=!!selected&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
 
   const employeeApprovals=kind==='employees';
   const transferApprovals=kind==='employeeTransfers';
-  const{sorted:sortedApprovals,sort,onSort}=useTableSort(rows,(row,key)=>key==='record'?row.code:key==='site'?approvalSite(row):key==='module'?approvalModule(row.kind):key==='status'?row.state:key==='stage'?approvalStage(row):approvalDesignation(row,transferApprovals));
+  const{sorted:sortedApprovals,sort,onSort}=useTableSort(rows,(row,key)=>key==='record'?row.code:key==='site'?approvalSite(row):key==='submitter'?row.requested_by:key==='submitted'?row.created_at||'':key==='module'?approvalModule(row.kind):key==='status'?row.state:key==='stage'?approvalStage(row):approvalDesignation(row,transferApprovals));
   const lineKind:ListKind|''=kind==='leaveRequests'||kind==='outDutyRequests'||kind==='gatePasses'?kind:'';
   return <section className={employeeApprovals?'data-card employee-approvals':'data-card'}>
     <div className="data-heading">
@@ -280,6 +281,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
           <thead><tr>
             <SortableHeader scope="col" label="Record" sortKey="record" sort={sort} onSort={onSort}/>
             {employeeApprovals&&<SortableHeader scope="col" label="Site Name" sortKey="site" sort={sort} onSort={onSort}/>}
+            {employeeApprovals&&<><SortableHeader scope="col" label="Submitted By" sortKey="submitter" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Submission Date and Time (IST)" sortKey="submitted" sort={sort} onSort={onSort}/></>}
             <SortableHeader scope="col" label="Module" sortKey="module" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Status" sortKey="status" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Stage / approver" sortKey="stage" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={transferApprovals?'To designation':'Designation'} sortKey="designation" sort={sort} onSort={onSort}/><th scope="col">Action</th>
             {completed&&<><th scope="col">Appointment Letter</th><th scope="col">Confirmation Letter</th></>}
           </tr></thead>
@@ -289,9 +291,10 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
             return <tr key={row.id}>
               <td className="approval-record"><strong>{row.code}</strong><span>{row.name}</span></td>
               {employeeApprovals&&<td>{approvalSite(row)}</td>}
+              {employeeApprovals&&<><td>{row.requested_by}</td><td>{submissionDate(row.created_at)}</td></>}
               <td>{approvalModule(row.kind)}</td>
               <td><Status value={row.state}/></td>
-              <td><strong className="approval-stage-count">{Math.min(row.stage+1,steps.length)} / {steps.length}</strong><br/>{approvalStage(row)}</td>
+              <td>{!row.trial_number&&<><strong className="approval-stage-count">{Math.min(row.stage+1,steps.length)} / {steps.length}</strong><br/></>}{approvalStage(row)}</td>
               <td className="approval-designation">{approvalDesignation(row,transferApprovals)}</td>
               <td><button onClick={()=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}>Review</button></td>
               {completed&&<>
@@ -310,10 +313,11 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
         <button aria-label="Close review" disabled={busy} onClick={()=>setSelected(null)}><X/></button>
       </div>
       <div className="approval-review-body">
-        {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={selected.state==='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged} resubmit={canResubmit?resubmitEmployee:undefined}/>:<ReviewFields data={selected.data}/>}
+        {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={!canResubmit} submitted={selected.state!=='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged} resubmit={canResubmit?resubmitEmployee:undefined}/>:<ReviewFields data={selected.data}/>}
         <div className="approval-history">
           <h3>Decision history</h3>
-          {selected.history.length?selected.history.map((h,i)=><p key={i}>Stage {h.stage}: {h.decision} by {h.actor} · {new Date(h.at).toLocaleString()}<br/>{h.comments}</p>):<p>No decisions yet.</p>}
+          {selected.trial_number&&<p>Final trial approval · {selected.trial_number}</p>}
+          {selected.history.length?selected.history.map((h,i)=><p key={i}>Stage {h.stage}: {h.decision} by {h.actor} · {submissionDate(h.at)}<br/>{h.comments}</p>):!selected.trial_number&&<p>No decisions yet.</p>}
         </div>
       </div>
       <ErrorBox message={error}/>

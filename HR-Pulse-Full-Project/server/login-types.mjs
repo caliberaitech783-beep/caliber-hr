@@ -18,7 +18,7 @@ import {isProjectManager} from './pm-access.mjs';
 export const LOGIN_KINDS = Object.freeze(['employee', 'pm', 'trainer', 'hr']);
 export const KIND_NAMES = Object.freeze({employee: 'Employee', pm: 'PM', trainer: 'Driver Trainer', hr: 'HR'});
 const LEAVE_MENU = 'Leave / OD / Gatepass';
-const trainerOnly = profile => { const list = profile?.permissions?.hrTrialAssignments;
+export const trainerOnly = profile => { const list = profile?.permissions?.hrTrialAssignments;
   return Array.isArray(list) && list.length > 0 && list.every(a => String(a?.role || '').trim().toLowerCase() === 'driver trainer'); };
 
 /** What Pulse makes of this login, before any type set here. */

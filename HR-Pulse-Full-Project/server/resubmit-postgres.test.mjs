@@ -55,18 +55,26 @@ export async function resubmitScenario(pool){
   // Employee Verify lists the new approval, never the one closed by the resubmit.
   assert.deepEqual((await service.employeeApprovals(sitehr)).map(r=>r.state),['PENDING']);
 
-  // Rejected: any HR login of the site may resubmit it, and becomes its requester.
+  // Rejected: only the original requester may correct it.
   await service.decide(pm,rows[1].id,{version:rows[1].version,decision:'REJECTED',comments:'Wrong reference'});
   rows=await approvals();
   assert.equal((await record()).status,'REJECTED');
-  await service.resubmitEmployee(otherhr,rows[1].id,{version:rows[1].version,officeData:{'Reference Name':'Right Reference'}});
+  await assert.rejects(service.resubmitEmployee(otherhr,rows[1].id,{version:rows[1].version}),{status:403});
+  await service.resubmitEmployee(sitehr,rows[1].id,{version:rows[1].version,officeData:{'Reference Name':'Right Reference'}});
   rows=await approvals();
   assert.deepEqual(rows.map(r=>r.state),['RESUBMITTED','RESUBMITTED','PENDING']);
-  assert.equal(rows[2].requested_by,'otherhr');
+  assert.equal(rows[2].requested_by,'sitehr');
   assert.equal((await record()).data.officeData['Reference Name'],'Right Reference');
   await assert.rejects(service.resubmitEmployee(otherhr,rows[1].id,{version:rows[1].version}),{status:409});
   const audit=(await pool.query("SELECT actor,action FROM hr_audit WHERE record_id=$1 AND action IN ('RESUBMIT','RESUBMIT_EDIT') ORDER BY id",[id(1)])).rows;
-  assert.deepEqual(audit.map(a=>a.actor+' '+a.action),['sitehr RESUBMIT_EDIT','sitehr RESUBMIT','otherhr RESUBMIT_EDIT','otherhr RESUBMIT']);
+  assert.deepEqual(audit.map(a=>a.actor+' '+a.action),['sitehr RESUBMIT_EDIT','sitehr RESUBMIT','sitehr RESUBMIT_EDIT','sitehr RESUBMIT']);
+  const colleague=login('colleague');
+  colleague.permissions.site='NCL-JAYANT';
+  assert.equal((await service.employeeApprovals(colleague)).length,1);
+  assert.equal((await service.approvals(colleague)).length,0);
+  assert.equal((await service.completedEmployees(colleague)).length,0);
+  colleague.permissions.site='WCL-SASTI';
+  assert.equal((await service.employeeApprovals(colleague)).length,0);
   await settle();
 }
 

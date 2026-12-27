@@ -13,7 +13,8 @@ const aliases={
  'CMLL-CO':['Nagpur CO','Nagpur Corporate Office'],'CMLL-HO':['Chandrapur Head Office'],
 };
 export const trialRoleLabels={hr:'HR Manager',trainer:'Driver Trainer',pm:'Project Manager',ohr:'Office HR — either one',rhr:'HR Manager — either one',director:'Final approval — any one'};
-export function trialSite(site){return hierarchyTemplates.find(t=>[t.code,t.name,...(aliases[t.code]||[])].some(value=>norm(value)===norm(site)));}
+export const trialSiteKeys=t=>[t.code,t.name,...(aliases[t.code]||[])].map(norm);
+export function trialSite(site){return hierarchyTemplates.find(t=>trialSiteKeys(t).includes(norm(site)));}
 export function assignedTrialSites(profile){
  const assignments=profile.permissions?.hrTrialAssignments;
  if(!Array.isArray(assignments))return undefined;
