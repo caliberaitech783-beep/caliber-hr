@@ -88,12 +88,30 @@ test('web approval keeps the authenticated Pulse PM role and site assignment',as
  const out=await service.telegramApi(profile,'trial-approval','POST',{...input,approved:false,note:'Licence doubtful'});
  assert.equal(out.saved,true);assert.equal(out.stage,'reject');
 });
+test('Jayant Step 2 matches old site names and still requires site access and a trial role',async()=>{
+ const data={site:'Jayant OB East',formNo:'TF/348',stage:'CLEARED',fields:{Result:'PASS'},attachments:[{kind:'aadhaar'}]};
+ const api=createTelegram({async query(sql,args){
+  if(sql.includes("kind='trialJoinings'"))return {rows:[]};
+  assert.ok(sql.includes("status='ACTIVE' AND code=$1"));
+  const [code,scope]=args;
+  return {rows:code===data.formNo&&scope.includes(data.site.toLowerCase())?[{data}]:[]};
+ }});
+ const open=(site,roles=true,joiningStatusOnly=true)=>api.telegramApi({permissions:{site,adminLevel:'Site',hrDesktopAccess:['Employee Master'],hrTrialAssignments:roles?[{role:'HR Manager',sites:[{code:'NCL-JAYANT'}]}]:[]}},'trial-form','POST',{formNo:data.formNo,joiningStatusOnly});
+ for(const name of ['Jayant OC','Jayant OB','NCL-JAYANT','NCL-JAYANT-W','Jayant OB West']){
+  assert.deepEqual(await open(name),{data:{joined:null}});
+  assert.deepEqual((await open(name,true,false)).data.attachments,data.attachments);
+ }
+ for(const site of ['Majri OB',''])await assert.rejects(open(site),{status:404});
+ await assert.rejects(open('Jayant OB',false),{status:403});
+ assert.equal((await trialAccess({query:async()=>({rows:[assignedHierarchy()]})},{actor:'hr',permissions:{site:'Jayant OB West'}},data)).roles.includes('hr'),true);
+});
 test('shared review queue is site-scoped and omits uploaded file payloads',async()=>{
  let query,args;
  const pool={query:async(sql,values)=>{if(sql.includes("kind='joiningHierarchies'"))return {rows:[assignedHierarchy('pm')]};if(sql.includes("kind='trialJoinings'"))return {rows:[{name:'TF/1',data:{formNo:'TF/1',employeeCode:'EMP-1',employeeId:'employee-id'}}]};query=sql;args=values;return {rows:[{id:'trial-id',data:{formNo:'TF/1',history:[],fields:{Result:'PASS'},pendingRole:'pm',attachments:[{data:'private-file'}]}}]};}};
  const service=createTelegram(pool),profile={actor:'pm',permissions:{hrDesktopAccess:['Employee Master'],site:'NCL-JAYANT'}};
  const out=await service.telegramApi(profile,'trial-review-queue','POST',{site:'Jayant OB East',region:'NCL'});
- assert.deepEqual(args,[['ncl-jayant','jayant ob east'],['ncl-jayant']]);
+ assert.deepEqual(args[0],['ncl-jayant','jayant ob east','jayant ob','jayant oc','jayant oc east','jayant']);
+ assert.deepEqual(args[1],args[0]);
  assert.match(query,/\$2::text\[\] IS NULL/);
  assert.equal(out.rows[0].id,'trial-id');assert.ok(!JSON.stringify(out).includes('private-file'));
  assert.deepEqual(out.rows[0].joined,{employeeCode:'EMP-1',employeeId:'employee-id'});

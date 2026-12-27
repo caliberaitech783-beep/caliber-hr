@@ -13,7 +13,7 @@ import {nagpurRecipients} from './employee-addition-bot.mjs';
 import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {keepTrialEmployeeId,trialAadhaar} from './trial-employee-id.mjs';
-import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites} from './trial-access.mjs';
+import {trialAccess,requireTrialRole,canReadTrial,trialSite,assignedTrialSites,jayantTrialNames} from './trial-access.mjs';
 import {siteNamesInText,siteDisplayName} from './site-names.mjs';
 import {trialStatusRoster,trialStatusInvite,TRIAL_STATUS_CONNECTED,TRIAL_STATUS_WELCOME} from './trial-status-bot.mjs';
 import {employeeTrackRoster,employeeTrackInvite,EMPLOYEE_TRACK_CONNECTED,EMPLOYEE_TRACK_ALREADY,EMPLOYEE_TRACK_WELCOME,otpReplacedNote} from './employee-track.mjs';
@@ -119,6 +119,12 @@ export function recipientInScope(r,target){const scope=String(r.scope||'').split
 export const scopedRecipients=(list,target)=>target?list.filter(r=>recipientInScope(r,target)):list;
 const HIERARCHY_STEPS={part1:['Driver Trainer'],result:['Project Manager'],ohr:['Office HR — either one'],rhr:['HR Manager — either one'],director:['Final approval — any one'],siteHr:['HR Manager'],
  all:['HR Manager','Project Manager','Driver Trainer','Office HR — either one','HR Manager — either one','Final approval — any one']};
+// Match old Jayant names on reads without changing West's hierarchy or Telegram recipients.
+const jayantReadKeys=['NCL-JAYANT','Jayant OB East',...jayantTrialNames].map(norm);
+function trialReadScope(profile){
+ const scope=assignedSites(profile);
+ return scope?.some(key=>siteDisplayName(key)==='Jayant OB')?[...new Set([...scope,...jayantReadKeys])]:scope;
+}
 const trialSiteAliases={
  'NCL-DUDE':['Dudichua OB East','Dhudhichua OB East'],
  'NCL-DUDW':['Dudichua OB West','Dhudhichua OB West'],
@@ -1024,7 +1030,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(scope===null)return {admin:true,sites:templates.map(item=>({region:item.group,site:item.name,code:item.code}))};
    if(!scope.length)return {admin:false,sites:[]};
    const rows=(await pool.query("SELECT id::text,code,name FROM hr_records WHERE kind='sites' AND status='ACTIVE' AND (id::text=ANY($1) OR lower(code)=ANY($1) OR lower(name)=ANY($1))",[scope])).rows;
-   const allowed=new Set([...scope,...rows.flatMap(row=>[norm(row.id),norm(row.code),norm(row.name)])]);
+   const allowed=new Set([...trialReadScope(profile),...rows.flatMap(row=>[norm(row.id),norm(row.code),norm(row.name)])]);
    return {admin:false,sites:templates.filter(item=>allowed.has(norm(item.code))||allowed.has(norm(item.name))).map(item=>({region:item.group,site:item.name,code:item.code}))};
   }
   if(route==='trial-history'&&method==='POST'){
@@ -1089,7 +1095,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   /* ---- Part 2 list: forms waiting for the driver trainer ---- */
   if(route==='trial-pending'&&method==='GET'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
-   const scope=assignedSites(profile);
+   const scope=trialReadScope(profile);
    const rows=(await pool.query(`SELECT code,data,updated_at FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code<>'SETTINGS' AND data->>'stage'='PART1' AND COALESCE(data->'fields'->>'Result','') NOT IN ('PASS','FAIL')
     AND ($1::text[] IS NULL OR lower(t.data->>'site')=ANY($1) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites' AND (lower(s.code)=ANY($1) OR lower(s.name)=ANY($1) OR s.id::text=ANY($1)) AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site')))) ORDER BY updated_at DESC LIMIT 300`,[scope])).rows;
    const pending=[];
@@ -1098,7 +1104,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   }
   if(route==='trial-form'&&method==='POST'){   /* one saved trial form with its attachments (Part 2 opens it) */
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
-   const formNo=String(input.formNo||'').trim().slice(0,40),scope=assignedSites(profile);const row=(await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code=$1
+   const formNo=String(input.formNo||'').trim().slice(0,40),scope=trialReadScope(profile);const row=(await pool.query(`SELECT data FROM hr_records t WHERE kind='trialForms' AND status='ACTIVE' AND code=$1
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites' AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2)) AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))`,[formNo,scope])).rows[0];if(!row)fail('Trial form not found',404);
    if(!canReadTrial(await trialAccess(pool,profile,row.data),row.data))fail('This trial is not assigned to you.',403);
    const joined=(await trialJoiningStatuses(pool,[formNo])).get(formNo);
@@ -1254,13 +1260,13 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(!template)return {rows:[]};
    const access=await trialAccess(pool,profile,{site:template.code});
    if(!access.overview&&!access.roles.length)return {rows:[]};
-   const scope=assignedSites(profile);
+   const scope=trialReadScope(profile);
    const rows=(await pool.query(`SELECT id,data FROM hr_records t WHERE kind='trialForms' AND status IN ('ACTIVE','REJECTED')
     AND lower(data->>'site')=ANY($1)
     AND ($2::text[] IS NULL OR lower(t.data->>'site')=ANY($2) OR EXISTS(SELECT 1 FROM hr_records s WHERE s.kind='sites'
       AND (lower(s.code)=ANY($2) OR lower(s.name)=ANY($2) OR s.id::text=ANY($2))
       AND (lower(s.name)=lower(t.data->>'site') OR lower(s.code)=lower(t.data->>'site'))))
-    ORDER BY updated_at DESC LIMIT 300`,[[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
+    ORDER BY updated_at DESC LIMIT 300`,[template.code==='NCL-JAYANT'?jayantReadKeys:[template.code,template.name,...(trialSiteAliases[template.code]||[])].map(norm),scope])).rows;
    const readable=rows.filter(({data})=>canReadTrial(access,data)),names=await trialStepNames(pool,readable.map(r=>r.data));
    const joined=await trialJoiningStatuses(pool,readable.map(({data})=>data.formNo));
    return {rows:readable.map(({id,data})=>{const {attachments,...record}=data;return {...record,joined:joined.get(data.formNo)||null,history:trialHistoryWithSteps(data,names),id};})};

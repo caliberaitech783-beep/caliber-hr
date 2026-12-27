@@ -1,12 +1,14 @@
 import {hierarchyTemplates,currentHierarchy,withDriverTrainer,withOfficeHr} from './joining-hierarchy.mjs';
+import {siteDisplayName} from './site-names.mjs';
 import {assignedSites} from './scope.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
 import {grantedMenus} from './modules.mjs';
 const norm=value=>String(value||'').trim().toLowerCase();
 const pulseRoles={'HR Manager':'hr','Driver Trainer':'trainer','PM':'pm','Office HR':'ohr','Regional HR':'rhr','Director':'director'};
+export const jayantTrialNames=['Jayant OB','Jayant OC','Jayant OC East','Jayant'];
 const aliases={
  'NCL-DUDE':['Dudichua OB East','Dhudhichua OB East','Dudhichua East OC'],'NCL-DUDW':['Dudichua OB West','Dhudhichua OB West','Dudhichua OC'],
- 'NCL-JAYANT':['Jayant OC'],'WCL-SASTI':['Sasti OC'],'WCL-MAJRI':['Majri OC'],
+ 'NCL-JAYANT':jayantTrialNames,'WCL-SASTI':['Sasti OC'],'WCL-MAJRI':['Majri OC'],
  'WCL-DHOPTALA':['Dhoptala OB 2nd','Dhoptala OC (2nd)'],'WCL-GAURI':['Gauri Pauni OB 2nd','Gauri Pauni OC (2nd)'],'WCL-LALPETH':['Lalpeth OB','Lalpeth OC'],
  'CMLL-CO':['Nagpur CO','Nagpur Corporate Office'],'CMLL-HO':['Chandrapur Head Office'],
 };
@@ -33,7 +35,7 @@ export async function trialAccess(db,profile,target){
  if(!template)return {roles:[],overview};
  if(scope!==null){
   const keys=[template.code,template.name,...(aliases[template.code]||[])].map(norm);
-  if(!scope.some(value=>keys.includes(value))){
+  if(!scope.some(value=>keys.includes(value)||(template.code==='NCL-JAYANT'&&siteDisplayName(value)==='Jayant OB'))){
    const site=(await db.query("SELECT id::text FROM hr_records WHERE kind='sites' AND code=$1 AND status='ACTIVE'",[template.code])).rows[0];
    if(!site||!scope.includes(site.id))return {roles:[],overview:false};
   }
