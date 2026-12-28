@@ -10,21 +10,46 @@ function legacyDocument(row,documentType){
  const match=/^data:([^;,]+);base64,(.+)$/s.exec(value);if(!match)return null;
  return validateDocument({name:`${documentType}.${match[1]==='application/pdf'?'pdf':match[1]==='image/png'?'png':'jpg'}`,mime:match[1],content:match[2]});
 }
+const same=(a,b)=>!!String(a||'').trim()&&String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+/* every username named in an approval's steps: approvers and otpBy, however deep they are kept */
+function named(value,out=[]){
+ if(typeof value==='string')out.push(value);
+ else if(Array.isArray(value))for(const item of value)named(item,out);
+ else if(value&&typeof value==='object')for(const key of ['approvers','otpBy'])named(value[key],out);
+ return out;
+}
 export function createEmployeeDocuments(pool){
+ async function onApproval(recordId,actor){
+  if(!String(actor||'').trim())return false;
+  const {rows}=await pool.query('SELECT approvers,approval_steps,requested_by FROM hr_approvals WHERE record_id=$1',[recordId]);
+  return rows.some(a=>same(a.requested_by,actor)||[...named(a.approvers),...named(a.approval_steps)].some(name=>same(name,actor)));
+ }
  async function employee(profile,code,write){
-  if(!(write?canWrite:canRead)(profile,'employees'))fail('Employee access is required',403);
+  const allowed=(write?canWrite:canRead)(profile,'employees');
+  if(write&&!allowed)fail('Employee access is required',403);
   const row=(await pool.query("SELECT * FROM hr_records WHERE kind='employees' AND code=$1 AND status<>'INACTIVE' ORDER BY updated_at DESC LIMIT 1",[code])).rows[0];
   if(!row)fail('Employee not found',404);
-  const ids=await siteIds(pool,profile);if(ids!==null&&!ids.includes(row.data.siteId))fail('This employee is outside your assigned Pulse site',403);
+  /* Owner, 28 Dec 2026: "everyone should be viewing anything attached by the site hr". Whoever is on the approval of
+     the form (who sent it, and every approver of its route) reads its documents, whatever menus and sites the login has. */
+  const onRoute=!write&&await onApproval(row.id,profile.actor);
+  if(!allowed&&!onRoute)fail('Employee access is required',403);
+  if(!onRoute){const ids=await siteIds(pool,profile);if(ids!==null&&!ids.includes(row.data.siteId))fail('This employee is outside your assigned Pulse site',403);}
   /* Security audit, 8 Dec 2026, finding 4: an employee login opens only its own documents, never a colleague's. */
   if(selfOnly(profile)){
-   const same=(a,b)=>!!String(a||'').trim()&&String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
    if(!same(row.name,profile.name)&&!same(row.data?.actor,profile.actor))fail('You can open only your own documents',403);
   }
   return row;
  }
  return {async employeeDocuments(profile,params,input){
   const code=String(input?.employeeCode||params.get('employeeCode')||'').trim(),documentType=String(input?.documentType||params.get('documentType')||'').trim();
+  /* ?list=1: what is attached to the employee (document and file name, never the file), the newest of each document. */
+  if(!input&&params.get('list')==='1'){
+   if(!code)fail('Employee code is required');
+   const person=await employee(profile,code,false);
+   const {rows}=await pool.query("SELECT data->>'documentType' AS type,data->>'name' AS name FROM hr_records WHERE kind='employeeDocuments' AND data->>'employeeId'=$1 AND status='ACTIVE' ORDER BY updated_at DESC",[person.id]);
+   const seen=new Set();
+   return rows.filter(r=>r.type&&!seen.has(r.type)&&seen.add(r.type)).map(r=>({documentType:r.type,name:r.name||''}));
+  }
   if(!code||!documentType||documentType.length>100)fail('Employee code and document type are required');
   const row=await employee(profile,code,!!input);
   if(input){const document=validateDocument(input),id=randomUUID(),data={...document,employeeId:row.id,employeeCode:code,documentType};await pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'employeeDocuments',$2,$3,$4,'ACTIVE',$5,$5)",[id,id,document.name,data,profile.actor]);await pool.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPLOAD','employeeDocuments',$2,$3)",[profile.actor,id,{employeeCode:code,documentType}]);return {id};}

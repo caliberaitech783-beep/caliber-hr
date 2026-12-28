@@ -1,0 +1,23 @@
+/* Documents attached to an employee's form, with View (AttachedDocuments.tsx). Plain divs: the theme paints header, aside and nav. */
+.ad-box{margin:0 0 14px;padding:12px 14px;border:1px solid #d9cbe8;border-radius:12px;background:#faf7fd}
+.ad-title{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;color:#41265d}
+.ad-title span,.ad-note{color:#6b5a7c;font-size:13px}
+.ad-note{margin:0}
+.ad-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.ad-doc{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid #e3d8ef;border-radius:10px;background:#fff;min-width:0}
+.ad-name{flex:1;min-width:0;display:flex;flex-direction:column}
+.ad-name b{color:#2f1b47;font-size:14px}
+.ad-name small{color:#6b5a7c;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ad-doc button{flex:none;padding:6px 14px;border-radius:8px;border:1px solid #522e90;background:#522e90;color:#fff;font-weight:700;cursor:pointer}
+.ad-doc button:disabled{opacity:.6;cursor:default}
+.ad-veil{position:fixed;inset:0;z-index:4000;background:#1b1027cc;display:flex;align-items:center;justify-content:center;padding:18px}
+.ad-view{background:#fff;border-radius:14px;width:min(1100px,100%);height:min(92dvh,100%);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px #0006}
+.ad-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid #e3d8ef}
+.ad-head span{flex:1;min-width:0;display:flex;flex-direction:column}
+.ad-head b{color:#2f1b47}
+.ad-head small{color:#6b5a7c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ad-head a{color:#522e90;font-weight:700}
+.ad-head button{padding:6px 14px;border-radius:8px;border:1px solid #c9b8dc;background:#fff;color:#2f1b47;font-weight:700;cursor:pointer}
+.ad-body{flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;justify-content:center;background:#f3eef8}
+.ad-body img{max-width:100%;height:auto;display:block}
+.ad-body object{width:100%;height:100%;border:0}

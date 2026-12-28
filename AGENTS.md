@@ -1,3 +1,16 @@
+# Review form: every attached document has View, for everyone on the approval (28 December 2026)
+
+Owner, 28 December 2026, with the review form of CMLL23091 showing "WhatsApp Image … .jpeg" only as text under Bank proof / cancelled cheque: "after opening full form unbale to view the image which is uploaded i want everyone should be viewing anything attached documenet by the site hr plz implement and make it lice". Built without a preview; the choices below are the build's, change them on his word.
+
+- **The cause**: the review form (`src/LocalEmployeeReviewForm.tsx`) showed a document's file name as a text box. Only Family Aadhaar and Education Certificate had a preview.
+- **Documents attached** (`src/AttachedDocuments.tsx`, `src/attached-documents.css`, `ad-` classes, plain `<div>`s), above the form's sections, on every review form (Employee Verify, Completed Form, the pop-up's Open full form): one line per document with **View**. The list is what the server holds for the employee (`GET employee-documents?employeeCode=&list=1`: document and file name, never the file; the checklist documents and the bulk ones) and any detail of the submitted form that holds a file's name (.pdf, .jpg, .jpeg, .png). View opens the image or PDF over the form, with Open in new tab, Download and Close (Escape too).
+- **Who may open them** (`server/employee-documents.mjs`, `onApproval`): as before a login with an employee menu at a site of its own, **and now whoever is on the approval of that form**: who sent it and every approver named in its route (`hr_approvals`: `approvers`, `approval_steps`, `otpBy`, `requested_by`), whatever menus and sites the login has. Reading only: attaching a document still needs the employees write right. An employee login still opens only its own.
+- A file that was never uploaded to HR Pulse (attached on another computer before uploads were kept on the server) says so; it is not guessed.
+- `.ad-veil` is in the veil list of `night.css`.
+- **Not changed**: the pop-up's own side panel still names the documents as chips (Open full form shows them); what a document must be, the checklist and the approval route.
+- Checked by tests only (the server on a stand-in database; `self-service-postgres.test.mjs` runs the reads on a real PostgreSQL in the deployment); not opened on the live data.
+- `server/employee-documents.test.mjs` (in the API deploy list) and `src/AttachedDocuments.test.tsx` check it.
+
 # Approvals pop-up: Open full form opens Employee Verify with that employee's review form (28 December 2026)
 
 Owner, 28 December 2026, with the pop-up's panel of CMLL23091 (Sheshman, Jayant OB) as Office HR: "when i am clciking on open full form it is unable to open and it is throwing back why is this problem comming". Told the cause and two ways, he said "Yes, build it. Open Employee Verify with that employee's review form already open".
