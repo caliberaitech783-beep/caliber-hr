@@ -10,7 +10,7 @@ for(const kind of ['employeeTransfers','outDutyRequests'])test(kind+' drafts res
  const db={release(){},async query(sql,args){
   if(sql.startsWith('SELECT id FROM hr_records'))return {rows:[{id}]};
   if(sql.startsWith("SELECT data->>'siteId'"))return {rows:[{site:employeeSite}]};
-  if(sql.startsWith('SELECT * FROM hr_records'))return {rows:[{id,data:{}}],rowCount:1};
+  if(sql.startsWith('SELECT * FROM hr_records'))return {rows:[{id,data:{siteId:employeeSite}}],rowCount:1};
   if(sql.startsWith('INSERT INTO hr_records')){writes.push(sql);return {rows:[{id,code:args[2],status:args[5]}]};}
   if(sql.startsWith('INSERT')||sql.startsWith('UPDATE'))writes.push(sql);
   return {rows:[]};
@@ -67,4 +67,58 @@ test('approving a register-line transfer moves that line to the new site and des
  assert.ok(update);assert.deepEqual(update[1].slice(0,3),['s2','NCL-JAYANT','Jayant OB']);
  assert.deepEqual(JSON.parse(update[1][3]),{designation:'Supervisor',reportingTo:'CMLL00099 · P. Rao'});assert.equal(update[1][4],'r1');
  assert.ok(!calls.some(([sql])=>sql.startsWith('UPDATE hr_records')));
+});
+
+test('a Sasti register transfer submits once through the configured five stages and leaves the posting unchanged',async()=>{
+ const id='00000000-0000-4000-8000-000000000001';
+ const home='00000000-0000-4000-8000-000000000002';
+ const far='00000000-0000-4000-8000-000000000003';
+ const row={id,kind:'employeeTransfers',status:'DRAFT',version:1,data:{registerId:'r1',fromSiteId:home,toSiteId:far}};
+ const writes=[];
+ const db={release(){},async query(sql,args){
+  if(sql.includes('FOR UPDATE'))return {rows:[row]};
+  if(sql.includes("status IN ('ACTIVE','APPROVED')"))return {rows:[{id:args[0]}],rowCount:1};
+  if(sql.includes("kind='transferFlows'"))return {rows:[{data:sql.includes("'COMMON'")?{enabled:true,officeHr:'office',regionalHrHead:'regional',directors:'director'}:{siteHr:'sitehr',pm:'pm'}}]};
+  if(sql.includes("kind='sites'")){assert.equal(args[0],home);return {rows:[{code:'SASTI'}]};}
+  if(/^(UPDATE|INSERT)/.test(sql))writes.push([sql,args]);
+  return {rows:[]};
+ }};
+ const service=createService({connect:async()=>db});
+ const submit=actor=>service.submit({actor,permissions:{hrDesktopAccess:['Employee Master']}},row.kind,id,1);
+ await assert.rejects(submit('sitehr'),/requester cannot be an approver/);
+ assert.equal(writes.length,0);
+ assert.deepEqual(await submit('requester'),{status:'PENDING'});
+ assert.equal(writes.length,3);
+ assert.match(writes[0][0],/INSERT INTO hr_approvals/);
+ assert.deepEqual(JSON.parse(writes[0][1][5]).map(step=>step.approvers),[['sitehr'],['pm'],['office'],['regional'],['director']]);
+ assert.match(writes[1][0],/UPDATE hr_records SET status='PENDING'/);
+ assert.equal(writes[1][1][1],id);
+ assert.match(writes[2][0],/INSERT INTO hr_audit/);
+ row.status='INACTIVE';
+ await assert.rejects(submit('requester'),/only drafts or rejected/);
+ assert.equal(writes.length,3);
+});
+
+test('disabling a duplicate transfer retains its audit history and blocks further edits',async()=>{
+ const id='00000000-0000-4000-8000-000000000013';
+ const row={id,kind:'employeeTransfers',status:'DRAFT',version:1,data:{}};
+ const profile={actor:'hr',permissions:{hrDesktopAccess:['Employee Master']}};
+ const writes=[];
+ const db={release(){},async query(sql,args){
+  if(sql.includes('FOR UPDATE'))return {rows:[row]};
+  if(sql.startsWith("UPDATE hr_records SET status='INACTIVE'")){
+   assert.deepEqual(args,['hr',id,row.kind,1]);
+   row.status='INACTIVE';row.version++;
+   return {rows:[row],rowCount:1};
+  }
+  if(sql.startsWith('INSERT'))writes.push(sql);
+  return {rows:[]};
+ }};
+ const service=createService({connect:async()=>db});
+ assert.equal((await service.deactivate(profile,row.kind,id,1)).status,'INACTIVE');
+ assert.equal(writes.length,1);
+ assert.match(writes[0],/INSERT INTO hr_audit/);
+ await assert.rejects(service.save(profile,row.kind,{version:2},id),/Finalized requests/);
+ row.status='APPROVED';
+ await assert.rejects(service.deactivate(profile,row.kind,id,2),/Approved transfers/);
 });

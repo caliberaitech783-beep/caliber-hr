@@ -19,7 +19,14 @@ function pick(label:string,query:string,option:string){
 
 // Owner, 23 Nov 2026: site first, then that site's employees; designations and managers (with employee ID) are dropdowns.
 it('transfer form lists the site employees, fills the current posting and offers designation and manager dropdowns',async()=>{
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+ const writes:string[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+  if(init?.method==='POST'||init?.method==='PUT'){
+   writes.push(init.method+' '+url.split('/records/')[1]);
+   if(url.endsWith('/submit'))return new Response(JSON.stringify({error:'Route unavailable'}),{status:409});
+   if(init.method==='PUT')expect(JSON.parse(String(init.body)).version).toBe(1);
+   return new Response(JSON.stringify({id:'t1',code:'TR0001',data:JSON.parse(String(init.body)),status:'DRAFT',version:1}));
+  }
   if(url.includes('request-preview'))return new Response(JSON.stringify({employee:{name:'Ankit Tiwari',companyId:'c',siteId:'home',department:'Operations',designation:'Operator',reportingTo:'R. Sharma – Manager'},route:['Site HR (from location)','PM (from location)','Office HR','Regional HR Head','Director'],routeNote:''}));
   if(url.includes('transfer-options'))return new Response(JSON.stringify({employees:url.includes('fromSiteId=home')?[
    {value:'employee',code:'CMLL00502',label:'CMLL00502 · Ankit Tiwari'},
@@ -63,9 +70,14 @@ it('transfer form lists the site employees, fills the current posting and offers
  expect(screen.getByRole('combobox',{name:'To reporting manager'})).toHaveValue('CMLL00099 · P. Rao – Project Manager');
  pick('To designation','super','Supervisor');
  pick('To designation','other','Other (write it)');
- expect(screen.getByRole('textbox',{name:'To designation (custom)'})).toBeTruthy();
+ fireEvent.change(screen.getByRole('textbox',{name:'To designation (custom)'}),{target:{value:'Drill Helper'}});
  expect(screen.getByLabelText(/Reason for transfer/).tagName).toBe('TEXTAREA');
  expect(screen.getByText('This transfer will go to:')).toBeTruthy();expect(screen.getByText('Regional HR Head')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText(/Reason for transfer/),{target:{value:'New project'}});
+ fireEvent.click(screen.getByRole('button',{name:'Submit for approval'}));
+ expect(await screen.findByText(/Draft TR0001 saved/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Submit for approval'}));
+ await waitFor(()=>expect(writes).toEqual(['POST employeeTransfers','POST employeeTransfers/t1/submit','PUT employeeTransfers/t1','POST employeeTransfers/t1/submit']));
 });
 
 // Owner, 23 Nov 2026: transfers show the same step bar as leave requests.
