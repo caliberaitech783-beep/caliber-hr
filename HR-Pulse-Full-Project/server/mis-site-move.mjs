@@ -16,6 +16,7 @@ import {isEmployeeEntry} from './employee-master-register.mjs';
 import {employeeNumber,samePerson} from './employee-number.mjs';
 import {requestCode} from './request-number.mjs';
 import {queueTelegram} from './telegram.mjs';
+import {transferTold} from './employee-transfer-flow.mjs';
 
 export const SITE_MOVE_SCHEMA=`CREATE TABLE IF NOT EXISTS hr_mis_site_moves (
  move_id text PRIMARY KEY, payload jsonb NOT NULL, outcome text NOT NULL, detail text NOT NULL DEFAULT '',
@@ -118,7 +119,7 @@ export function createMisSiteMove(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
      [transferId,{code,employee:empCode,from:fromName,to:toName,fromDate:move.fromDate,misMoveId:move.moveId,requestedBy:move.requestedBy,approvedBy:move.approvedBy}]);
     // The HR people of both sites and the Regional HR Head are told; nobody is asked to approve.
     const flows=(await db.query("SELECT code,data FROM hr_records WHERE kind='transferFlows' AND code=ANY($1)",[['COMMON',siteCode,fromCode].filter(Boolean)])).rows;
-    const people=[...new Set(flows.flatMap(flow=>flow.code==='COMMON'?[flow.data?.regionalHrHead]:[flow.data?.siteHr]).flatMap(value=>text(value).split(',')).map(value=>value.trim().toLowerCase()).filter(Boolean))];
+    const people=transferTold(flows);
     if(people.length)await queueTelegram(db,'mis-site-move:'+move.moveId,people,siteMoveMessage(move,{from:fromName,to:toName,code}));
     return await answer('applied',`HR Pulse's Employee Master now shows ${toName}. Transfer ${code}. ${people.length?people.length+' HR '+(people.length===1?'person':'people')+' told on Telegram.':'Nobody is set to be told (Approval Master › Employee Transfer).'}`);
    }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}

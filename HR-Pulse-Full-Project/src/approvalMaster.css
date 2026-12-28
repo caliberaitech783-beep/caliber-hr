@@ -64,3 +64,23 @@
 .am-tools[open]>summary{margin-bottom:12px}
 .am-tools>.data-card+.data-card{margin-top:12px}
 .tf-recipients .am-search{max-width:320px;margin:0 0 8px}
+/* Employee Transfer, site wise (28 Dec 2026) */
+.am-switch{display:flex;gap:8px;align-items:center;font-weight:700;font-size:13px}
+.am-bar>.am-counts-row{flex:1;display:grid;margin-bottom:0;min-width:280px}
+.data-card.am-seg-card{padding:6px;margin:0}
+.am-steps{display:grid;gap:8px}
+.am-step{display:grid;grid-template-columns:26px 190px minmax(0,1fr);gap:10px;align-items:center;border:1px solid #e4ddea;border-radius:10px;padding:8px 10px}
+.am-step small{display:block;color:#687385;font-size:12px}
+.am-step input{width:100%;border:1px solid #dcd1e3;border-radius:8px;padding:7px 10px;background:#fff;min-height:36px}
+.am-step input.miss{border-color:#e9a23a;background:#fffbf2}
+.am-step input:disabled{background:#f5f3f7;color:#71677a}
+.am-step small.am-hint{color:#1d5fa8;margin-top:3px}
+.am-step small.am-hint.miss{color:#a8261d}
+.am-foot.am-foot-start{justify-content:flex-start}
+.am-foot.am-foot-start button.primary{margin-inline-start:0}
+.am-foot select{border:1px solid #dcd1e3;border-radius:8px;padding:7px 10px;background:#fff;min-height:36px}
+.am-route li.done{background:#e7f6ee;border-color:#bfe3cf;color:#187446}
+.am-try .am-route{margin-bottom:6px}
+.data-card .link-button{border:0;background:none;padding:0;color:#522e90;font-weight:700;text-decoration:underline;cursor:pointer}
+@media(max-width:700px){.am-step{grid-template-columns:26px minmax(0,1fr)}.am-step>div:last-child{grid-column:1/-1}}
+.am-table.tf-all{min-width:980px}.am-table.tf-all td{overflow-wrap:normal;word-break:normal}

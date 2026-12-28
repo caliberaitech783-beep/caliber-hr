@@ -78,8 +78,9 @@ test('a Sasti register transfer submits once through the configured five stages 
  const db={release(){},async query(sql,args){
   if(sql.includes('FOR UPDATE'))return {rows:[row]};
   if(sql.includes("status IN ('ACTIVE','APPROVED')"))return {rows:[{id:args[0]}],rowCount:1};
-  if(sql.includes("kind='transferFlows'"))return {rows:[{data:sql.includes("'COMMON'")?{enabled:true,officeHr:'office',regionalHrHead:'regional',directors:'director'}:{siteHr:'sitehr',pm:'pm'}}]};
-  if(sql.includes("kind='sites'")){assert.equal(args[0],home);return {rows:[{code:'SASTI'}]};}
+  /* Site wise (28 Dec 2026): a line saved before holds Site HR and PM; Office HR is the common one of before, Regional HR the region's, the Directors all three. */
+  if(sql.includes("kind='transferFlows'"))return {rows:[{code:'COMMON',data:{enabled:true,officeHr:'office',regionalHrHead:'regional',directors:'director'}},{code:'WCL-SASTI',data:{siteHr:'sitehr',pm:'pm'}}]};
+  if(sql.includes("kind='sites'")){assert.equal(args[0],home);return {rows:[{id:home,code:'WCL-SASTI',name:'Sasti OC'}]};}
   if(/^(UPDATE|INSERT)/.test(sql))writes.push([sql,args]);
   return {rows:[]};
  }};
@@ -91,13 +92,13 @@ test('a Sasti register transfer submits once through the configured five stages 
  assert.deepEqual(await submit('requester'),{status:'PENDING'});
  assert.equal(writes.length,3);
  assert.match(writes[0][0],/INSERT INTO hr_approvals/);
- assert.deepEqual(JSON.parse(writes[0][1][5]).map(step=>step.approvers),[['sitehr'],['pm'],['office'],['regional'],['director']]);
+ assert.deepEqual(JSON.parse(writes[0][1][5]).map(step=>step.approvers),[['sitehr'],['pm'],['office'],['viratsingh'],['mohitchadda','manishchadda','rahulchadda']]);
  assert.match(writes[1][0],/UPDATE hr_records SET status='PENDING'/);
  assert.equal(writes[1][1][1],id);
  assert.match(writes[2][0],/INSERT INTO hr_audit/);
  writes.length=0;
  assert.deepEqual(await submit('sitehr'),{status:'PENDING'});
- assert.deepEqual(JSON.parse(writes[0][1][5]).map(step=>step.approvers),[['pm'],['office'],['regional'],['director']]);
+ assert.deepEqual(JSON.parse(writes[0][1][5]).map(step=>step.approvers),[['pm'],['office'],['viratsingh'],['mohitchadda','manishchadda','rahulchadda']]);
  assert.equal(writes[0][1][3],'sitehr');
  row.status='INACTIVE';
  await assert.rejects(submit('requester'),/only drafts or rejected/);
