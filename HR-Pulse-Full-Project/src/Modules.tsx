@@ -245,15 +245,24 @@ function ReviewFields({data}:{data:Record<string,unknown>}){
 
 }
 
-export function Approvals({grant,actor,notice,kind,completed}:{grant:string;actor:string;notice:(s:string)=>void;kind?:string;completed?:boolean}){
+export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{grant:string;actor:string;notice:(s:string)=>void;kind?:string;completed?:boolean;
+  /** the approval whose review form opens by itself once the list is read (the approvals pop-up's Open full form) */
+  openId?:string;onOpened?:()=>void}){
 
   const[localReviewChanged,setLocalReviewChanged]=useState(false);
   const[chargeEmployeeId,setChargeEmployeeId]=useState(''),[chargeEmployees,setChargeEmployees]=useState<Lookup[]>([]);
   const[rows,setRows]=useState<Approval[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[selected,setSelected]=useState<Approval|null>(null),[letter,setLetter]=useState<{employee:Approval;kind:EmployeeLetterKind;serial:number}|null>(null),[comments,setComments]=useState(''),[busy,setBusy]=useState(false);
 
-  async function load(){setLoading(true);try{const result=await api<Approval[]>(grant,kind==='employees'?(completed?'approvals/completed-employees':completed===false?'approvals/employees':'approvals'):'approvals');setRows(result.filter(row=>(!kind||row.kind===kind)&&(completed===undefined||(completed?row.state==='APPROVED':row.state!=='APPROVED'))));setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}}
+  async function load(){setLoading(true);try{const result=await api<Approval[]>(grant,kind==='employees'?(completed?'approvals/completed-employees':completed===false?'approvals/employees':'approvals'):'approvals');const list=result.filter(row=>(!kind||row.kind===kind)&&(completed===undefined||(completed?row.state==='APPROVED':row.state!=='APPROVED')));setRows(list);setError('');return list;}catch(e){setError((e as Error).message);return null;}finally{setLoading(false);}}
 
-  useEffect(()=>{setSelected(null);void load();},[grant,kind,completed]);
+  useEffect(()=>{setSelected(null);if(!openId)void load();},[grant,kind,completed]);
+  /* Open full form of the approvals pop-up (owner, 28 Dec 2026): the list is read afresh and that employee's review form opens by itself. */
+  useEffect(()=>{if(!openId)return;let live=true;
+    void load().then(list=>{if(!live)return;const row=list?.find(item=>item.id===openId);
+      if(row){setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}
+      else if(list)notice('That form is no longer waiting here. It may have been approved, rejected or resubmitted meanwhile.');
+      onOpened?.();});
+    return()=>{live=false;};},[openId]);
   const finalLeaveStep=(a:Approval|null)=>!!a?.telegram_flow&&a.stage===stepsFor(a).length-1;
   const[otp,setOtp]=useState(''),[otpNote,setOtpNote]=useState('');
   useEffect(()=>{setOtp('');setOtpNote('');if(finalLeaveStep(selected)){void api<Lookup[]>(grant,'lookups').then(rows=>setChargeEmployees(rows.filter(r=>r.kind==='employees'))).catch(e=>setError(e.message));}setChargeEmployeeId('');},[selected?.id,selected?.stage,grant]);
@@ -285,7 +294,7 @@ export function Approvals({grant,actor,notice,kind,completed}:{grant:string;acto
       <button onClick={()=>void load()} disabled={loading}><RefreshCw/>Refresh</button>
     </div>
     <ErrorBox message={error}/>
-    {loading?<p role="status">Loading approvals…</p>:rows.length&&lineKind?<ApprovalList kind={lineKind} rows={rows} actor={actor} grant={grant} notice={notice} done={load} onReview={row=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}/>:rows.length?(
+    {loading?<p role="status">Loading approvals…</p>:rows.length&&lineKind?<ApprovalList kind={lineKind} rows={rows} actor={actor} grant={grant} notice={notice} done={async()=>{await load();}} onReview={row=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}/>:rows.length?(
       <div className="table-scroll" role="region" aria-label={completed?'Completed employee forms':'Approval requests'} tabIndex={0}>
         <table className={completed?'approval-table completed-approval-table':'approval-table'}>
           <thead><tr>

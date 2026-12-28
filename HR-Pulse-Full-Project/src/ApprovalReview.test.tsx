@@ -53,3 +53,22 @@ for(const completed of [false,true])it('shows and sorts by site after Record on 
  expect(first.cells[0].textContent).toContain('E1');
  expect(first.cells[1].textContent).toBe('Jayant OB');
 });
+
+/* The approvals pop-up's Open full form (owner, 28 Dec 2026): Employee Verify opens that employee's review form by itself. */
+it('opens the review form of the approval it is given, reading the list once',async()=>{
+ const rows=['1','2'].map(id=>({id,kind:'employees',code:'E'+id,name:'Employee '+id,state:'PENDING',stage:0,approvers:['reviewer'],requested_by:'maker',history:[],data:{officeData:{'Full Name *':'Person '+id}}}));
+ const fetched=vi.fn(async()=>new Response(JSON.stringify(rows)));vi.stubGlobal('fetch',fetched);
+ const opened=vi.fn();
+ render(<Approvals grant="test" actor="reviewer" kind="employees" completed={false} openId="2" onOpened={opened} notice={()=>{}}/>);
+ expect(await screen.findByRole('heading',{name:'E2 · Employee 2'})).toBeTruthy();
+ expect((screen.getByLabelText('Full Name *') as HTMLInputElement).value).toBe('Person 2');
+ expect(opened).toHaveBeenCalledTimes(1);expect(fetched).toHaveBeenCalledTimes(1);
+});
+it('says so when the approval it is given is no longer in the list',async()=>{
+ vi.stubGlobal('fetch',async()=>new Response('[]'));
+ const notice=vi.fn(),opened=vi.fn();
+ render(<Approvals grant="test" actor="reviewer" kind="employees" completed={false} openId="9" onOpened={opened} notice={notice}/>);
+ await vi.waitFor(()=>expect(opened).toHaveBeenCalled());
+ expect(notice).toHaveBeenCalledWith(expect.stringMatching(/no longer waiting/));
+ expect(screen.queryByRole('dialog')).toBeNull();
+});

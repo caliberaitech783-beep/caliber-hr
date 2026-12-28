@@ -1,3 +1,16 @@
+# Approvals pop-up: Open full form opens Employee Verify with that employee's review form (28 December 2026)
+
+Owner, 28 December 2026, with the pop-up's panel of CMLL23091 (Sheshman, Jayant OB) as Office HR: "when i am clciking on open full form it is unable to open and it is throwing back why is this problem comming". Told the cause and two ways, he said "Yes, build it. Open Employee Verify with that employee's review form already open".
+
+- **The cause**: the button went to the page "Approval Management", which only a PM login has in its side menu. For every other login the workspace sends a page that is not in the menu to the first menu, so the click landed on HR Analytics. Since the pop-up's rebuild of 14 Dec 2026; vehicle trials were not affected.
+- **Now** (`onOpenApprovals(id)` of `src/AdditionApprovalPopup.tsx`, `verifyId` in `src/Workspace.tsx`): the button names the approval. An HR login goes to Employee Master › Employee Management › **Employee Verify** (`verifyId` of `src/EmployeeLocation.tsx`); a PM login to Approval Management › Employee Verify. The list is read afresh and that employee's review form opens by itself (`openId` / `onOpened` of `Approvals` in `src/Modules.tsx`).
+- A form no longer in the list (approved, rejected or resubmitted meanwhile) opens nothing and says so.
+- A login that cannot open Employee Master › Employee Management (User Access) gets no Open full form for a new employee (`verifyReachable`); Approve and Reject in the pop-up are as before.
+- **A button that changes the page must go to a page the login has in its menu** (`permitted`), or the workspace sends the login to its first menu.
+- Nothing changed on the server, in the approval route or in what the review form does.
+- Checked by tests only (the whole app on stand-in answers); not opened on the live data.
+- `src/OpenFullForm.test.tsx`, `src/ApprovalReview.test.tsx` and `src/AdditionApprovalPopup.test.tsx` check it.
+
 # Employee Transfer: every location has its own five approval steps (28 December 2026)
 
 Owner, 28 December 2026, with Approval Hierarchy › Employee Transfer (Office HR, Regional HR Head and Directors as one "Common approvers" list): "here i want to redevlope it which is employee transfer as there is no site wise allocation make this in a proper way with sitewise and first give me the preview". Shown `HR-Pulse-Full-Project/docs/Employee-Transfer-Sitewise-Preview.html` (sample usernames) with ten points and a suggested answer each, he said "Yes, build it": the suggestions are the rules below. Change them only on his word. This replaces "Site HR and PM are configured per site; Office HR, Regional HR Head and Directors are common".

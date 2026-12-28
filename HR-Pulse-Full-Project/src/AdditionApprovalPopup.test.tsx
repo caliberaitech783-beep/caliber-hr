@@ -180,3 +180,19 @@ it('Later keeps a small button to open it again',async()=>{
  fireEvent.click(await screen.findByRole('button',{name:/2 approvals waiting for you/}));
  expect(screen.getByRole('dialog')).toBeTruthy();
 });
+
+/* Owner, 28 Dec 2026: Open full form went to a page only a PM login has, so every other login was thrown back to its
+   first menu. It now names the approval, and Employee Verify opens that employee's review form. */
+it('Open full form names the employee, and is not offered where Employee Verify cannot be opened',async()=>{
+ const open=vi.fn();
+ serve({approvals:[row,second]});
+ const {unmount}=render(<AdditionApprovalPopup grant="g" actor="vinodpinjarkar" onOpenApprovals={open}/>);
+ await screen.findByRole('button',{name:'Ravi Kumar'});
+ click('View Imran Sheikh');click('Open full form');
+ expect(open).toHaveBeenCalledWith('a2');
+ unmount();sessionStorage.clear();
+ render(rhr);
+ await screen.findByRole('button',{name:'Ravi Kumar'});
+ click('View Ravi Kumar');
+ expect(screen.queryByRole('button',{name:'Open full form'})).toBeNull();
+});

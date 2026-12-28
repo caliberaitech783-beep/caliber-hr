@@ -27,7 +27,7 @@ const sortValue=(line:Line,key:string):unknown=>key==='waiting'?line.days:key===
 
 type Props={grant:string;actor:string;
  /** the login has Approval Management (new employees) / Employee Master (vehicle trials) */
- employees?:boolean;trials?:boolean;onOpenApprovals?:()=>void;onOpenTrials?:()=>void};
+ employees?:boolean;trials?:boolean;onOpenApprovals?:(id:string)=>void;onOpenTrials?:()=>void};
 export default function AdditionApprovalPopup({grant,actor,employees=true,trials=false,onOpenApprovals,onOpenTrials}:Props){
  const[lines,setLines]=useState<Line[]>([]),[open,setOpen]=useState(false),[chosenTab,setTab]=useState<Tab>('e');
  const[ticked,setTicked]=useState<Set<string>>(new Set()),[query,setQuery]=useState(''),[site,setSite]=useState(''),[department,setDepartment]=useState(''),[designation,setDesignation]=useState('');
@@ -190,7 +190,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
     <h3>{line.role?'Documents seen by Site HR':'Documents uploaded'}</h3>{line.papers.length?<p className="apv-papers">{line.papers.map(name=><span className="apv-chip good" key={name}>{name}</span>)}</p>:<p>None.</p>}
     <h3>Approval route</h3><ol>{line.steps.map((step,index)=><li key={index} className={index<line.at?'d':index===line.at?'c':''}><i>{index<line.at?'✓':index+1}</i><span><b>{step}</b><span className="apv-sub">{index===line.at?'Waiting now':index>line.at?'Not reached yet':index===0?`Sent by ${line.sentBy||'Site HR'}`:'Done'}</span></span></li>)}</ol>
    </div>
-   <div className="apv-pf">{openForm&&<button type="button" className="apv-btn" onClick={()=>{later();openForm();}}>Open full form</button>}<span className="apv-sp"/>
+   <div className="apv-pf">{openForm&&<button type="button" className="apv-btn" onClick={()=>{later();openForm(line.id);}}>Open full form</button>}<span className="apv-sp"/>
     {tab!=='o'&&canTick(line)&&<button type="button" className="apv-btn no" onClick={()=>show({t:'no',lines:[line]})}>{no}</button>}
     {canTick(line)?<button type="button" className="apv-btn pri" onClick={()=>act(line)}>{tab==='o'?'Enter OTP':yes}</button>:<button type="button" className="apv-btn" onClick={()=>chooseFile(line)}>Upload result</button>}</div>
   </div>;
