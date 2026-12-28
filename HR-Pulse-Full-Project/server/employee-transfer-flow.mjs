@@ -15,12 +15,27 @@ export function transferSteps(common,site){
  if(!site?.siteHr||!site?.pm)fail('Configure Site HR and PM for the employee\'s current location in Approval Master › Employee Transfer before submitting.',409);
  return [{stage:1,label:'Site HR (from location) — any one',approvers:users(site.siteHr)},{stage:2,label:'PM (from location) — any one',approvers:users(site.pm)},{stage:3,label:'Office HR — any one',approvers:users(common.officeHr)},{stage:4,label:'Regional HR Head — any one',approvers:users(common.regionalHrHead)},{stage:5,label:'Director — final approval, any one',approvers:users(common.directors)}];
 }
-export async function transferWorkflow(db,fromSiteId){
+/* Owner, 28 Dec 2026 ("Own submission counts as the Site HR step; a sole later approver is still refused"): a Site HR
+   of the from location who raises the transfer has done the Site HR step, so it goes straight to the PM. On a later
+   step the person who raised it is left out and the others approve; alone on a later step, the transfer is refused. */
+export function requesterTransferSteps(steps,requester){
+ const actor=String(requester||'').trim().toLowerCase();
+ if(!steps?.length||!actor)return steps;
+ const on=s=>s.approvers.some(a=>String(a).toLowerCase()===actor);
+ const rest=on(steps[0])&&steps.length>1?steps.slice(1):steps;
+ return rest.map(s=>{
+  if(!on(s))return s;
+  const others=s.approvers.filter(a=>String(a).toLowerCase()!==actor),role=String(s.label).split(' — ')[0];
+  if(!others.length)fail(`You are the only approver at the ${role} step of this transfer, and nobody approves a transfer they raised. Add another approver for that step in Approval Master › Employee Transfer, or ask another login to submit it.`,409);
+  return {...s,approvers:others};
+ });
+}
+export async function transferWorkflow(db,fromSiteId,requester){
  const common=(await db.query("SELECT data FROM hr_records WHERE kind='transferFlows' AND code='COMMON'")).rows[0]?.data;
  if(!common?.enabled)return null;
  const site=(await db.query("SELECT code FROM hr_records WHERE id::text=$1 AND kind='sites'",[String(fromSiteId||'')])).rows[0];
  const siteFlow=site?(await db.query("SELECT data FROM hr_records WHERE kind='transferFlows' AND code=$1",[site.code])).rows[0]?.data:null;
- return {id:null,data:{steps:transferSteps(common,siteFlow)}};
+ return {id:null,data:{steps:requesterTransferSteps(transferSteps(common,siteFlow),requester)}};
 }
 /* On final approval the employee's posting moves to the destination. */
 export async function applyTransfer(db,record,actor){

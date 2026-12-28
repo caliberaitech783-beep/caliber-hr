@@ -1,3 +1,13 @@
+# Employee Transfer: a Site HR's own submission is the Site HR step (28 December 2026)
+
+Owner, 28 December 2026, with TR0019 (CMLL17620, Sasti OB to Gauri Pauni OB 2nd) refused "The requester cannot be an approver in their own workflow. Configure another approver.": told the cause and two ways out, "Yes, build it. Own submission counts as the Site HR step; a sole later approver is still refused".
+
+- **The cause**: Submit refused anybody listed on any of the five steps, so the Site HR of the from location, who raises most transfers, could never submit one.
+- **The rule** (`requesterTransferSteps` in `server/employee-transfer-flow.mjs`, applied by `transferWorkflow(db, fromSiteId, requester)`): a login listed at Site HR (from location) that submits has done that step, so the transfer starts at the PM, also when other Site HR logins are listed. Listed on a later step with others: left out of that step, the others approve. Alone on a later step: refused (409), naming the step. Nobody approves a transfer they raised.
+- The form's "This transfer will go to" shows the route for the login that has it open, or that refusal.
+- A transfer already waiting keeps the route it was submitted with. Leave, OD, gate pass and new employee routes are not changed.
+- Checked by `server/employee-transfer-flow.test.mjs` only; not opened on the live data, not released.
+
 # Employee form: mandatory and optional boxes as "Employee Master Data: Column Status" (26 December 2026)
 
 Asked on 26 December 2026, with the file "Employee Master Data: Column Status" (51 columns: 31 mandatory, 18 optional, 2 automatic) and Serial No. 1 on the screen: "i need this fields to be mandate and optional as per the file … for working on this P-1". Shown `HR-Pulse-Full-Project/docs/Employee-Form-Mandatory-Optional-Preview.html` (sample people) with twelve points and a suggested answer each; then "Mark it as * for Every Mendatory tab", and "Yes, build it" ("Build the form with all suggestions; Employee Status is shown only"). The suggestions are the rules below. Change them only on his word. This replaces "PAN, VTC and Reference type mandatory" of 21 December (`REQUIRED`), "Employee category" as a typed box, and the one Resident box.

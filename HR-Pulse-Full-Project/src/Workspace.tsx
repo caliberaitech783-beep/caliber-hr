@@ -298,7 +298,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
         <h1 id="employee-transfer-title">Employee Transfer</h1>
         <p>Enter the employee's current and destination details, save the draft, then submit it for approval.</p>
       </div></div>
-      <p className="help-text">Approval route: Site HR (from location) → PM (from location) → Office HR → Regional HR Head → Director (set up in Approval Master › Employee Transfer). The posting changes only after the Director approves.</p>
+      <p className="help-text">Approval route: Site HR (from location) → PM (from location) → Office HR → Regional HR Head → Director (set up in Approval Master › Employee Transfer). The posting changes only after the Director approves. A Site HR of the from location who submits the transfer has done the Site HR step: it goes straight to the PM.</p>
       <div className="module-tabs" aria-label="Employee transfer tabs">
         <button type="button" className={transferTab==='requests'?'selected':''} aria-pressed={transferTab==='requests'} onClick={()=>setTransferTab('requests')}>Transfer requests</button>
         {access.has('Approval Management')&&<button type="button" className={transferTab==='review'?'selected':''} aria-pressed={transferTab==='review'} onClick={()=>setTransferTab('review')}>Approve / reject</button>}
