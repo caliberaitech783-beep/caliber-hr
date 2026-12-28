@@ -9,6 +9,7 @@ type ViewStep={label:string;state:StepState;at?:string};
 
 // Approval progress of one leave, OD or gate pass request: Submitted, then every approval step of its workflow.
 export function progressView(status:string,progress?:RequestProgressData|null):{steps:ViewStep[];summary:string;tone:string}{
+  if(status==='INACTIVE')return {steps:[],summary:'Inactive',tone:'cancelled'};
   if(status==='DRAFT'||!progress?.steps?.length){
     const summary=status==='CANCELLED'?'Cancelled':status==='DRAFT'?'Draft · not submitted':status==='APPROVED'||status==='ACTIVE'?'Approved':status==='REJECTED'?'Rejected':'Waiting for approval';
     const state:StepState=status==='DRAFT'?'current':status==='CANCELLED'?'todo':'done';

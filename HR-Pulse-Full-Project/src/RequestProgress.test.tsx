@@ -4,6 +4,10 @@ import RequestProgress,{progressView} from './RequestProgress';
 
 const steps=[{label:'Site HR'},{label:'Project Manager'},{label:'Regional HR'},{label:'Directors'}];
 describe('request approval progress',()=>{
+  it('shows disabled transfers as inactive without a submitted step',()=>{
+    expect(progressView('INACTIVE')).toMatchObject({summary:'Inactive',steps:[]});
+    expect(progressView('INACTIVE',{state:'REJECTED',stage:1,steps}).summary).toBe('Inactive');
+  });
   it('marks finished steps done and the waiting step current',()=>{
     const v=progressView('PENDING',{state:'PENDING',stage:1,steps});
     expect(v.steps.map(s=>s.state)).toEqual(['done','done','current','todo','todo']);
