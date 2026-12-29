@@ -180,6 +180,14 @@ CREATE TABLE IF NOT EXISTS hr_licence_consents(
  status text NOT NULL DEFAULT 'ACTIVE', uploaded_by text NOT NULL, uploaded_name text NOT NULL DEFAULT '', uploaded_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS hr_licence_consents_person ON hr_licence_consents(person_key) WHERE status='ACTIVE';
+-- The Aadhaar card scan and the driving licence scan (front, back) kept from the employee form of the person card (owner, 29 Dec 2026;
+-- person-scans.mjs). One ACTIVE line a person (by employee number) and kind; a new upload makes the old one REPLACED. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_person_scans(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, site_id text NOT NULL DEFAULT '', employee_code text NOT NULL DEFAULT '',
+ employee_name text NOT NULL DEFAULT '', kind text NOT NULL, mime text NOT NULL, name text NOT NULL DEFAULT '', size integer NOT NULL, data bytea NOT NULL,
+ status text NOT NULL DEFAULT 'ACTIVE', uploaded_by text NOT NULL, uploaded_name text NOT NULL DEFAULT '', uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hr_person_scans_person ON hr_person_scans(person_key,kind) WHERE status='ACTIVE';
 -- A licence change waits (WAITING) until the RHR's OTP; one OTP (a batch) saves many (licence-update.mjs). Never in a purge.
 ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS batch_id uuid;
 ALTER TABLE hr_licence_updates ADD COLUMN IF NOT EXISTS site_code text NOT NULL DEFAULT '';

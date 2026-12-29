@@ -1,0 +1,96 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {Drill} from './Dashboard';
+import {aadhaarFill,isoDay,licenceTill} from './PersonScans';
+import {readGeminiAadhaar,readGeminiDrivingLicence} from './geminiOcr';
+
+/* The Aadhaar card scan and the driving licence scan on the employee form (owner, 29 Dec 2026): mandatory, the joining
+   form's own scan boxes, drawn through the real panel. The reader is a stand-in; the person is made up. */
+vi.mock('./api',async original=>({...await original<typeof import('./api')>(),savedSession:()=>({grant:'a'.repeat(43)})}));
+vi.mock('./geminiOcr',()=>({prepareImage:vi.fn(async(file:File)=>file),readGeminiAadhaar:vi.fn(),readGeminiDrivingLicence:vi.fn()}));
+beforeEach(()=>{URL.createObjectURL=vi.fn(()=>'blob:scan');URL.revokeObjectURL=vi.fn();});
+afterEach(()=>{vi.unstubAllGlobals();vi.mocked(readGeminiAadhaar).mockReset();vi.mocked(readGeminiDrivingLicence).mockReset();});
+const grant='a'.repeat(43);
+const MANDATORY=['fatherName','dob','aadhaar','address','pin','uan'];
+const entry=(name:string)=>({source:'UPLOAD',name,by:'HR One',at:'2026-12-29T06:00:00.000Z'});
+function server({driver=true,values={}}:{driver?:boolean;values?:Record<string,string>}={}){
+  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[],have=new Set<string>();
+  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null;
+    return {person:'p1',aadhaar,licence,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[])]};};
+  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+    const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
+    if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[],sections:[],form:'p1'}});
+    if(url.includes('person-scans')){if(method==='POST')have.add(String(body?.kind));return Response.json(scans());}
+    if(url.includes('person-form')&&url.includes('status=1'))return Response.json({status:'Working',absent:0,lastPresent:'2026-12-28',note:''});
+    if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:MANDATORY,lists:{},person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
+      values:{designation:'TIPPER DRIVER',...values},line:3,form:null,referenceTypes:[],workingHours:[],today:'2026-12-29',rhr:['Virat Singh'],waiting:null,...(driver?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
+    if(url.includes('licence-updates')&&method==='GET')return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',designation:'TIPPER DRIVER',dlNo:'',dlTill:'',dlTillLabel:''},rhr:['Virat Singh'],pending:null,minutes:15,today:'2026-12-29',firstEntry:true});
+    return Response.json({});
+  }));
+  return calls;
+}
+const panel=()=>render(<div className="dash"><Drill grant={grant} first={{k:'person',id:'p1'}} from="Overview" month="" site="" close={()=>{}}/></div>);
+const picture=(name:string)=>new File([new Uint8Array([0xff,0xd8,0xff,0xe0,1,2])],name,{type:'image/jpeg'});
+const card={name:'SAMPLE DRIVER',dob:'12/06/1990',gender:'Male',uid:'1234 5678 4821',address:'Ward 4, Sample village, Dist. Chandrapur, Maharashtra 442401',relationName:'SAMPLE FATHER'};
+
+it('what the card gives the form: blank boxes are filled, a box that differs is only shown, a masked number is not taken',()=>{
+  expect(isoDay('12/06/1990')).toBe('1990-06-12');expect(isoDay('1990-06-12')).toBe('1990-06-12');expect(isoDay('June 1990')).toBe('');
+  const out=aadhaarFill(card,{fatherName:'',dob:'1990-06-12',aadhaar:'123456780000',address:'',pin:''});
+  expect(out.fill).toEqual({fatherName:'SAMPLE FATHER',address:'Ward 4, Sample village, Dist. Chandrapur, Maharashtra 442401',pin:'442401'});
+  expect(out.differ).toEqual([{field:'aadhaar',label:'Aadhaar number',card:'123456784821',now:'123456780000'}]);
+  expect(out.read).toEqual(['Father\'s name','Date of birth','Aadhaar number','Village / Address','PIN code']);
+  expect(aadhaarFill({...card,uid:'XXXX XXXX 4821',address:''},{}).fill).toEqual({fatherName:'SAMPLE FATHER',dob:'1990-06-12'});
+  // The licence's validity: the transport date first, then the non-transport, then the last date read.
+  const licence={name:'',dob:'',licenceNumber:'MH34 20190001234',classDetails:[],issueDate:'',validUptoTR:'14-08-2029',validUptoNT:'14-08-2039',validUpto:['14-08-2039']};
+  expect(licenceTill(licence)).toBe('2029-08-14');expect(licenceTill({...licence,validUptoTR:''})).toBe('2039-08-14');expect(licenceTill({...licence,validUptoTR:'',validUptoNT:'',validUpto:[]})).toBe('');
+});
+
+it('both scans are mandatory for a driver: listed first, counted, and Send OTP waits for them while Keep in waiting list does not',async()=>{
+  server();panel();
+  const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
+  await within(box).findByText(/Missing: upload the Aadhaar card/);
+  expect(within(box).getByText(/Missing: upload the front and back of the driving licence/)).toBeTruthy();
+  // 6 boxes + Employee ID and Name + the licence's two + the two scans = 12; only ID and Name are on record.
+  const need=within(form).getByRole('group',{name:'Mandatory boxes'});
+  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 12'));expect(need.textContent).toContain('Still missing: Aadhaar card scan, Driving licence scan, Father\'s name');
+  fireEvent.change(within(form).getByLabelText(/^UAN/),{target:{value:'100200300400'}});
+  expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false);
+  expect(within(form).getByText('Send OTP waits for the Aadhaar card scan and Driving licence scan. Keep in waiting list is allowed.')).toBeTruthy();
+});
+
+it('other staff are asked the Aadhaar scan only; the upload is kept at once, fills the blank boxes and opens Send OTP',async()=>{
+  const calls=server({driver:false,values:{aadhaar:'123456780000'}});vi.mocked(readGeminiAadhaar).mockResolvedValue(card);panel();
+  const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
+  await within(box).findByText(/Missing: upload the Aadhaar card/);
+  expect(within(box).queryByRole('region',{name:'Driving licence scan'})).toBeNull();
+  fireEvent.change(within(box).getByLabelText('Choose Aadhaar card from gallery'),{target:{files:[picture('aadhaar.jpg')]}});
+  await within(box).findByText(/On record: aadhaar\.jpg · uploaded by HR One on 29-12-2026/);
+  const kept=calls.find(call=>call.url.includes('person-scans')&&call.method==='POST')!;
+  expect(kept.body).toMatchObject({person:'p1',kind:'AADHAAR',file:{name:'aadhaar.jpg'}});expect(String((kept.body!.file as {data:string}).data).length).toBeGreaterThan(4);
+  // The blank boxes are filled from the card; the Aadhaar number on the form differs and is left for HR to choose.
+  await waitFor(()=>expect((within(form).getByLabelText(/^Father's name/) as HTMLInputElement).value).toBe('SAMPLE FATHER'));
+  expect((within(form).getByLabelText(/^Date of birth/) as HTMLInputElement).value).toBe('1990-06-12');
+  expect((within(form).getByLabelText(/^PIN code/) as HTMLInputElement).value).toBe('442401');
+  expect((within(form).getByLabelText(/^Aadhaar number/) as HTMLInputElement).value).toBe('123456780000');
+  fireEvent.click(within(within(box).getByRole('list',{name:'The card and the form differ'})).getByRole('button',{name:'Use the card\'s value'}));
+  expect((within(form).getByLabelText(/^Aadhaar number/) as HTMLInputElement).value).toBe('123456784821');
+  expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Aadhaar card scan');
+  expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('the licence scan keeps front and back, changes nothing by itself, and hands the number and validity to Update licence',async()=>{
+  const calls=server();panel();
+  vi.mocked(readGeminiDrivingLicence).mockResolvedValue({name:'SAMPLE DRIVER',dob:'',licenceNumber:'mh34 20190001234',classDetails:[{code:'TRANS',issuedBy:'',dateOfIssue:'',vehicleCategory:'',badgeNumber:'',badgeIssuedDate:'',badgeIssuedBy:''}],issueDate:'',validUptoTR:'14-08-2029',validUptoNT:'',validUpto:['14-08-2029']});
+  const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('region',{name:'Driving licence scan'});
+  fireEvent.change(within(box).getByLabelText('Choose front driving licence image'),{target:{files:[picture('front.jpg')]}});
+  fireEvent.change(within(box).getByLabelText('Choose back driving licence image'),{target:{files:[picture('back.jpg')]}});
+  await within(box).findByText(/On record\. Front: front\.jpg/);
+  expect(calls.filter(call=>call.url.includes('person-scans')&&call.method==='POST').map(call=>call.body!.kind)).toEqual(['DL_FRONT','DL_BACK']);
+  await within(box).findByText(/Nothing is changed by the scan/);
+  expect(calls.some(call=>call.url.includes('licence-updates')&&call.method==='POST')).toBe(false);
+  fireEvent.click(within(box).getByRole('button',{name:'Use in Update licence'}));
+  const update=await screen.findByRole('region',{name:'Update licence'});
+  await waitFor(()=>expect((within(update).getByLabelText('New DL number') as HTMLInputElement).value).toBe('MH34 20190001234'));
+  expect((within(update).getByLabelText('New DL valid upto') as HTMLInputElement).value).toBe('2029-08-14');
+});

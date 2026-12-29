@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
+import PersonScans,{type ScanCount} from './PersonScans';
 
 /* The employee's form on the person card of HR Analytics (owner, 21 Dec 2026: "the joining form should get directly
    opened here … Designation, UAN, Bank Details, VTC, PAN, Reference By … editable … directly shown into employee
@@ -65,6 +66,9 @@ const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap
 export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [reason,setReason]=useState(''),[backing,setBacking]=useState(false),[editing,setEditing]=useState(false);
+  /* 29 Dec 2026: the Aadhaar card scan and, for a driver or operator, the driving licence scan (PersonScans.tsx). Mandatory: counted
+     and listed with the boxes, and Send OTP is off until they are on record (the server refuses it too). null: not read yet. */
+  const [scans,setScans]=useState<ScanCount|null>(null);
   const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState(''),[status,setStatus]=useState<Status|null>(null);
   /* The automatic Employee Status is read apart, after the form: the form never waits for the attendance. */
   useEffect(()=>{let live=true;setStatus(null);
@@ -114,8 +118,9 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const hints:Record<string,string[]>={designations:DESIGNATIONS,departments:DEPARTMENTS,relations:RELATIONS,caste:view?.lists?.caste||[]};
   const labels=new Map(BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>[box[0],box[1]] as const)));
   const lic=view?.licence||null,licMissing=lic?[...(lic.dlNo?[]:['Licence number']),...(lic.dlTillLabel?[]:['Licence validity'])]:[];
-  const missing=view&&typed?[...[...must].filter(field=>labels.has(field)&&!filled(field,typed[field]||'')).map(field=>labels.get(field)!),...licMissing]:[];
-  const total=[...must].filter(field=>labels.has(field)).length+2+(lic?2:0);
+  const scanStop=Boolean(scans?.missing.length);
+  const missing=view&&typed?[...(scans?.missing||[]),...[...must].filter(field=>labels.has(field)&&!filled(field,typed[field]||'')).map(field=>labels.get(field)!),...licMissing]:[];
+  const total=[...must].filter(field=>labels.has(field)).length+2+(lic?2:0)+(scans?.total||0);
   const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>;
   function box([field,label,o]:[Field,string,Opt]){
     if(!view||!typed)return null;
@@ -170,9 +175,11 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       </div>}
       <div className="dash-pform-need" role="group" aria-label="Mandatory boxes">
         <b>Mandatory filled {total-missing.length} / {total}</b>
-        <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP.</span>
+        <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP. The scans are needed before Send OTP.</span>
       </div>
       {Object.entries(hints).map(([name,words])=><datalist key={name} id={'dash-pform-'+name}>{words.map(word=><option key={word} value={word}/>)}</datalist>)}
+      <PersonScans grant={grant} person={person} name={view.person.name} typed={typed} canFill={open&&!view.person.gone} gone={view.person.gone} onCount={setScans}
+        onFill={fields=>setTyped(current=>current?{...current,...fields}:current)} onLicence={onLicence}/>
       {BLOCKS.map(block=><div key={block.title}><h5>{block.title}</h5><div className="dash-pform-grid">
         {block.fields.map(one=>one.length===3?box(one):shown(one[0],one[1]))}
       </div></div>)}
@@ -184,10 +191,11 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           {onLicence&&!view.person.gone&&<button type="button" disabled={Boolean(busy)} onClick={onLicence}><IdCard aria-hidden="true"/>{view.licence.dlTillLabel?'Update licence':'Enter licence'}</button>}
         </div></>}
       <div className="dash-pform-foot">
-        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||scanStop} title={scanStop?`Upload the ${scans!.missing.join(' and ')} first`:undefined} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
           <button type="button" disabled={off||!changed.length} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
           {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
+        {open&&scanStop&&<span className="warn">Send OTP waits for the {scans!.missing.join(' and ')}. Keep in waiting list is allowed.</span>}
         {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
       </div>
     </>}

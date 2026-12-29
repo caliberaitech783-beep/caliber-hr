@@ -20,6 +20,7 @@ import {createLicenceUpdate} from './licence-update.mjs';
 import {createEmployeeDelete} from './employee-delete.mjs';
 import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
+import {createPersonScans} from './person-scans.mjs';
 import {loadEmployeeStatuses,statusWords} from './employee-status.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
@@ -977,7 +978,9 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},
     ...(licenceCheck?{checker:createLicenceCheck(pool,{now,...licenceCheck})}:{})});
   // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
-  const personForm=createPersonForm(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined,status:async person=>(await statuses()).get(person.id)});
+  // The Aadhaar card and driving licence scans of the form (person-scans.mjs): Send OTP waits for them.
+  const personScans=createPersonScans(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool))});
+  const personForm=createPersonForm(pool,{now,scans:personScans,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined,status:async person=>(await statuses()).get(person.id)});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
   const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
   /* Employee Master's column: the same kept reading. Its list never waits long for it: after 4 seconds the column says "Not read"
@@ -988,5 +991,5 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
      from the kept reading of the people, as "Still missing" reads it. null when it could not be read. */
   const mandatoryMissing=()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)).then(base=>id=>{const person=base.byId.get(String(id));return person?missingKeysOf(person):null;},
     error=>{log('Mandatory missing: '+error.message);return null;});
-  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,...employeeDelete};
+  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:personScans.personScanSave,...employeeDelete};
 }

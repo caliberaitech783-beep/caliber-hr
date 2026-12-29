@@ -1,0 +1,21 @@
+/* The Aadhaar card and driving licence scan boxes of the employee form (PersonScans.tsx; owner, 29 Dec 2026). */
+.dash-scan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px 16px}
+.dash-scan{border:1px solid #e0a04a;background:#fffaf1;border-radius:12px;padding:12px 14px;display:grid;gap:8px;align-content:start;min-width:0}
+.dash-scan.done{border-color:#8fcfa8;background:#f3fbf6}
+.dash-scan>b{display:flex;align-items:center;gap:7px;font-size:14px}.dash-scan>b svg{width:16px;height:16px}
+.dash-scan>b small{font-weight:400;font-size:12px;color:var(--dash-ink2)}
+.dash-scan p{margin:0;font-size:13px}.dash-scan p.warn{color:#8a4b00}
+.dash-scan-acts{display:flex;flex-wrap:wrap;gap:8px}.dash-scan-acts:empty{display:none}
+.dash-scan button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--dash-line);background:#fff;border-radius:10px;padding:7px 11px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.dash-scan button svg{width:14px;height:14px}.dash-scan button:disabled{opacity:.55;cursor:not-allowed}
+/* The joining form's upload box (styles.css) is two columns wide; inside these narrow boxes it is one column, its buttons wrap. */
+.dash-scan .aadhaar-upload{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;padding:0;border:0;min-width:0}
+.dash-scan .aadhaar-upload>p{display:block;margin:0;font-size:12.5px}
+.dash-scan .aadhaar-upload-actions{display:flex;flex-wrap:wrap;gap:8px;justify-self:stretch}
+.dash-scan .employee-import{height:auto;min-height:36px;padding:7px 11px;font-size:13px;color:#5d249f;text-align:left}
+.dash-scan .aadhaar-source-menu{left:0;right:auto}.dash-scan .aadhaar-source-menu button{border:0}
+.dash-scan .aadhaar-preview-row{flex-direction:column}.dash-scan .aadhaar-preview{max-width:100%}
+.dash-scan .aadhaar-remove{color:#c33f5d;border-color:#efb8c3}
+.dash-scan-differ{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:13px}
+.dash-scan-differ li,.dash-scan-read{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border-top:1px dashed var(--dash-line);padding-top:6px;font-size:13px}
+.dash-pform-scans>p{font-size:13px}
