@@ -107,6 +107,8 @@ it('Keep and open next employee keeps the change and opens the next one of the l
   await within(full).findByLabelText(/^Father's name/);
   expect(button().disabled).toBe(true);
   fireEvent.change(screen.getByLabelText(/^Father's name/),{target:{value:'RAM SAMPLE'}});
+  // Scan status loads separately from the editable fields. Wait until saving is available.
+  await waitFor(()=>expect(button()).toBeEnabled());
   fireEvent.click(button());
   await waitFor(()=>expect(opened(calls,'p2')).toBe(true));
   expect(calls.some(call=>call.method==='POST'&&call.body?.person==='p1'&&!call.body?.send)).toBe(true);
