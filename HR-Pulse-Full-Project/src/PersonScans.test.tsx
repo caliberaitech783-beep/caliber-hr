@@ -46,7 +46,7 @@ it('what the card gives the form: blank boxes are filled, a box that differs is 
   expect(licenceTill(licence)).toBe('2029-08-14');expect(licenceTill({...licence,validUptoTR:''})).toBe('2039-08-14');expect(licenceTill({...licence,validUptoTR:'',validUptoNT:'',validUpto:[]})).toBe('');
 });
 
-it('the three scans are mandatory for a driver: listed first, counted, and Send OTP waits for them while Keep in waiting list does not',async()=>{
+it('the three scans are mandatory for a driver: listed first, counted, and both actions require them',async()=>{
   server();panel();
   const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
   await within(box).findByText(/Missing: upload the Aadhaar card/);
@@ -57,8 +57,8 @@ it('the three scans are mandatory for a driver: listed first, counted, and Send 
   await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 14'));expect(need.textContent).toMatch(/Still missing.*Aadhaar card scan.*Driving licence scan.*Bank passbook scan.*Candidate photo.*Father's name/);
   fireEvent.change(within(form).getByLabelText(/^UAN/),{target:{value:'100200300400'}});
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
-  expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false);
-  expect(within(form).getByText('Send OTP waits for the Aadhaar card scan, Driving licence scan, Bank passbook scan and Candidate photo. Keep in waiting list is allowed.')).toBeTruthy();
+  expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(form).getByText('Waiting list and OTP require the Aadhaar card scan, Driving licence scan, Bank passbook scan and Candidate photo.')).toBeTruthy();
 });
 
 it('other staff are asked the Aadhaar and the bank passbook scan, no licence; each upload is kept at once, and Send OTP opens once both are on record',async()=>{
@@ -80,7 +80,7 @@ it('other staff are asked the Aadhaar and the bank passbook scan, no licence; ea
   expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Aadhaar card scan');
   // 29 Dec 2026: the bank passbook scan is still missing, so Send OTP still waits; it is only kept, no reader is asked.
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(within(form).getByText('Send OTP waits for the Bank passbook scan and Candidate photo. Keep in waiting list is allowed.')).toBeTruthy();
+  expect(within(form).getByText('Waiting list and OTP require the Bank passbook scan and Candidate photo.')).toBeTruthy();
   const bank=within(box).getByRole('region',{name:'Bank passbook scan'});
   expect(within(bank).getByRole('button',{name:'Upload Bank Passbook'})).toBeTruthy();
   fireEvent.change(within(bank).getByLabelText('Bank passbook file'),{target:{files:[picture('passbook.jpg')]}});
@@ -91,9 +91,10 @@ it('other staff are asked the Aadhaar and the bank passbook scan, no licence; ea
   await waitFor(()=>expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Bank passbook scan'));
   // The candidate photo is mandatory too (29 Dec 2026): Send OTP opens only once it is on record as well.
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(within(form).getByText('Send OTP waits for the Candidate photo. Keep in waiting list is allowed.')).toBeTruthy();
+  expect(within(form).getByText('Waiting list and OTP require the Candidate photo.')).toBeTruthy();
   fireEvent.change(within(box).getByLabelText('Candidate photo file'),{target:{files:[picture('face.jpg')]}});
-  await waitFor(()=>expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Candidate photo'));
+  for(const name of ['Send OTP to RHR','Keep in waiting list'])expect((within(form).getByRole('button',{name}) as HTMLButtonElement).disabled).toBe(true);
 });
 
 it('the licence scan keeps front and back, changes nothing by itself, and hands the number and validity to Update licence',async()=>{

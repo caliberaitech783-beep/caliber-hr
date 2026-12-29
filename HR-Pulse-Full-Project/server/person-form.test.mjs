@@ -86,7 +86,7 @@ test('the boxes read the joining form first, then an Edit of the line, then the 
 
 /* A stand-in database: the two tables of the waiting list, the Employee Master lines and what was written. */
 /* siteHr: the Site HR of a site; the first tests are of sites with none (the change goes straight to the RHR). */
-function fake({form=null,siteHr=()=>null,mobiles=[],scans=null}={}){
+function fake({form=null,siteHr=()=>null,mobiles=[],required=[],scans={lacking:async()=>new Map()}}={}){
   const audits=[],updates=[],joined=[],sent=[],requests=[],batches=[];let clock=Date.parse('2026-12-21T06:00:00Z');
   const lines={l1:{...line,version:line.version},l2:{id:'l2',version:1,data:{employeeId:'CMLL90012',designation:'HELPER',sources:[]}},l3:{id:'l3',version:1,data:{employeeId:'CMLL90013',designation:'DUMPER OPERATOR',sources:[]}}};
   const waiting=row=>row.status==='WAITING',has=(list,id)=>list.map(String).includes(String(id));
@@ -133,7 +133,7 @@ function fake({form=null,siteHr=()=>null,mobiles=[],scans=null}={}){
   const helper={id:'l2',joinedId:'',source:'register',siteId:'s1',site:'Majri OC',code:'CMLL90012',name:'SAMPLE HELPER',gone:false};
   const jayant={id:'l3',joinedId:'',source:'register',siteId:'s3',site:'Jayant OB',code:'CMLL90013',name:'SAMPLE OPERATOR',gone:false};
   let forgot=0;
-  const service=createPersonForm(pool,{now:()=>clock,siteHr,scans,people:async()=>({people:[person,helper,jayant,...mobiles],sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s3',code:'NCL-JAYANT',name:'Jayant OB'}],byId:new Map([['l1',person],['l2',helper],['l3',jayant]])}),saved:()=>{forgot++;},
+  const service=createPersonForm(pool,{now:()=>clock,siteHr,scans,required,people:async()=>({people:[person,helper,jayant,...mobiles],sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s3',code:'NCL-JAYANT',name:'Jayant OB'}],byId:new Map([['l1',person],['l2',helper],['l3',jayant]])}),saved:()=>{forgot++;},
     writeJoined:async(db,profile,id,v,office)=>{joined.push({id,v,office});},notify:async(db,key,usernames,message)=>{sent.push({key,usernames,message});}});
   const otpOf=batch=>/OTP: (\d{6})/.exec(sent.filter(one=>one.key.startsWith('person-form-otp:'+batch)).map(one=>one.message).join('\n'))[1];
   return {service,audits,updates,joined,sent,requests,batches,lines,person,otpOf,forgot:()=>forgot,later:ms=>{clock+=ms;}};
@@ -573,21 +573,42 @@ test('one number, one employee: Aadhaar, UAN and account no. on another employee
 });
 
 // 29 Dec 2026 (person-scans.mjs): the Aadhaar card scan, and for a driver or operator the driving licence scan, are mandatory.
-test('Send OTP waits for the scans: the change is kept, no OTP goes out, and it is sent once the scans are on record',async()=>{
+test('Send OTP waits for the scans: no change is kept, no OTP goes out, and it is sent once the scans are on record',async()=>{
   const missing=new Map([['l1',['Aadhaar card scan','Driving licence scan']]]);
   const {service,sent,requests,batches}=fake({scans:{lacking:async ids=>new Map([...missing].filter(([id])=>ids.map(String).includes(id)))}});
   const view=await service.personForm(hr,get('l1'));
-  // Asked at once from the form: the change is kept, and the reason is said instead of an OTP.
-  const out=await service.personFormSave(hr,{person:'l1',line:view.line,form:view.form,fields:{uan:'100200300411'},send:true});
-  assert.equal(out.waiting,true);assert.equal(out.batch,undefined);
-  assert.match(out.notSent,/CMLL90011 SAMPLE DRIVER: Aadhaar card scan and Driving licence scan missing\. Upload it on the employee form, then send the OTP\. The change stays in the waiting list\./);
-  assert.equal(requests.filter(row=>row.status==='WAITING').length,1);assert.equal(batches.length,0);assert.equal(sent.length,0);
+  const input={person:'l1',line:view.line,form:view.form,fields:{uan:'100200300411'},send:true};
+  await assert.rejects(service.personFormSave(hr,input),/Aadhaar card scan/);
+  assert.equal(requests.length,0);assert.equal(sent.length,0);
+  missing.clear();
+  const out=await service.personFormSave(hr,{...input,send:false});
+  missing.set('l1',['Aadhaar card scan']);
   // From the waiting list it is refused the same way.
   await assert.rejects(service.personFormSave(hr,{action:'send',ids:[out.id]}),error=>error.status===409&&/Aadhaar card scan/.test(error.message));
-  // Keep in waiting list is never stopped by a missing scan.
+  // Other employees remain eligible.
   assert.equal((await service.personFormSave(hr,{person:'l2',line:1,form:null,fields:{uan:'100200300401'}})).waiting,true);
   // The scans uploaded: the OTP goes out.
   missing.clear();
   const done=await service.personFormSave(hr,{action:'send',ids:[out.id]});
   assert.equal(done.batches.length,1);assert.equal(sent.length,1);
+});
+
+test('complete mandatory details are required before keep, bulk send and verification',async()=>{
+  const missing=new Map();
+  const {service,requests,otpOf,updates}=fake({required:MANDATORY_FIELDS,scans:{lacking:async()=>missing}});
+  const complete={fatherName:'Sample Parent',department:'Mining',joiningDate:'2022-05-01',dob:'1987-03-01',mobile:'9000000001',emergency:'9000000002',marital:'Married',address:'Sample Road',district:'Nagpur',state:'Maharashtra',pin:'440001',aadhaar:'234567890124',uan:'100200300400',bankName:'State Bank',accountNo:'30123456789',ifscCode:'SBIN0001234',branch:'Nagpur',nomineeName:'Sample Nominee',nomineeRelation:'Wife',identMark:'Scar',refType:'Walk-in',refName:'Self',accommodation:'Self',local:'Local',workingHours:'8 hours',category:'Skilled',caste:'OBC'};
+
+  const input={person:'l2',line:1,form:null,fields:complete};
+  const save=input=>service.personFormSave(hr,input);
+  await assert.rejects(save({...input,fields:{...complete,branch:'N/A'}}),/Branch/);
+  assert.equal(requests.length,0);
+  const kept=await save(input);
+  missing.set('l2',['Candidate photo']);
+  await assert.rejects(save({action:'send',ids:[kept.id]}),/Candidate photo/);
+  missing.clear();
+  const {batches:[batch]}=await save({action:'send',ids:[kept.id]});
+  missing.set('l2',['Candidate photo']);
+  const result=await save({action:'verify',batch:batch.id,otp:otpOf(batch.id)});
+  assert.match(result.refused[0].reason,/Candidate photo/);
+  assert.equal(updates.length,0);
 });

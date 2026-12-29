@@ -17,7 +17,7 @@ import {editNext,otpWords,validTill,type OtpBatch,type OtpResult} from './Person
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
    A licence row has no stage: it is at the RHR. */
 type Stage='SITE'|'RHR'|'BACK';
-type Row={id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
+type Row={correction?:string;id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
 type Contact={name:string;mobile:string};
 type Approvers={site:string;siteHr:Contact|null;rhr:Contact[]};
 type Data={max:number;minutes:number;rows:Row[];batches:OtpBatch[];approvers?:Approvers[]};
@@ -30,8 +30,8 @@ type Props={grant:string;refresh:number;open:(spec:ListSpec)=>void;onSaved:()=>v
 const FORM_WORDS:WaitingWords={twoSteps:true,title:'Waiting for OTP: Site HR and RHR',sub:'Changes of the employee form, not saved until the OTP of the RHR',get:'person-form?waiting=1',post:'person-form',print:'person-form-waiting',what:'What will change',otpName:'pform-list-otp-',
   empty:'Nothing is waiting. A change made on an employee\'s form comes here until the RHR\'s OTP is entered.',note:'at the OTP an employee whose details were changed meanwhile is named and stays in this list.',done:otpWords};
 /* A row can be ticked to ask its OTP (not out yet, not sent back), or to send it back by the Site HR or the RHR. */
-const tickable=(row:Row)=>(!row.batch&&row.stage!=='BACK')||Boolean(row.mayReject);
-const stageChip=(row:Row)=>row.stage==='BACK'?<span className="dash-chip bad" title={row.note}>{row.note||'Sent back'}</span>
+const tickable=(row:Row)=>!row.correction&&((!row.batch&&row.stage!=='BACK')||Boolean(row.mayReject));
+const stageChip=(row:Row)=>row.correction?<span className="dash-chip bad">Correction required. {row.correction}</span>:row.stage==='BACK'?<span className="dash-chip bad" title={row.note}>{row.note||'Sent back'}</span>
   :row.batch?<span className="dash-chip good">{row.stage==='SITE'?'Site HR OTP sent':'OTP sent'}</span>
   :row.note?<span className="dash-chip bad" title={row.note}>Not saved: {row.note}</span>
   :row.stage==='SITE'?<span className="dash-chip warn">Waiting for Site HR's OTP{row.siteHr?` (${row.siteHr})`:''}</span>
@@ -76,7 +76,7 @@ const SHOW=['All employees','Drivers and operators','Drivers','Operators','Other
 type Show=typeof SHOW[number];
 const inShow=(row:Row,show:Show)=>show==='All employees'||(show==='Drivers and operators'?row.group==='Driver'||row.group==='Operator':show==='Drivers'?row.group==='Driver':show==='Operators'?row.group==='Operator':row.group!=='Driver'&&row.group!=='Operator');
 const REGION_ORDER=['WCL','NCL'];
-const tally=(rows:Row[])=>({all:rows.length,siteHr:rows.filter(row=>!row.batch&&row.stage==='SITE').length,rhr:rows.filter(row=>!row.batch&&row.stage!=='SITE'&&row.stage!=='BACK').length,
+const tally=(rows:Row[])=>({all:rows.length,siteHr:rows.filter(row=>!row.correction&&!row.batch&&row.stage==='SITE').length,rhr:rows.filter(row=>!row.correction&&!row.batch&&row.stage!=='SITE'&&row.stage!=='BACK').length,
   sent:rows.filter(row=>row.batch).length,back:rows.filter(row=>row.stage==='BACK').length,drivers:rows.filter(row=>row.group==='Driver').length,operators:rows.filter(row=>row.group==='Operator').length});
 function StepTable({title,first,keys,rowsOf,chosen,pick,print}:{title:string;first:string;keys:string[];rowsOf:(key:string)=>Row[];chosen:string;pick:(key:string)=>void;print:string}){
   const cells=(rows:Row[])=>{const t=tally(rows);return <><td>{t.all}</td><td>{t.drivers}</td><td>{t.operators}</td><td>{t.siteHr}</td><td>{t.rhr}</td><td>{t.sent}</td><td>{t.back}</td></>;};
@@ -98,7 +98,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
       setTicked(current=>new Set([...current].filter(id=>out.rows.some(row=>row.id===id&&tickable(row)))));}).catch(()=>{if(live)setData(null);});
     return()=>{live=false;};
   },[grant,refresh,again,words.get]);
-  const allFree=useMemo(()=>(data?.rows||[]).filter(row=>!row.batch&&row.stage!=='BACK'),[data]);
+  const allFree=useMemo(()=>(data?.rows||[]).filter(row=>!row.correction&&!row.batch&&row.stage!=='BACK'),[data]);
   if(!data)return null;
   // What the Show box, the region and the site pressed leave: the employee list, Tick all and the OTP act on these only.
   const byRegion=data.rows.some(row=>row.region),kind=data.rows.filter(row=>inShow(row,show));
@@ -116,12 +116,12 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
   }
   const tick=(id:string,on:boolean)=>setTicked(current=>{const next=new Set(current);if(on)next.add(id);else next.delete(id);return next;});
   const send=()=>void act('send',{action:'send',ids:[...ticked].filter(id=>free.some(row=>row.id===id))},out=>{
-    const lists=(out as {batches:OtpBatch[]}).batches;
-    setSaid(`OTP sent on Telegram: ${lists.map(one=>`${one.step==='SITE'?'Site HR ':''}${one.sentTo.join(' / ')} for ${one.count} employee${one.count===1?'':'s'}`).join('; ')}. Enter ${lists.length>1?'each OTP':'the OTP'} below. Nothing is saved until then.`);
+    const {batches:lists,refused=[]}=out as {batches:OtpBatch[];refused?:OtpResult["refused"]};
+    setSaid(`OTP sent on Telegram: ${lists.map(one=>`${one.step==='SITE'?'Site HR ':''}${one.sentTo.join(' / ')} for ${one.count} employee${one.count===1?'':'s'}`).join('; ')}. Enter ${lists.length>1?'each OTP':'the OTP'} below. Nothing is saved until then.`+refused.map(one=>" Excluded "+one.code+" "+one.reason).join(" "));
     setTicked(new Set());reload();});
   const verify=(batch:OtpBatch)=>void act('verify:'+batch.id,{action:'verify',batch:batch.id,otp:otps[batch.id]||''},out=>{
     const result=out as OtpResult&{forwarded?:{code:string;name:string;rhr:string[]}[]};
-    setSaid(result.forwarded?.length?forwardedWords({forwarded:result.forwarded}):words.done(result));setOtps(current=>({...current,[batch.id]:''}));reload();if(result.saved.length)onSaved();});
+    setSaid(result.forwarded?.length?forwardedWords({forwarded:result.forwarded})+result.refused.map(one=>" Excluded "+one.code+" "+one.reason).join(" "):words.done(result));setOtps(current=>({...current,[batch.id]:''}));reload();if(result.saved.length)onSaved();});
   const sendBack=(ids:string[])=>void act('reject',{action:'reject',ids,reason},out=>{
     const done=(out as {sentBack:{code:string;name:string}[]}).sentBack;
     setSaid(`Sent back to who filled it, with the reason: ${done.map(one=>`${one.code} ${one.name}`).join(', ')}. It stays in this list as Sent back until it is corrected on the form.`);

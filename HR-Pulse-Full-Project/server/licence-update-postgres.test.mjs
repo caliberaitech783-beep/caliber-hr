@@ -219,15 +219,20 @@ export async function licenceUpdateScenario(pool){
   assert.ok((await scansOf(naresh)).missing.includes('Aadhaar card scan'));
   // 29 Dec 2026: the bank passbook scan is asked of everybody too.
   assert.ok((await scansOf(naresh)).missing.includes('Bank passbook scan'));
-  const keptN=await psave(editor,{person:naresh,line:nForm.line,form:nForm.form,send:true,fields:{uan:'100200300400',refType:'Walk-in',refName:'Self'}});
-  assert.ok(keptN.waiting&&!keptN.batch,'kept, and no OTP while the scans are missing');
-  assert.match(keptN.notSent,/CMPL104 Naresh Uike: Aadhaar card scan/);
-  await assert.rejects(psave(editor,{action:'send',ids:[keptN.id]}),{status:409});
+  const complete={fatherName:'Sample Parent',department:'Mining',joiningDate:'2022-05-01',dob:'1987-03-01',mobile:'9000000001',emergency:'9000000002',marital:'Married',address:'Sample Road',district:'Nagpur',state:'Maharashtra',pin:'440001',aadhaar:'234567890124',uan:'100200300400',bankName:'State Bank',accountNo:'30123456789',ifscCode:'SBIN0001234',branch:'Nagpur',nomineeName:'Sample Nominee',nomineeRelation:'Wife',identMark:'Scar',refType:'Walk-in',refName:'Self',accommodation:'Self',local:'Local',workingHours:'8 hours',category:'Skilled',caste:'OBC'};
+  const inputN={person:naresh,line:nForm.line,form:nForm.form,send:true,fields:complete};
+  await assert.rejects(psave(editor,inputN),/Aadhaar card scan/);
+  await psave(editor,{...inputN,action:'draft',fields:{fatherName:'Sample Parent'}});
+  assert.deepEqual((await pform(naresh)).draft,{fatherName:'Sample Parent'});
+  assert.equal((await service.personForm(viratEdit,new URLSearchParams({person:naresh}))).draft,null);
+  assert.equal((await pform(naresh)).waiting,null);
   await uploadScans(naresh);await uploadScans(id(103));
-  keptN.batch=(await psave(editor,{action:'send',ids:[keptN.id]})).batches[0];
+  await assert.rejects(psave(editor,{...inputN,fields:{...complete,branch:'N/A'}}),/Branch/);
+  const keptN=await psave(editor,inputN);
+  assert.equal((await pform(naresh)).draft,null);
   assert.ok(keptN.batch?.id,'the scans uploaded: its OTP asked');
   clock+=1_000;
-  const kForm=await pform(id(103)),keptK=await psave(editor,{person:id(103),line:kForm.line,form:kForm.form,fields:{uan:'100200300401'}});
+  const kForm=await pform(id(103)),keptK=await psave(editor,{person:id(103),line:kForm.line,form:kForm.form,fields:{...complete,uan:'100200300401',aadhaar:'234567890130',accountNo:'30123456780'}});
   assert.ok(keptK.waiting&&!keptK.batch,'kept only');
   assert.equal(await uanOf(104),null,'nothing is written before the OTP');
   const textN=await formOtp(keptN.batch.id);

@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronsRight,FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
-import {fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
+import {placeholder,fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
 import PersonScans,{type ScanCount} from './PersonScans';
 
 /* The employee's form on the person card of HR Analytics (owner, 21 Dec 2026: "the joining form should get directly
@@ -15,8 +15,8 @@ import PersonScans,{type ScanCount} from './PersonScans';
 type Values=Record<string,string>;
 type Status={status:string;absent:number;lastPresent:string;note:string};
 export type OtpBatch={id:string;step?:'SITE'|'RHR';sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
-type Waiting={id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Values;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
-type View={person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
+type Waiting={correction?:string;id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Values;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
+type View={approved?:boolean;draft?:Values;staleDraft?:boolean;person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 type Kept={waiting:true;id:string;stage?:'SITE'|'RHR';siteHr?:string|null;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
 export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
 /** The clock time an OTP is valid till, in India. */
@@ -51,23 +51,15 @@ const BLOCKS:{title:string;fields:Box[]}[]=[
   {title:'Nominee and reference',fields:[['nomineeName','Nominee name',{max:80}],['nomineeRelation','Nominee relation',{max:80,hints:'relations'}],['nomineeAadhaar','Nominee Aadhaar number',{max:12,hint:'12 digits',digits:true}],['nomineeDob','Nominee DOB',{date:true}],
     ['refType','Reference type',{list:'refType'}],['refName','Reference name',{max:80,hint:'Name, and Employee ID if an employee'}]]},
 ];
-/* 29 Dec 2026 ("Live checks, duplicate check, section strip, review; wrong values stop the OTP"):
-   - a typed box is judged as it is typed, by the rule the server saves with (fieldProblem, pairProblems): a wrong box
-     is red and says why. A wrong box that is being changed stops Keep and Send OTP; a wrong value already on record is
-     only said ("On record: …"), as the server judges only what is changed;
-   - Aadhaar, UAN and account no. already on another employee stop too (the server looks, DUP); the mobile only warns;
-   - a strip of the blocks with what each still lacks, and "Show only missing";
-   - the changed boxes are listed, was → now, above the buttons.
-   A blank mandatory box still stops nothing (26 Dec 2026). */
 const DUP=['aadhaar','uan','accountNo','mobile'];
 const BOXES=BLOCKS.flatMap(block=>block.fields.filter((box):box is [Field,string,Opt]=>box.length===3));
-const PICKED=new Set(BOXES.filter(box=>box[2].list).map(box=>box[0])),DATED=new Set(BOXES.filter(box=>box[2].date).map(box=>box[0]));
+const DATED=new Set(BOXES.filter(box=>box[2].date).map(box=>box[0]));
 const said=(field:Field,value:string)=>DATED.has(field)&&/^\d{4}-\d{2}-\d{2}$/.test(value)?`${value.slice(8)}-${value.slice(5,7)}-${value.slice(0,4)}`:value;
 type Dup={value:string;stop:boolean;message:string};
 const TYPED=[...BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>box[0])),'resident'];
 const SKILLS=['Highly Skilled','Skilled','Semi-skilled','Unskilled'],RELATIONS=['Wife','Husband','Father','Mother','Son','Daughter','Brother','Sister'];
 /* Is the box filled? Category only as one of the four skills (a workbook's "Contract" or "Driver" is asked again). */
-const filled=(field:Field,value:string)=>field==='category'?SKILLS.includes(value.trim()):Boolean(value.trim());
+const filled=(field:Field,value:string)=>field==='category'?SKILLS.includes(value.trim()):!placeholder(value);
 const ageOf=(dob:string,today:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(dob)||!today)return '';const years=Number(today.slice(0,4))-Number(dob.slice(0,4))-(today.slice(5)<dob.slice(5)?1:0);return years>=0&&years<120?years+' years':'';};
 /* Every designation of both department masters, once each, for the list under the Designation box. */
 const once=(names:string[])=>[...new Map(names.map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
@@ -85,7 +77,7 @@ const SHORT:Record<string,string>={'Contact and address':'Contact','Identity and
    boxes, checks and server calls. onKeptNext: "Keep and open next employee". keeper: the page keeps the typed boxes
    through it when the user leaves ("Keep in waiting list" of its question); it answers what was kept, or '' when not. */
 export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft,page,onKeptNext,keeper,onCount}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void;
-  page?:boolean;onKeptNext?:(message:string)=>void;keeper?:{current:null|(()=>Promise<string>)};onCount?:(filled:number,total:number)=>void}){
+  page?:boolean;onKeptNext?:(message:string)=>void;keeper?:{current:null|(()=>Promise<string>)};onCount?:(filled:number,total:number,approved:boolean)=>void}){
   const root=useRef<HTMLElement|null>(null),count=useRef(onCount);count.current=onCount;
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [dups,setDups]=useState<Record<string,Dup>>({}),[onlyMissing,setOnlyMissing]=useState(false),blockAt=useRef<Record<string,HTMLElement|null>>({});
@@ -99,21 +91,25 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     api<Status>(grant,'person-form?status=1&person='+encodeURIComponent(person)).then(out=>{if(live&&out&&typeof out.status==='string')setStatus(out);}).catch(()=>{if(live)setStatus({status:'Not known',absent:0,lastPresent:'',note:'The attendance could not be read just now.'});});
     return()=>{live=false;};},[grant,person,again]);
   useEffect(()=>{
-    let live=true;setBusy('load');setProblem('');setView(null);setTyped(null);setEditing(false);
-    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');
+    let live=true;setBusy('load');setScans(null);setProblem('');setView(null);setTyped(null);setEditing(false);
+    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(out.draft||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');
+      if(out.draft&&out.waiting?.mayEdit)setEditing(true);
       if(editNext.person===person){editNext.person='';setEditing(Boolean(out.waiting?.mayEdit));}})
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     return()=>{live=false;};
   },[grant,person,again]);
   const changed=useMemo(()=>view&&typed?Object.keys(typed).filter(field=>(typed[field]||'').trim()!==(view.values[field]||'')):[],[view,typed]);
-  useEffect(()=>{if(view&&typed&&(!view.waiting||view.waiting.stage==='BACK'))tell.current?.(Object.fromEntries(changed.map(field=>[field,typed[field]])));},[view,typed,changed]);
+  useEffect(()=>{if(view&&typed){
+    const original={...view.values,...view.waiting?.values,...view.draft};
+    tell.current?.(Object.fromEntries(Object.keys(typed).filter(field=>typed[field]!==original[field]).map(field=>[field,typed[field]])));
+  };},[view,typed,changed]);
   const set=(field:Field,value:string)=>setTyped(current=>current?{...current,[field]:value}:current);
   const rhr=view?.rhr?.join(' / ')||'the RHR',wait=view?.waiting||null,sentBack=wait?.stage==='BACK';
   /* Who gives the OTPs of this login's change: the Site HR first for the site's HR team, then the RHR. */
   const chain=view?.siteHr?`the Site HR's OTP (${view.siteHr}), then the RHR's (${rhr})`:`the OTP of ${rhr}`;
   /* The form's two buttons: keep the change in the waiting list, or keep it and ask its OTP at once. Nothing is saved yet. */
   async function keep(send:boolean):Promise<string>{
-    if(!view||!typed)return '';
+    if(!view||!typed||off||blocked)return '';
     setProblem('');
     if(!changed.length){setProblem('Make a change before saving.');return '';}
     setBusy(send?'send':'keep');
@@ -139,43 +135,50 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   /* What is wrong with each typed box, in words. */
   const wrong=useMemo(()=>{
     const out:Record<string,string>={};if(!view||!typed)return out;
-    for(const [field] of BOXES){const value=(typed[field]||'').trim();if(value&&!PICKED.has(field)){const why=fieldProblem(field,value,view.today);if(why)out[field]=why;}}
+    for(const [field] of BOXES){const value=(typed[field]||'').trim();if(value){const why=field==='workingHours'&&view.workingHours?.length&&!view.workingHours.includes(value)?'Choose duty hours from the list.':fieldProblem(field,value,view.today);if(why)out[field]=why;}}
     for(const [field,why] of Object.entries(pairProblems(typed)))if(!out[field])out[field]=why;
     return out;
   },[view,typed]);
   /* The numbers being changed that are worth asking the server about: who already holds them. */
-  const askKey=useMemo(()=>open&&typed?JSON.stringify(Object.fromEntries(DUP.filter(field=>changed.includes(field)&&!wrong[field]&&(typed[field]||'').trim()).map(field=>[field,typed[field].trim()]))):'{}',[open,typed,changed,wrong]);
+  const [checked,setChecked]=useState('');
+  const askKey=useMemo(()=>typed?JSON.stringify(Object.fromEntries(DUP.filter(field=>(changed.includes(field)||view?.mandatory?.includes(field))&&!wrong[field]&&(typed[field]||'').trim()).map(field=>[field,typed[field].trim()]))):'{}',[view,typed,changed,wrong]);
   useEffect(()=>{
-    if(askKey==='{}'){setDups({});return;}
+    setChecked('');if(askKey==='{}'){setDups({});return;}
     let live=true;const fields=JSON.parse(askKey) as Values;
     const timer=setTimeout(()=>{api<{duplicates?:Record<string,{stop:boolean;message:string}>}>(grant,'person-form','POST',{action:'check',person,fields},30_000)
-      .then(out=>{if(live)setDups(Object.fromEntries(Object.entries(out?.duplicates||{}).filter(([field,hit])=>field in fields&&hit&&typeof hit.message==='string').map(([field,hit])=>[field,{value:fields[field],stop:Boolean(hit.stop),message:hit.message}])));})
-      .catch(()=>{/* The server looks again when the change is kept: an unread answer stops nothing here. */});},500);
+      .then(out=>{if(live&&out.duplicates){setChecked(askKey);setDups(Object.fromEntries(Object.entries(out?.duplicates||{}).filter(([field,hit])=>field in fields&&hit&&typeof hit.message==='string').map(([field,hit])=>[field,{value:fields[field],stop:Boolean(hit.stop),message:hit.message}])));}})
+      .catch(()=>{if(live)setProblem('Duplicate check failed. Reopen the form to retry.');});},500);
     return()=>{live=false;clearTimeout(timer);};
   },[grant,person,askKey]);
-  const dupOf=(field:Field)=>{const hit=dups[field];return hit&&typed&&hit.value===(typed[field]||'').trim()&&changed.includes(field)?hit:null;};
+  const dupOf=(field:Field)=>{const hit=dups[field];return hit&&typed&&hit.value===(typed[field]||'').trim()?hit:null;};
   /* Does the wrong box stop the change? Only when it, or the box it is judged against, is being changed. */
-  const stopping=(field:Field)=>Boolean(wrong[field])&&(changed.includes(field)||changed.includes(PAIRED_FIELDS[field]||''))||Boolean(dupOf(field)?.stop);
-  const stops=open?BOXES.map(box=>box[0]).filter(stopping):[];
-  /* Mandatory (26 Dec 2026): a star on the box; blank, it is orange and listed. It never stops Keep or Send OTP. */
+  const stopping=(field:Field)=>Boolean(wrong[field])&&(view?.mandatory?.includes(field)||changed.includes(field)||changed.includes(PAIRED_FIELDS[field]||''))||Boolean(dupOf(field)?.stop);
+  const stops=BOXES.map(box=>box[0]).filter(stopping);
+  /* Mandatory (26 Dec 2026): a star on the box; blank, it is orange and listed. Required for both waiting and approval. */
   const must=new Set(view?.mandatory||[]),need=(field:Field)=>must.has(field);
   const lists:Record<string,string[]>={...(view?.lists||{}),workingHours:view?.workingHours||[],refType:view?.referenceTypes||[]};
   const hints:Record<string,string[]>={designations:DESIGNATIONS,departments:DEPARTMENTS,relations:RELATIONS,caste:view?.lists?.caste||[]};
   const labels=new Map(BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>[box[0],box[1]] as const)));
-  const lic=view?.licence||null,licMissing=lic?[...(lic.dlNo?[]:['Licence number']),...(lic.dlTillLabel?[]:['Licence validity'])]:[];
+  const lic=view?.licence||null,licMissing=lic?[...(!placeholder(lic.dlNo)?[]:['Licence number']),...(!placeholder(lic.dlTillLabel)?[]:['Licence validity'])]:[];
   const scanStop=Boolean(scans?.missing.length),scanWords=(scans?.missing||[]).join(', ').replace(/, ([^,]*)$/,' and $1');
-  const missing=view&&typed?[...(scans?.missing||[]),...[...must].filter(field=>labels.has(field)&&!filled(field,typed[field]||'')).map(field=>labels.get(field)!),...licMissing]:[];
+  const identity=[...(placeholder(view?.person.code)?['Employee ID']:[]),...(placeholder(view?.person.name)?['Employee name']:[])];
+  const lacks=(field:string)=>!filled(field,typed?.[field]||'')||stopping(field);
+  const missing=view&&typed?[...identity,...(scans?.missing||[]),...[...must].filter(field=>labels.has(field)&&lacks(field)).map(field=>labels.get(field)!),...licMissing]:[];
   const total=[...must].filter(field=>labels.has(field)).length+2+(lic?2:0)+(scans?.total||0);
   const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>;
   /* The full page: what is still missing, block by block, each with where its box is. */
-  const lacking=view&&typed?[...(scans?.missing||[]).map(label=>({label,group:'Scan documents',at:'.dash-pform-scans'})),
-    ...BLOCKS.flatMap(block=>block.fields.filter((one):one is [Field,string,Opt]=>one.length===3&&must.has(one[0])&&!filled(one[0],typed[one[0]]||'')).map(one=>({label:one[1],group:block.title,at:`[data-field="${one[0]}"]`}))),
+  const lacking=view&&typed?[...identity.map(label=>({label,group:'Employee Master',at:'.dash-pform-grid'})),...(scans?.missing||[]).map(label=>({label,group:'Scan documents',at:'.dash-pform-scans'})),
+    ...BLOCKS.flatMap(block=>block.fields.filter((one):one is [Field,string,Opt]=>one.length===3&&must.has(one[0])&&lacks(one[0])).map(one=>({label:one[1],group:block.title,at:`[data-field="${one[0]}"]`}))),
     ...licMissing.map(label=>({label,group:'Licence',at:'.dash-pform-lic'}))]:[];
   const goTo=(at:string)=>{const node=root.current?.querySelector<HTMLElement>(at);if(!node)return;node.scrollIntoView?.({behavior:'smooth',block:'center'});
     node.classList.add('pf-flash');setTimeout(()=>node.classList.remove('pf-flash'),1500);node.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled)')?.focus({preventScroll:true});};
   const ready=Boolean(view&&typed&&scans),doneCount=total-missing.length;
-  useEffect(()=>{if(ready)count.current?.(doneCount,total);},[ready,doneCount,total]);
-  if(keeper)keeper.current=open&&changed.length&&!stops.length&&!busy?()=>keep(false):null;
+
+  const checking=askKey!=='{}'&&checked!==askKey;
+  const blocked=!ready||!must.size||missing.length>0||stops.length>0||checking||Boolean(view?.person.gone);
+  const approved=Boolean(view?.approved&&!changed.length&&!wait&&!blocked);
+  useEffect(()=>{if(ready)count.current?.(doneCount,total,approved);},[ready,doneCount,total,approved]);
+  if(keeper)keeper.current=!off&&changed.length&&!blocked?()=>keep(false):null;
   function box([field,label,o]:[Field,string,Opt]){
     if(!view||!typed)return null;
     const value=typed[field]||'',req=need(field),blank=req&&!filled(field,value),locked=off||Boolean(o.lock&&view.values[field]);
@@ -205,16 +208,17 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       </div>}
       {wait&&!sentBack&&<div className="dash-pform-wait" role="group" aria-label={wait.stage==='SITE'?'Waiting for Site HR\'s OTP':'Waiting for RHR\'s OTP'}>
         <p><b>{wait.stage==='SITE'?'Waiting for the Site HR\'s OTP (1st OTP), then the RHR\'s.':`Waiting for RHR's OTP (${rhr}).`}</b> {wait.fields.join(', ')} · asked by {wait.requestedBy} on {wait.at}. The boxes below show the change; it is not in the Employee Master yet.</p>
+        {wait.correction&&<p className="warn">Correction required. {wait.correction}</p>}
         {wait.note&&<p className="warn">Not saved at the last OTP: {wait.note}</p>}
         {edit?<p><b>Editing this change.</b> Correct the boxes below, then press Save changes or send the OTP. The corrected change takes the place of this one; nothing is in the Employee Master until the OTP.</p>
         :wait.batch?<div className="dash-lic-otp">
           <p><ShieldCheck aria-hidden="true"/><span>{wait.batch.step==='SITE'?'1st OTP (Site HR) sent to':'OTP sent to'} <b>{wait.batch.sentTo.join(' / ')}</b> on Telegram, valid till {validTill(wait.batch.expires)}.{wait.batch.count>1?` It is one list of ${wait.batch.count} employees: the OTP saves all of them.`:''}{!wait.batch.mine?` Only ${wait.batch.requestedBy}, who asked, or ${wait.batch.step==='SITE'?'the Site HR':'the RHR'} can enter it.`:''}</span></p>
           {wait.batch.mine&&<><input aria-label="OTP from the RHR" inputMode="numeric" autoComplete="off" name={'pform-otp-'+wait.batch.id} maxLength={6} placeholder="6 digits" value={otp} disabled={Boolean(busy)} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/>
-            <button type="button" className="dash-lic-go" disabled={Boolean(busy)||otp.length!==6} onClick={()=>void act('verify',{action:'verify',batch:wait.batch!.id,otp},out=>onSaved(otpWords(out as OtpResult)))}>{busy==='verify'?'Saving…':wait.batch.step==='SITE'?'Verify and send to RHR':'Verify and save'}</button>
+            <button type="button" className="dash-lic-go" disabled={Boolean(busy)||blocked||!!wait.correction||otp.length!==6} onClick={()=>void act('verify',{action:'verify',batch:wait.batch!.id,otp},out=>onSaved(otpWords(out as OtpResult)))}>{busy==='verify'?'Saving…':wait.batch.step==='SITE'?'Verify and send to RHR':'Verify and save'}</button>
             <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:wait.batch!.id},reload)}>Cancel this request</button></>}
         </div>:<div className="dash-pform-foot">
           {wait.mayEdit&&<button type="button" disabled={Boolean(busy)} onClick={()=>setEditing(true)}><Pencil aria-hidden="true"/>Edit details</button>}
-          <button type="button" className="dash-lic-go" disabled={Boolean(busy)} onClick={()=>void act('send',{action:'send',ids:[wait.id]},reload)}><Send aria-hidden="true"/>{busy==='send'?'Sending…':wait.stage==='SITE'?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+          <button type="button" className="dash-lic-go" disabled={Boolean(busy)||blocked||!!wait.correction} onClick={()=>void act('send',{action:'send',ids:[wait.id]},reload)}><Send aria-hidden="true"/>{busy==='send'?'Sending…':wait.stage==='SITE'?'Send OTP to Site HR':'Send OTP to RHR'}</button>
           <span>{wait.stage==='SITE'?'Or send it with others of this site from "Waiting for OTP" under Serial No. 1: one OTP of the Site HR for all ticked.':'Or send it with others from "Waiting for OTP" under Serial No. 1.'}</span></div>}
         {!edit&&wait.mayReject&&(backing?<div className="dash-lic-otp" role="group" aria-label="Send back with a reason">
           <input aria-label="Reason for sending back" maxLength={300} placeholder="Reason (needed)" value={reason} disabled={Boolean(busy)} onChange={event=>setReason(event.target.value)}/>
@@ -232,7 +236,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const needBox=view&&typed?<>
       <div className="dash-pform-need" role="group" aria-label="Mandatory boxes">
         <b>Mandatory filled {total-missing.length} / {total}</b>
-        <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP. The scans are needed before Send OTP.</span>
+        <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> and required scans must be complete and valid before waiting list or OTP.</span>
       </div>
   </>:null;
   const strip=view&&typed?<>
@@ -274,12 +278,18 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   </>:null;
   const foot=view&&typed?<>
       <div className="dash-pform-foot">
-        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||stops.length>0||scanStop} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true).then(message=>{if(message)onSaved(message);})}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
-          <button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false).then(message=>{if(message)onSaved(message);})}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
-          {page&&onKeptNext&&!edit&&<button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false).then(message=>{if(message)onKeptNext(message);})}><ChevronsRight aria-hidden="true"/>Keep and open next employee</button>}
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||blocked} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true).then(message=>{if(message)onSaved(message);})}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+          <button type="button" disabled={off||!changed.length||blocked} onClick={()=>void keep(false).then(message=>{if(message)onSaved(message);})}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
+          {page&&onKeptNext&&!edit&&<button type="button" disabled={off||!changed.length||blocked} onClick={()=>void keep(false).then(message=>{if(message)onKeptNext(message);})}><ChevronsRight aria-hidden="true"/>Keep and open next employee</button>}
           {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
-        {open&&scanStop&&<span className="warn">Send OTP waits for the {scanWords}. Keep in waiting list is allowed.</span>}
+        {open&&<button type="button" disabled={off||!changed.length} onClick={()=>void act('draft',{action:'draft',person,line:view.line,form:view.form,request:wait?.id||null,fields:Object.fromEntries(changed.map(field=>[field,typed[field]]))},()=>onSaved('Private draft saved. Employee Master and approvals are unchanged.'))}>Save as draft</button>}
+        {view.staleDraft&&<span className="warn">The employee or request changed. Your older draft was not applied.</span>}
+        {view.draft&&<span>Private draft restored</span>}
+        {lacking.length>0&&<button type="button" onClick={()=>goTo(lacking[0].at)}>Go to first missing item</button>}
+        {!scans&&<span>Waiting for required scan checks.</span>}
+        {checking&&<span>Waiting for duplicate checks.</span>}
+        {open&&scanStop&&<span className="warn">Waiting list and OTP require the {scanWords}.</span>}
         {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
       </div>
   </>:null;
@@ -298,7 +308,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       {lacking.length?<ul className="pf-lack">{lacking.map((one,index)=><li key={one.at+one.label}>{(index===0||lacking[index-1].group!==one.group)&&<small>{one.group}</small>}
         <button type="button" title="Go to this box" onClick={()=>{if(onlyMissing&&!root.current?.querySelector(one.at))setOnlyMissing(false);setTimeout(()=>goTo(one.at),0);}}>{one.label}</button></li>)}</ul>
         :<p className="pf-allok">Nothing missing.</p>}
-      <p className="pf-rule">Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP. The scans are needed before Send OTP.</p>
+      <p className="pf-rule">Boxes with <b className="req" aria-hidden="true">*</b> and required scans must be complete and valid before waiting list or OTP.</p>
       </div>
       <h5>This change</h5>
       {waits}

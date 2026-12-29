@@ -11,7 +11,7 @@ afterEach(()=>{vi.unstubAllGlobals();personList.people=[];});
 const grant='a'.repeat(43);
 const PEOPLE=[['p1','CMLL90001','SAMPLE DRIVER ONE'],['p2','CMLL90002','SAMPLE DRIVER TWO'],['p3','CMLL90003','SAMPLE DRIVER THREE']] as const;
 const MANDATORY=['fatherName','designation','mobile','refName'];
-function server({form=true}:{form?:boolean}={}){
+function server({form=true,short=false}:{form?:boolean;short?:boolean}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];const kept=new Set<string>();
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
@@ -23,10 +23,11 @@ function server({form=true}:{form?:boolean}={}){
       return Response.json({title:'Excel import in HR · Dhoptala OB 2nd',columns:[{key:'code',label:'Employee code'},{key:'name',label:'Name'},{key:'missing',label:'Still missing'}],total:3,
         rows:PEOPLE.map(([id,code,name],index)=>({code,name,designation:'TIPPER DRIVER',missing:index===2?'Nothing missing: save the form once':'Father\'s name, Mobile number',open:{k:'person',id}}))});
     }
+    if(url.includes('person-scans'))return Response.json({missing:[],aadhaar:null,bank:null});
     if(url.includes('person-form')&&ask.get('waiting'))return Response.json({rows:[...kept].map(person=>({person,batch:null})).concat([{person:'p3',batch:'b9'}] as never)});
     if(url.includes('person-form')&&ask.get('status'))return Response.json({status:'Working',absent:0,lastPresent:'',note:''});
     if(url.includes('person-form')&&method==='GET'){const one=PEOPLE.find(person=>person[0]===ask.get('person'))!;
-      return Response.json({mandatory:MANDATORY,lists:{},person:{id:one[0],code:one[1],name:one[2],site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},values:{designation:'TIPPER DRIVER'},line:3,form:null,referenceTypes:[],workingHours:[],today:'2026-12-29',rhr:['Virat Singh'],waiting:null});}
+      return Response.json({mandatory:short?["fatherName","designation"]:MANDATORY,lists:{},person:{id:one[0],code:one[1],name:one[2],site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},values:{designation:'TIPPER DRIVER'},line:3,form:null,referenceTypes:[],workingHours:[],today:'2026-12-29',rhr:['Virat Singh'],waiting:null});}
     if(url.includes('person-form')&&body?.action==='check')return Response.json({duplicates:{}});
     if(url.includes('person-form')){kept.add(String(body?.person));return Response.json({waiting:true,id:'r1',code:'CMLL90001',name:'SAMPLE DRIVER ONE',fields:['Father\'s name'],rhr:['Virat Singh']});}
     return Response.json({});
@@ -46,20 +47,20 @@ it('a name pressed in a list opens the full page with the employees of that list
   expect(within(people).getAllByRole('button').filter(button=>button.className==='pf-pl').length).toBe(3);
   expect(people.textContent).toContain('2 missing');expect(people.textContent).toContain('Nothing missing');
   // Who waits for an OTP is marked from the waiting list.
-  await waitFor(()=>expect(within(people).getByText('Waiting OTP',{selector:'em'})).toBeTruthy());
+  await waitFor(()=>expect(within(people).getByText('Waiting RHR OTP',{selector:'em'})).toBeTruthy());
   const nav=within(full).getByRole('group',{name:'Move between employees'});
   expect(nav.textContent).toContain('Employee 1 of 3');
   expect((within(nav).getByRole('button',{name:'Previous'}) as HTMLButtonElement).disabled).toBe(true);
   // The form is in the middle, its count and buttons on the right.
   const side=await within(full).findByRole('group',{name:'Status of this employee\'s form'});
-  expect(within(side).getByRole('group',{name:'Mandatory boxes'}).textContent).toContain('Mandatory filled 3 / 6');
+  await waitFor(()=>expect(within(side).getByRole('group',{name:'Mandatory boxes'}).textContent).toContain('Mandatory filled 6 / 9'));
   expect(within(side).getByRole('button',{name:/Keep and open next employee/})).toBeTruthy();
   fireEvent.click(within(nav).getByRole('button',{name:'Next'}));
   await waitFor(()=>expect(opened(calls,'p2')).toBe(true));
   await waitFor(()=>expect(screen.getByRole('dialog',{name:'Employee form of SAMPLE DRIVER TWO'})).toBeTruthy());
   expect(within(screen.getByRole('group',{name:'Move between employees'})).getByText(/Employee 2 of 3/)).toBeTruthy();
   // The chips narrow the list on the left.
-  fireEvent.click(within(screen.getByRole('group',{name:'Which employees'})).getByRole('button',{name:/^Complete/}));
+  fireEvent.click(within(screen.getByRole('group',{name:'Which employees'})).getByRole('button',{name:/^Waiting OTP/}));
   expect(screen.getByRole('group',{name:'Employees of this list'}).querySelectorAll('.pf-pl').length).toBe(1);
 });
 
@@ -72,7 +73,7 @@ it('a line of Still missing goes to its box',async()=>{
 });
 
 it('leaving with boxes typed and not kept asks once: stay, leave without keeping, or keep in the waiting list',async()=>{
-  const calls=server();list();
+  const calls=server({short:true});list();
   fireEvent.click(await screen.findByRole('button',{name:'CMLL90001'}));
   const full=await page();
   fireEvent.change(await within(full).findByLabelText(/^Father's name/),{target:{value:'RAM SAMPLE'}});
@@ -99,7 +100,7 @@ it('leaving with boxes typed and not kept asks once: stay, leave without keeping
 });
 
 it('Keep and open next employee keeps the change and opens the next one of the list',async()=>{
-  const calls=server();list();
+  const calls=server({short:true});list();
   fireEvent.click(await screen.findByRole('button',{name:'CMLL90001'}));
   const full=await page();
   const button=()=>screen.getByRole('button',{name:/Keep and open next employee/}) as HTMLButtonElement;

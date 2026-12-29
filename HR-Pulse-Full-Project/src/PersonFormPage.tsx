@@ -12,7 +12,7 @@ import './person-form-page.css';
 
 /** One employee of the list on the left. missing / status come with the list the page was opened from, when it has them. */
 export type Listed={id:string;code:string;name:string;sub:string;missing?:number;status?:string;open:Record<string,string>};
-export type Mark='kept'|'otp'|'back';
+export type Mark='draft'|'site'|'correction'|'kept'|'otp'|'back';
 /* The list a name was pressed in (Update progress › Step 4), handed to the page that opens next. Emptied once read. */
 export const personList:{people:Listed[];title:string;back:string}={people:[],title:'',back:''};
 
@@ -31,18 +31,25 @@ export function listedFrom(rows:Record<string,unknown>[]):Listed[]{
 }
 
 const initials=(name:string)=>{const words=name.split(/\s+/).filter(Boolean);return ((words[0]?.[0]||'')+(words.length>1?words[words.length-1][0]:'')).toUpperCase();};
-const CHIPS=['All','Missing','Kept','Waiting OTP','Complete'] as const;
-const MARK:Record<Mark,[string,string]>={kept:['Kept','k'],otp:['Waiting OTP','w'],back:['Sent back','b']};
+const CHIPS=['All','Missing','Not started','Incomplete','Kept','Waiting OTP','Draft saved','Correction required','Sent back','Ready for approval','Complete'] as const;
+const MARK:Record<Mark,[string,string]>={draft:['Draft saved','k'],site:['Waiting Site HR OTP','w'],correction:['Correction required','b'],kept:['Kept','k'],otp:['Waiting RHR OTP','w'],back:['Sent back','b']};
 const STATUS:Record<string,string>={Completed:'d',Partly:'p','Not started':'k'};
 
 export default function PersonFormPage({back,where,people,at,marks,counts,go,close,nextRef,name,sub,chips,children}:{
-  back:string;where:string;people:Listed[];at:string;marks:Map<string,Mark>;counts:Map<string,[number,number]>;go:(one:Listed)=>void;close:()=>void;
+  back:string;where:string;people:Listed[];at:string;marks:Map<string,Mark>;counts:Map<string,[number,number,boolean]>;go:(one:Listed)=>void;close:()=>void;
   nextRef:{current:Listed|null};name:string;sub:string;chips?:ReactNode;children:ReactNode;
 }){
   const [find,setFind]=useState(''),[chip,setChip]=useState<typeof CHIPS[number]>('All'),[listOpen,setListOpen]=useState(false),list=useRef<HTMLDivElement|null>(null);
   /* What is known of each employee: the exact count once their form was opened here, else what the list said. */
   const lackOf=(one:Listed)=>{const count=counts.get(one.id);return count?count[1]-count[0]:one.missing;};
-  const passes=(one:Listed,which:typeof CHIPS[number])=>which==='All'||(which==='Missing'&&(lackOf(one)||0)>0)||(which==='Complete'&&lackOf(one)===0)||(which==='Kept'&&marks.get(one.id)==='kept')||(which==='Waiting OTP'&&marks.get(one.id)==='otp');
+  const state=(one:Listed)=>{
+    const mark=marks.get(one.id);
+    if(mark)return MARK[mark][0];
+    if(lackOf(one)===0&&counts.has(one.id))return counts.get(one.id)?.[2]?'Completed':'Ready for approval';
+    if(lackOf(one)===0)return 'Check form';
+    return one.status==='Not started'&&!counts.has(one.id)?'Not started':'Incomplete';
+  };
+  const passes=(one:Listed,which:typeof CHIPS[number])=>which==='All'||(which==='Missing'&&(lackOf(one)||0)>0)||(which==='Complete'&&state(one)==='Completed')||(which==='Waiting OTP'&&['site','otp'].includes(marks.get(one.id)||''))||which===state(one);
   const needle=find.trim();
   const shown=useMemo(()=>people.filter(one=>passes(one,chip)&&matchesSmartSearch(needle,one.code,one.name,one.sub)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,7 +81,7 @@ export default function PersonFormPage({back,where,people,at,marks,counts,go,clo
                 <span className="pf-mini">
                   {count?<><i aria-hidden="true"><u className={lack?'':'full'} style={{width:(count[1]?count[0]*100/count[1]:0)+'%'}}/></i><span>filled {count[0]} / {count[1]}</span></>
                     :lack===undefined?null:<span className={lack?'lack':'full'}>{lack?`${lack} missing`:'Nothing missing'}</span>}
-                  {mark?<em className={MARK[mark][1]}>{MARK[mark][0]}</em>:one.status?<em className={STATUS[one.status]||'k'}>{one.status}</em>:null}
+                  {mark?<em className={MARK[mark][1]}>{MARK[mark][0]}</em>:<em className={STATUS[state(one)]||'k'}>{state(one)}</em>}
                 </span></span></button>;})}
           {!shown.length&&<p className="pf-none">Nobody of this list matches.</p>}
         </div>

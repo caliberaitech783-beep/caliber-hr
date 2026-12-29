@@ -177,3 +177,5 @@ export function pairProblems(values = {}) {
 export const DUPLICATE_FIELDS = Object.freeze({aadhaar: 'stop', uan: 'stop', accountNo: 'stop', mobile: 'warn'});
 /** A number as it is compared between employees. */
 export const duplicateKey = (field, value) => field === 'mobile' ? phone(value) : text(value).replace(/[\s-]/g, '').toUpperCase();
+
+export const placeholder = value => /^(?:[-.—–\s]+|n[./ ]?a\.?|nil|null|none|unknown|not (?:set|available|applicable)|pending|0+)$/i.test(text(value)) || !text(value);

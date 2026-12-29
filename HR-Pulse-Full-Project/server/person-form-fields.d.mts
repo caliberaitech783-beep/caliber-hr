@@ -9,3 +9,5 @@ export function pairProblems(values: Record<string, string>): Record<string, str
 export const PAIRED_FIELDS: Readonly<Record<string, string>>;
 export const DUPLICATE_FIELDS: Readonly<Record<string, 'stop' | 'warn'>>;
 export function aadhaarValid(value: unknown): boolean;
+
+export function placeholder(value: unknown): boolean;

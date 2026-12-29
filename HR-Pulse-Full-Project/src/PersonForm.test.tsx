@@ -13,19 +13,20 @@ const values={designation:'TIPPER DRIVER',department:'',category:'',workingHours
 const MANDATORY=['fatherName','designation','joiningDate','dob','mobile','emergency','marital','address','district','state','pin','aadhaar','uan','bankName','accountNo','ifscCode','branch','nomineeName','nomineeRelation','identMark','refName','accommodation','local','workingHours','category','caste','department'];
 const LISTS={marital:['Married','Unmarried'],category:['Highly Skilled','Skilled','Semi-skilled','Unskilled'],accommodation:['Self','Camp'],local:['Local','Non-local'],caste:['General','OBC','SC','ST'],policeVerification:['Done','Applied','Not done'],cspRun:['Yes','No'],cspEligible:['Yes','No'],blood:['A+','O+']};
 function server({form=true,refuse='',licence=false,start='',absent=0,more={},taken={}}:{form?:boolean;refuse?:string;licence?:boolean;start?:string;absent?:number;more?:Record<string,string>;taken?:Record<string,{value:string;stop:boolean;message:string}>}={}){
-  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let saved=false,kept=start;
+  const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let licensed=false,saved=false,kept=start;
   const batch={id:'b1',sentTo:['Virat Singh'],count:1,requestedBy:'HR One',expires:'2026-12-21T06:15:00.000Z',triesLeft:5,mine:true};
   const bank={bankName:'State Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'};
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
+    if(url.includes('person-scans'))return Response.json({missing:[],aadhaar:null,bank:null});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[{text:'Active',tone:'good'}],
       sections:[{title:'Identity and statutory',items:[{label:'Bank account',value:saved?'On record':'Missing',tone:saved?'good':'warn'}]}],...(form?{form:'p1'}:{})}});
     if(url.includes('person-form')&&url.includes('status=1'))return Response.json(absent>30?{status:'Leave',absent,lastPresent:'2026-11-10',note:absent+' days absent in a row, last at work on 10-11-2026.'}:{status:'Working',absent:0,lastPresent:'2026-12-20',note:'0 days absent in a row, last at work on 20-12-2026.'});
-    if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:MANDATORY,lists:LISTS,person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
+    if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:absent||more.fatherName?MANDATORY:["designation"],lists:LISTS,person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
       values:saved?{...values,...more,...bank}:{...values,...more},line:3,form:null,referenceTypes:['Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
-      waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',mayEdit:kept==='kept',batch:kept==='sent'?batch:null}:null,...(licence?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
+      waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',mayEdit:kept==='kept',batch:kept==='sent'?batch:null}:null,...(licence&&!licensed?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
     if(url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',designation:'TIPPER DRIVER',dlNo:'',dlTill:'',dlTillLabel:''},rhr:['Virat Singh'],pending:null,minutes:15,today:'2026-12-21',firstEntry:true});
-    if(url.includes('licence-updates')&&body?.action==='request')return Response.json({saved:true,first:true,code:'CMLL90011',name:'SAMPLE DRIVER',dlNo:'MH34 20240091234',dlTill:'2046-12-20',dlTillLabel:'20-12-2046'});
+    if(url.includes('licence-updates')&&body?.action==='request'&&(licensed=true))return Response.json({saved:true,first:true,code:'CMLL90011',name:'SAMPLE DRIVER',dlNo:'MH34 20240091234',dlTill:'2046-12-20',dlTillLabel:'20-12-2046'});
     if(url.includes('person-form')){
       // The numbers another employee already holds (29 Dec 2026): asked while they are typed, nothing is changed.
       if(body?.action==='check')return Response.json({duplicates:Object.fromEntries(Object.entries(taken).filter(([field,hit])=>(body.fields as Record<string,string>|undefined)?.[field]===hit.value).map(([field,{stop,message}])=>[field,{stop,message}]))});
@@ -54,20 +55,21 @@ it('mandatory boxes are starred and listed, optional ones are not, and Age and E
   expect((within(form).getByLabelText(/^PAN/) as HTMLInputElement).className).toBe('');
   const need=within(form).getByRole('group',{name:'Mandatory boxes'});
   // Of 31 (27 + Employee ID + Name + the two licence boxes): ID, name, designation, date of joining and date of birth are on record.
-  expect(need.textContent).toContain('Mandatory filled 5 / 31');expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number');expect(need.textContent).toContain('Licence validity');
+  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 8 / 34'));expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number');expect(need.textContent).toContain('Licence validity');
   // A category that is not one of the four skills is shown and asked again.
-  expect((within(form).getByLabelText(/^Category/) as HTMLSelectElement).value).toBe('Contract');expect(form.textContent).toContain('Not one of the four: choose it here');
+  expect((within(form).getByLabelText(/^Category/) as HTMLSelectElement).value).toBe('Contract');expect(form.textContent).toContain('Choose the category from the list');
   fireEvent.change(father,{target:{value:'RAM SAMPLE'}});
   fireEvent.change(within(form).getByLabelText(/^Category/),{target:{value:'Skilled'}});
-  expect(need.textContent).toContain('Mandatory filled 7 / 31');expect((within(form).getByLabelText(/^Father's name/) as HTMLInputElement).className).toBe('');
+  expect(need.textContent).toContain('Mandatory filled 10 / 34');expect((within(form).getByLabelText(/^Father's name/) as HTMLInputElement).className).toBe('');
   expect((within(form).getByLabelText(/^Age/) as HTMLInputElement).value).toBe('36 years');
   // The date of joining on record is not changed here.
   expect((within(form).getByLabelText(/^Date of joining/) as HTMLInputElement).disabled).toBe(true);
   await waitFor(()=>expect((within(form).getByLabelText(/^Employee status/) as HTMLInputElement).value).toBe('Leave'));
   expect(form.textContent).toContain('42 days absent in a row');expect(form.textContent).toContain('the Status of the Employee Master is not changed');
-  // Missing boxes never stop a save: only the two boxes changed are sent.
-  fireEvent.click(within(form).getByRole('button',{name:'Keep in waiting list'}));
-  await waitFor(()=>expect(calls.find(call=>call.method==='POST')?.body).toEqual({person:'p1',line:3,form:null,fields:{fatherName:'RAM SAMPLE',category:'Skilled'}}));
+  for(const name of ['Keep in waiting list','Send OTP to RHR'])expect((within(form).getByRole('button',{name}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(form).getByRole('button',{name:'Save as draft'}));
+  await waitFor(()=>expect(calls.find(call=>call.method==='POST')?.body).toMatchObject({action:'draft',fields:{fatherName:'RAM SAMPLE',category:'Skilled'}}));
+
 });
 
 it('the form opens with the card, marks what is missing, and saves the changed boxes only after the RHR\'s OTP',async()=>{
@@ -92,9 +94,10 @@ it('the form opens with the card, marks what is missing, and saves the changed b
   fireEvent.change(within(form).getByLabelText(/^Account no\./),{target:{value:'3012 3456789'}});
   expect((within(form).getByLabelText(/^IFSC code/) as HTMLInputElement).value).toBe('SBIN0001234');
   expect(form.textContent).toContain('3 boxes changed');
+  await waitFor(()=>expect((save as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(save);
   await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('OTP sent to Virat Singh on Telegram for Bank name, IFSC code, Account no. of CMLL90011 SAMPLE DRIVER'));
-  const sent=calls.find(call=>call.method==='POST')!;
+  const sent=calls.find(call=>call.method==='POST'&&!call.body?.action)!;
   expect(sent.body).toEqual({person:'p1',line:3,form:null,fields:{bankName:'State Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'},send:true});
   // Nothing is saved yet: the card still says Missing, the form shows the change locked, with the OTP box.
   const wait=await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'});
@@ -107,6 +110,7 @@ it('the form opens with the card, marks what is missing, and saves the changed b
   const go=within(wait).getByRole('button',{name:'Verify and save'}) as HTMLButtonElement;
   expect(go.disabled).toBe(true);
   fireEvent.change(within(wait).getByLabelText('OTP from the RHR'),{target:{value:'48 29 13'}});
+  await waitFor(()=>expect((go as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(go);
   await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('RHR\'s OTP accepted: saved CMLL90011 SAMPLE DRIVER. Employee Master now shows it.'));
   expect(calls.find(call=>call.body?.action==='verify')!.body).toEqual({action:'verify',batch:'b1',otp:'482913'});
@@ -121,6 +125,8 @@ it('a refusal of the server is shown in the form and nothing is said to be saved
   server({refuse:'This employee was changed while the form was open. Close it and open it again.'});panel();
   const form=await screen.findByRole('region',{name:'Employee form'});
   fireEvent.change(await within(form).findByLabelText(/^UAN/),{target:{value:'100200300400'}});
+  await waitFor(()=>expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(form).getByRole('button',{name:'Keep in waiting list'}));
   await waitFor(()=>expect(within(form).getAllByRole('alert').some(one=>one.textContent==='This employee was changed while the form was open. Close it and open it again.')).toBe(true));
   expect(screen.queryByText(/^Kept in the waiting list/)).toBeNull();
@@ -130,11 +136,15 @@ it('Keep in waiting list asks no OTP; the form then offers Send OTP to RHR, or t
   const calls=server();panel();
   const form=await screen.findByRole('region',{name:'Employee form'});
   fireEvent.change(await within(form).findByLabelText(/^Bank name/),{target:{value:'State Bank'}});
+  await waitFor(()=>expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(form).getByRole('button',{name:'Keep in waiting list'}));
   await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('Kept in the waiting list: Bank name, IFSC code, Account no. of CMLL90011 SAMPLE DRIVER. Nothing is saved until the OTP of Virat Singh.'));
-  expect(calls.find(call=>call.method==='POST')!.body).not.toHaveProperty('send');
+  expect(calls.find(call=>call.method==='POST'&&!call.body?.action)!.body).not.toHaveProperty('send');
   const wait=await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'});
   expect(within(wait).queryByLabelText('OTP from the RHR')).toBeNull();
+  await waitFor(()=>expect((within(wait).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((within(wait).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(wait).getByRole('button',{name:'Send OTP to RHR'}));
   await within(await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'})).findByLabelText('OTP from the RHR');
   expect(calls.find(call=>call.body?.action==='send')!.body).toEqual({action:'send',ids:['r1']});
@@ -148,6 +158,7 @@ it('Keep in waiting list asks no OTP; the form then offers Send OTP to RHR, or t
   await waitFor(()=>expect(bank.value).toBe('State Bank'));expect(bank.disabled).toBe(false);
   expect((within(again).getByLabelText(/^Account no/) as HTMLInputElement).value).toBe('30123456789');
   fireEvent.change(bank,{target:{value:'Punjab National Bank'}});
+  await waitFor(()=>expect((within(again).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(again).getByRole('button',{name:'Keep in waiting list'}));
   await waitFor(()=>expect(calls.filter(call=>call.method==='POST'&&!call.body?.action).at(-1)!.body!.fields).toEqual({bankName:'Punjab National Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'}));
 });
@@ -188,6 +199,7 @@ it('boxes typed in the form are still there after a licence is saved from it, an
   expect((await screen.findByRole('status')).textContent).toContain('Only the licence was saved: the 1 box changed in the employee form is still there and not saved yet');
   form=await screen.findByRole('region',{name:'Employee form'});
   await waitFor(()=>expect((within(form).getByLabelText(/Reference name/) as HTMLInputElement).value).toBe('TRANSFER FROM LALPET'));
+  await waitFor(()=>expect((within(form).getByRole('button',{name:/Send OTP to/}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(form).getByRole('button',{name:/Send OTP to/}));
   await waitFor(()=>expect(calls.some(call=>call.url.includes('person-form')&&(call.body?.fields as Record<string,string>|undefined)?.refName==='TRANSFER FROM LALPET')).toBe(true));
 });
@@ -210,11 +222,14 @@ it('a kept change is edited with Edit details before its OTP is asked; the butto
   expect((within(form).getByLabelText(/^Bank name/) as HTMLInputElement).disabled).toBe(true);
   fireEvent.click(within(wait).getByRole('button',{name:'Edit details'}));
   fireEvent.change(within(form).getByLabelText(/^Bank name/),{target:{value:'Punjab National Bank'}});
+  await waitFor(()=>expect((within(form).getByRole('button',{name:'Save changes'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(form).getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(screen.getByRole('status').textContent).toContain('Kept in the waiting list'));
   // The whole corrected change is sent: it takes the place of the one that waited.
-  expect(calls.find(call=>call.method==='POST')!.body).toEqual({person:'p1',line:3,form:null,fields:{bankName:'Punjab National Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'}});
+  expect(calls.find(call=>call.method==='POST'&&!call.body?.action)!.body).toEqual({person:'p1',line:3,form:null,fields:{bankName:'Punjab National Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'}});
   wait=await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'});
+  await waitFor(()=>expect((within(wait).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((within(wait).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(wait).getByRole('button',{name:'Send OTP to RHR'}));
   await within(await screen.findByRole('group',{name:'Waiting for RHR\'s OTP'})).findByLabelText('OTP from the RHR');
   expect(screen.queryByRole('button',{name:'Edit details'})).toBeNull();
@@ -238,7 +253,7 @@ it('a wrong box is red as it is typed and stops Keep and Send OTP; corrected, th
   fireEvent.change(aadhaar,{target:{value:'234567890124'}});
   expect(aadhaar.className).toBe('');expect(aadhaar.closest('label')!.textContent).toContain('Changed · was blank');
   expect(within(review).queryByRole('alert')).toBeNull();expect(review.textContent).toContain('2 boxes changed');expect(review.textContent).toContain('Aadhaar number: blank → 234567890124');
-  expect(keep().disabled).toBe(false);
+  await waitFor(()=>expect(keep().disabled).toBe(false));
   fireEvent.click(keep());
   await waitFor(()=>expect(calls.some(call=>call.method==='POST'&&!call.body?.action)).toBe(true));
   expect(calls.find(call=>call.method==='POST'&&!call.body?.action)!.body!.fields).toEqual({aadhaar:'234567890124',emergency:'9000000002'});
@@ -258,7 +273,7 @@ it('a number another employee already holds stops the change; a shared mobile on
   expect(within(within(form).getByRole('group',{name:'Sections of the form'})).getByRole('button',{name:'Bank details · 1 to correct'}).className).toBe('bad');
   // Another account: the answer for the old number no longer counts.
   fireEvent.change(account,{target:{value:'40555666778'}});
-  expect(account.className).toBe('');expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false);
+  expect(account.className).toBe('');await waitFor(()=>expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
   const mobile=within(form).getByLabelText(/^Mobile number/) as HTMLInputElement;
   fireEvent.change(mobile,{target:{value:'9000000009'}});
   await waitFor(()=>expect(mobile.closest('label')!.textContent).toContain('own number'),{timeout:3000});

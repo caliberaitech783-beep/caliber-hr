@@ -223,6 +223,11 @@ CREATE TABLE IF NOT EXISTS hr_person_form_batches(
 );
 CREATE INDEX IF NOT EXISTS hr_person_form_batches_asker ON hr_person_form_batches(requested_by,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_person_form_batches_waiting ON hr_person_form_batches(status) WHERE status='PENDING';
+CREATE TABLE IF NOT EXISTS hr_person_form_drafts(
+  actor text NOT NULL, person_id text NOT NULL, fields jsonb NOT NULL,
+  line_version integer, form_version integer, request_id uuid, updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(actor,person_id)
+);
 CREATE TABLE IF NOT EXISTS hr_person_form_requests(
  id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',
  site_id uuid, site_code text NOT NULL DEFAULT '', site_name text NOT NULL DEFAULT '', changes jsonb NOT NULL, status text NOT NULL DEFAULT 'WAITING',
