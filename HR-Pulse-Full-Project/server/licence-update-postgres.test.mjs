@@ -263,7 +263,7 @@ export async function licenceUpdateScenario(pool){
   assert.equal((await service.personForm(editor,new URLSearchParams({waiting:'1'}))).rows.length,0);
   await assert.rejects(service.personForm(majriHr,new URLSearchParams({waiting:'1'})),/Edit on Employee Master/);
   const formAudit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='personForm' GROUP BY 1")).rows;
-  assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1,PERSON_SCAN_UPLOADED:10});
+  assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_DRAFT:1,PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1,PERSON_SCAN_UPLOADED:10});
   /* A junior's change (owner, 22–23 Dec 2026): the Site HR's OTP first, the Site HR can send it back with a reason, then the RHR's OTP saves it. */
   const junior={...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},stageOf=async rid=>(await pool.query('SELECT stage,status,note FROM hr_person_form_requests WHERE id=$1',[rid])).rows[0];
   clock+=61_000;
