@@ -10,6 +10,12 @@ const requiredDetails = new Set([
   'Emergency Contact Name','Emergency Contact Number','Department *','Sub-department *','Designation *',
   'Employee Category','Reporting To','Joining Date *','Shift *','Employment Type','Salary Type','Site / Project','PT State',
 ]);
+/* The bank passbook (or a cancelled cheque) is mandatory at Submit for everybody (29 Dec 2026, with the Document Checklist on the screen:
+   "make the bank passbook mandate while uploading"; shown docs/Bank-Passbook-Mandatory-Preview.html, "Build as shown … no bank account
+   stops Submit"). It is saved under the name it always had, so every form saved before is read as before; only the words shown changed. */
+export const BANK_PROOF = 'Bank proof / cancelled cheque', BANK_PROOF_LABEL = 'Bank passbook / cancelled cheque';
+/** A required detail in the words the screen shows. */
+export const joiningFieldLabel = label => label === BANK_PROOF ? BANK_PROOF_LABEL : String(label || '').replace(/\s*\*$/, '');
 const messPlanSites = new Set(['Jayant OB East','Jayant OB West','Dhudhichua OB West','Dhudhichua OB East']);
 const filled = value => typeof value==='string'&&Boolean(value.trim());
 
@@ -20,7 +26,7 @@ export const requiredEmployeeDetail = label => requiredDetails.has(label);
 // it existed too, so it passes {workingHours:false} and does not list each of them as missing it.
 export function missingJoiningField(office = {}, {workingHours = true} = {}) {
   if(!['Single','Unmarried','Married','Divorced'].includes(office['Marital Status']))return 'Marital Status';
-  const required = [...requiredDetails,...(workingHours?[WORKING_HOURS_FIELD]:[]),'Candidate photo','Aadhaar (masked display)'];
+  const required = [...requiredDetails,...(workingHours?[WORKING_HOURS_FIELD]:[]),'Candidate photo','Aadhaar (masked display)',BANK_PROOF];
   const siteJoining = ['WCL','NCL'].includes(office['Joining Category *']);
   const driverOrOperator = ['Driver','Operator'].includes(office['Employee Category']);
   const salaryType = office['Salary Type'];

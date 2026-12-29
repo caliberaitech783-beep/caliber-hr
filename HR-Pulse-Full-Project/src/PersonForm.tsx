@@ -156,7 +156,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const hints:Record<string,string[]>={designations:DESIGNATIONS,departments:DEPARTMENTS,relations:RELATIONS,caste:view?.lists?.caste||[]};
   const labels=new Map(BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>[box[0],box[1]] as const)));
   const lic=view?.licence||null,licMissing=lic?[...(lic.dlNo?[]:['Licence number']),...(lic.dlTillLabel?[]:['Licence validity'])]:[];
-  const scanStop=Boolean(scans?.missing.length);
+  const scanStop=Boolean(scans?.missing.length),scanWords=(scans?.missing||[]).join(', ').replace(/, ([^,]*)$/,' and $1');
   const missing=view&&typed?[...(scans?.missing||[]),...[...must].filter(field=>labels.has(field)&&!filled(field,typed[field]||'')).map(field=>labels.get(field)!),...licMissing]:[];
   const total=[...must].filter(field=>labels.has(field)).length+2+(lic?2:0)+(scans?.total||0);
   const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>;
@@ -249,11 +249,11 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
         {stops.length>0&&<p className="error" role="alert">Correct the red box{stops.length===1?'':'es'} first: {stops.map(field=>labels.get(field)).join(', ').replace(/\.$/,'')}. Nothing is kept or sent until then.</p>}
       </div>}
       <div className="dash-pform-foot">
-        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||stops.length>0||scanStop} title={scanStop?`Upload the ${scans!.missing.join(' and ')} first`:undefined} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||stops.length>0||scanStop} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
           <button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
           {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
-        {open&&scanStop&&<span className="warn">Send OTP waits for the {scans!.missing.join(' and ')}. Keep in waiting list is allowed.</span>}
+        {open&&scanStop&&<span className="warn">Send OTP waits for the {scanWords}. Keep in waiting list is allowed.</span>}
         {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
       </div>
     </>}

@@ -32,7 +32,7 @@ test('Working Hours takes 8, 9, 10, 11 or 12 hours in any usual spelling', () =>
 
 test('a new joining needs Working Hours; the dashboard check of older employees does not', () => {
   const office = {'Marital Status':'Single'};
-  for (const key of ['Joining Category *','Employee Code','Full Name as per Aadhar','Full Name *','Father / Spouse Name *','Mobile *','Aadhaar No. *','PAN No.','Present Address','Reference Type','Reference Name','Emergency Contact Name','Emergency Contact Number','Department *','Sub-department *','Designation *','Employee Category','Reporting To','Joining Date *','Shift *','Employment Type','Salary Type','Site / Project','PT State','Candidate photo','Aadhaar (masked display)','Monthly Gross Salary']) office[key] = 'x';
+  for (const key of ['Joining Category *','Employee Code','Full Name as per Aadhar','Full Name *','Father / Spouse Name *','Mobile *','Aadhaar No. *','PAN No.','Present Address','Reference Type','Reference Name','Emergency Contact Name','Emergency Contact Number','Department *','Sub-department *','Designation *','Employee Category','Reporting To','Joining Date *','Shift *','Employment Type','Salary Type','Site / Project','PT State','Candidate photo','Aadhaar (masked display)','Bank proof / cancelled cheque','Monthly Gross Salary']) office[key] = 'x';
   office['Joining Category *'] = 'CORPORATE'; office['Salary Type'] = 'STD';
   assert.equal(missingJoiningField(office),WORKING_HOURS_FIELD);
   assert.equal(missingJoiningField(office,{workingHours:false}),undefined);

@@ -834,6 +834,12 @@ describe('Employee Master tabs',()=>{
   fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
   upload('Upload Candidate photo','photo.jpg','image/jpeg');
   upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
+  // 29 Dec 2026: the bank passbook (or a cancelled cheque) is mandatory for everybody; it is shown and asked by its new name.
+  expect(screen.getByLabelText('Upload Bank proof / cancelled cheque')).toBeRequired();
+  expect(screen.getByText('Bank passbook / cancelled cheque')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
+  expect(screen.getByRole('alert')).toHaveTextContent('Please upload the mandatory document: Bank passbook / cancelled cheque.');
+  upload('Upload Bank proof / cancelled cheque','passbook.jpg','image/jpeg');
   expect(screen.getByLabelText('Upload Driving licence')).toBeRequired();
   fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
   expect(screen.getByRole('alert')).toHaveTextContent('Please upload the mandatory document: Driving licence.');
@@ -854,6 +860,7 @@ describe('Employee Master tabs',()=>{
   fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
   upload('Upload Candidate photo','photo.jpg','image/jpeg');
   upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
+  upload('Upload Bank proof / cancelled cheque','passbook.jpg','image/jpeg');
   upload('Upload Driving licence','licence.pdf','application/pdf');
   fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
   expect(screen.getByRole('alert')).toHaveTextContent('Row 1 is the nominee: select Father / Mother.');
