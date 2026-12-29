@@ -53,7 +53,7 @@ it('the three scans are mandatory for a driver: listed first, counted, and Send 
   expect(within(box).getByText(/Missing: upload the first page of the bank passbook, or a cancelled cheque/)).toBeTruthy();
   // 6 boxes + Employee ID and Name + the licence's two + the three scans = 13; only ID and Name are on record.
   const need=within(form).getByRole('group',{name:'Mandatory boxes'});
-  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 13'));expect(need.textContent).toContain('Still missing: Aadhaar card scan, Driving licence scan, Bank passbook scan, Father\'s name');
+  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 13'));expect(need.textContent).toMatch(/Still missing.*Aadhaar card scan.*Driving licence scan.*Bank passbook scan.*Father's name/);
   fireEvent.change(within(form).getByLabelText(/^UAN/),{target:{value:'100200300400'}});
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
   expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false);

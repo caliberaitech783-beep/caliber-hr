@@ -1,0 +1,85 @@
+/* The employee form as a full page (PersonFormPage.tsx, and PersonForm drawn with `page`). Every rule starts with pf-. */
+.dash-panel.pf-full{left:0;width:auto;box-shadow:none;animation:none;background:#f6f4fb}
+.pf-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid var(--dash-line)}
+.dash .pf-bar button{display:inline-flex;align-items:center;gap:5px;width:auto;min-height:36px;border:1px solid var(--dash-line);background:#fff;color:var(--dash-ink);border-radius:9px;padding:6px 11px;font-weight:600}
+.dash .pf-bar button.pf-back{border-color:var(--dash-brand);color:var(--dash-brand)}
+.pf-bar svg{width:16px;height:16px}
+.pf-where{flex:1;min-width:160px;color:var(--dash-ink2);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-nav{display:inline-flex;align-items:center;gap:8px}.pf-nav b{font-weight:600;font-size:13px;color:var(--dash-ink2);white-space:nowrap}
+.pf-cols{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr)}
+.pf-cols.single{grid-template-columns:minmax(0,1fr)}
+
+/* left: the employees */
+.pf-people{display:flex;flex-direction:column;min-height:0;background:#fff;border-right:1px solid var(--dash-line)}
+.pf-phead{padding:12px;border-bottom:1px solid var(--dash-line)}
+.pf-phead input{width:100%;border:1px solid var(--dash-line);border-radius:9px;padding:8px 10px;font:inherit;min-height:38px;background:#fff;color:inherit}
+.dash .pf-toggle{display:none}
+.pf-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dash .pf-chips button{width:auto;min-height:0;border:1px solid var(--dash-line);background:#fff;color:var(--dash-ink);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.dash .pf-chips button[aria-pressed="true"]{background:var(--dash-brand);border-color:var(--dash-brand);color:#fff}
+.pf-chips i{font-style:normal;font-weight:400;opacity:.8}
+.pf-plist{flex:1;min-height:0;overflow:auto}
+.dash .pf-pl{display:grid;grid-template-columns:34px minmax(0,1fr);gap:9px;width:100%;height:auto;text-align:left;border:0;border-bottom:1px solid #f0eef6;border-radius:0;background:#fff;color:var(--dash-ink);padding:9px 12px}
+.dash .pf-pl:hover{background:#faf8ff}
+.dash .pf-pl[aria-current="true"]{background:#f1ebfc;box-shadow:inset 3px 0 0 var(--dash-brand)}
+.pf-av{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#522e90,#7a4fd6);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+.pf-pt{min-width:0}.pf-pt b,.pf-pt small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pf-pt small{color:var(--dash-ink2);font-size:12px}
+.pf-mini{display:flex;align-items:center;gap:7px;margin-top:4px;font-size:11.5px;color:var(--dash-ink2)}
+.pf-mini i{flex:1;height:5px;border-radius:9px;background:#ece9f4;overflow:hidden;min-width:30px}.pf-mini u{display:block;height:100%;background:#d97a1c}.pf-mini u.full{background:#17643a}
+.pf-mini .lack{color:#8a4b00;font-weight:600}.pf-mini .full{color:#17643a;font-weight:600}
+.pf-mini em{margin-left:auto;font-style:normal;font-weight:600;font-size:11px;border-radius:999px;padding:0 7px;white-space:nowrap;background:#eeedf2;color:#4b4860}
+.pf-mini em.w{background:#e8effd;color:#1d4ed8}.pf-mini em.d{background:#f1faf4;color:#17643a}.pf-mini em.p{background:#fffaf1;color:#8a4b00}.pf-mini em.b{background:#fde3e1;color:#a3221b}
+.pf-none{padding:14px;color:var(--dash-ink2)}
+
+/* middle and right: the person, the form, its status */
+.pf-work{min-width:0;overflow:auto;padding:0 18px 28px}
+.pf-who{display:flex;gap:14px;align-items:center;padding:14px 0 12px}.pf-who h3{margin:0;font-size:20px;color:var(--dash-ink)}.pf-who .sub{color:var(--dash-ink2)}.pf-who .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.dash-pform.pf-page{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;align-items:start;border:0;padding:0;background:none;margin:0 0 16px}
+.pf-main{min-width:0;background:#fff;border:1px solid var(--dash-line);border-radius:12px;padding:0 16px 16px}
+.pf-main>.dash-pform-alert{margin-top:14px}
+.pf-main .dash-pform-strip{position:sticky;top:0;z-index:2;background:#fff;margin:0 -16px;padding:10px 16px;border-bottom:1px solid var(--dash-line);border-radius:12px 12px 0 0}
+.pf-main .dash-pform-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.pf-side{position:sticky;top:0;min-width:0;max-height:calc(100dvh - 70px);overflow:auto;background:#fff;border:1px solid var(--dash-line);border-radius:12px;padding:14px;font-size:13.5px}
+.pf-side h5{margin:14px 0 6px}
+.pf-ring{display:flex;gap:12px;align-items:center}.pf-ring svg{flex:none}.pf-ring b{display:block;font-size:15px;color:var(--dash-brand)}.pf-ring span{color:var(--dash-ink2);font-size:12.5px}
+.pf-lack{list-style:none;margin:0;padding:0;max-height:230px;overflow:auto}
+.pf-lack small{display:block;margin-top:6px;font-size:11px;font-weight:700;color:var(--dash-ink2)}
+.dash .pf-lack button{display:block;width:100%;height:auto;min-height:0;text-align:left;border:0;background:none;padding:2px 0;color:#8a4b00;font-weight:600}
+.dash .pf-lack button:hover{text-decoration:underline}
+.pf-allok{margin:0;color:#17643a;font-weight:600}
+.pf-rule{margin:8px 0 0;font-size:12.5px;color:var(--dash-ink2)}
+.pf-side .dash-pform-wait{margin:0}
+.pf-side .dash-lic-otp{display:grid;gap:8px}
+.pf-side .dash-pform-review{margin-top:8px}
+.pf-side .dash-pform-foot{flex-direction:column;align-items:stretch;gap:8px;margin-top:10px}
+.dash .pf-side .dash-pform-foot button{justify-content:center;width:100%}
+.pf-flash,.pf-flash input,.pf-flash select{outline:3px solid #f5b27a;outline-offset:2px;border-radius:10px}
+.pf-more{background:#fff;border:1px solid var(--dash-line);border-radius:12px;padding:10px 16px}
+.pf-more summary{cursor:pointer;font-weight:600;color:var(--dash-brand)}
+.pf-more[open] summary{margin-bottom:10px}
+
+/* the question on leaving with boxes not kept */
+.pf-ask-shade{position:fixed;inset:0;z-index:70;background:rgba(25,14,55,.42);display:grid;place-items:center;padding:16px}
+.pf-ask{max-width:520px;background:#fff;color:var(--dash-ink);border-radius:14px;padding:18px 20px;box-shadow:0 24px 50px -20px rgba(30,15,70,.7)}
+.pf-ask p{margin:0 0 14px}.pf-ask div{display:flex;flex-wrap:wrap;gap:8px}
+.dash .pf-ask button{width:auto;border:1px solid var(--dash-line);background:#fff;color:var(--dash-ink);border-radius:10px;padding:8px 12px;font-weight:600}
+.dash .pf-ask button.go{background:var(--dash-brand);border-color:var(--dash-brand);color:#fff}
+
+@media(max-width:1180px){
+  .pf-cols{grid-template-columns:250px minmax(0,1fr)}
+  .dash-pform.pf-page{grid-template-columns:minmax(0,1fr)}
+  .pf-side{position:static;max-height:none}
+}
+@media(max-width:760px){
+  .pf-cols{display:block;overflow:auto}
+  .pf-people{border-right:0;border-bottom:1px solid var(--dash-line)}
+  .dash .pf-toggle{display:inline-flex;align-items:center;gap:6px;width:100%;justify-content:center;border:1px solid var(--dash-line);background:#fff;color:var(--dash-ink);border-radius:9px;padding:7px;font-weight:600;margin-bottom:8px}
+  .pf-toggle svg{width:16px;height:16px}
+  .pf-people:not(.open) .pf-plist,.pf-people:not(.open) .pf-chips{display:none}
+  .pf-plist{max-height:260px}
+  .pf-work{overflow:visible;padding:0 10px 20px}
+  .pf-where{display:none}
+  .pf-side .dash-pform-foot{position:sticky;bottom:0;background:#fff;padding:8px 0;border-top:1px solid var(--dash-line)}
+}
+/* The strip of blocks wraps on the page (no sideways scroll bar under it). */
+.pf-main .dash-pform-strip{flex-wrap:wrap;overflow:visible}

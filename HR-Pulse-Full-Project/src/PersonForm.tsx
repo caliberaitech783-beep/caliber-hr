@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
+import {ChevronsRight,FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
 import {fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
@@ -79,7 +79,14 @@ const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap
    draws this form anew; the panel keeps the typed boxes and hands them back, so they are not lost (25 Dec 2026). */
 /* The tab's short name on the one-line strip; the full name is its label and tooltip. */
 const SHORT:Record<string,string>={'Contact and address':'Contact','Identity and statutory':'Identity','Bank details':'Bank','VTC and IME':'VTC / IME','Nominee and reference':'Nominee'};
-export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
+/* page (29 Dec 2026, "make this in a full page … employee wise"; docs/Employee-Form-Full-Page-Preview.html, nine points, "Yes,
+   build it"): the same form drawn for the full page of Dashboard.tsx: the boxes in the middle; the count, the Still missing
+   list (a press goes to the box), the state of the change and the buttons on the right. Nothing else differs: the same
+   boxes, checks and server calls. onKeptNext: "Keep and open next employee". keeper: the page keeps the typed boxes
+   through it when the user leaves ("Keep in waiting list" of its question); it answers what was kept, or '' when not. */
+export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft,page,onKeptNext,keeper,onCount}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void;
+  page?:boolean;onKeptNext?:(message:string)=>void;keeper?:{current:null|(()=>Promise<string>)};onCount?:(filled:number,total:number)=>void}){
+  const root=useRef<HTMLElement|null>(null),count=useRef(onCount);count.current=onCount;
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [dups,setDups]=useState<Record<string,Dup>>({}),[onlyMissing,setOnlyMissing]=useState(false),blockAt=useRef<Record<string,HTMLElement|null>>({});
   const [reason,setReason]=useState(''),[backing,setBacking]=useState(false),[editing,setEditing]=useState(false);
@@ -105,17 +112,17 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   /* Who gives the OTPs of this login's change: the Site HR first for the site's HR team, then the RHR. */
   const chain=view?.siteHr?`the Site HR's OTP (${view.siteHr}), then the RHR's (${rhr})`:`the OTP of ${rhr}`;
   /* The form's two buttons: keep the change in the waiting list, or keep it and ask its OTP at once. Nothing is saved yet. */
-  async function keep(send:boolean){
-    if(!view||!typed)return;
+  async function keep(send:boolean):Promise<string>{
+    if(!view||!typed)return '';
     setProblem('');
-    if(!changed.length)return setProblem('Make a change before saving.');
+    if(!changed.length){setProblem('Make a change before saving.');return '';}
     setBusy(send?'send':'keep');
     try{
       const out=await api<Kept>(grant,'person-form','POST',{person,line:view.line,form:view.form,fields:Object.fromEntries(changed.map(field=>[field,typed[field].trim()])),...(send?{send:true}:{})},60_000);
       const what=`${out.fields.join(', ')} of ${out.code} ${out.name}`;
-      onSaved(out.batch?`${out.batch.step==='SITE'?'1st OTP (Site HR) sent to':'OTP sent to'} ${out.batch.sentTo.join(' / ')} on Telegram for ${what}. Enter it below; nothing is saved until ${out.batch.step==='SITE'?'the RHR\'s OTP after it':'then'}.`
+      return (out.batch?`${out.batch.step==='SITE'?'1st OTP (Site HR) sent to':'OTP sent to'} ${out.batch.sentTo.join(' / ')} on Telegram for ${what}. Enter it below; nothing is saved until ${out.batch.step==='SITE'?'the RHR\'s OTP after it':'then'}.`
         :`Kept in the waiting list: ${what}. Nothing is saved until ${out.siteHr?`the Site HR's OTP (${out.siteHr}) and then the RHR's (${out.rhr.join(' / ')})`:`the OTP of ${out.rhr.join(' / ')}`}.${out.notSent?' '+out.notSent:''}`);
-    }catch(error){setProblem((error as Error).message);setBusy('');}
+    }catch(error){setProblem((error as Error).message);setBusy('');return '';}
   }
   /* A change that waits: ask its OTP, enter it, cancel the OTP, or take the change out of the list. */
   async function act(name:string,body:Record<string,unknown>,done:(out:unknown)=>void){
@@ -160,6 +167,15 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const missing=view&&typed?[...(scans?.missing||[]),...[...must].filter(field=>labels.has(field)&&!filled(field,typed[field]||'')).map(field=>labels.get(field)!),...licMissing]:[];
   const total=[...must].filter(field=>labels.has(field)).length+2+(lic?2:0)+(scans?.total||0);
   const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>;
+  /* The full page: what is still missing, block by block, each with where its box is. */
+  const lacking=view&&typed?[...(scans?.missing||[]).map(label=>({label,group:'Scan documents',at:'.dash-pform-scans'})),
+    ...BLOCKS.flatMap(block=>block.fields.filter((one):one is [Field,string,Opt]=>one.length===3&&must.has(one[0])&&!filled(one[0],typed[one[0]]||'')).map(one=>({label:one[1],group:block.title,at:`[data-field="${one[0]}"]`}))),
+    ...licMissing.map(label=>({label,group:'Licence',at:'.dash-pform-lic'}))]:[];
+  const goTo=(at:string)=>{const node=root.current?.querySelector<HTMLElement>(at);if(!node)return;node.scrollIntoView?.({behavior:'smooth',block:'center'});
+    node.classList.add('pf-flash');setTimeout(()=>node.classList.remove('pf-flash'),1500);node.querySelector<HTMLElement>('input:not(:disabled),select:not(:disabled)')?.focus({preventScroll:true});};
+  const ready=Boolean(view&&typed&&scans),doneCount=total-missing.length;
+  useEffect(()=>{if(ready)count.current?.(doneCount,total);},[ready,doneCount,total]);
+  if(keeper)keeper.current=open&&changed.length&&!stops.length&&!busy?()=>keep(false):null;
   function box([field,label,o]:[Field,string,Opt]){
     if(!view||!typed)return null;
     const value=typed[field]||'',req=need(field),blank=req&&!filled(field,value),locked=off||Boolean(o.lock&&view.values[field]);
@@ -167,9 +183,9 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     if(onlyMissing&&!(blank||why||dup||moved))return null;
     const name=<span>{label}{req&&star}</span>,cls=why||dup?.stop?'bad':blank||dup?'miss':undefined;
     const note=o.lock&&view.values[field]?<em>{o.lock}</em>:why?<em className="bad">{stopping(field)?why:'On record: '+why}</em>:dup?<em className={dup.stop?'bad':'warn'}>{dup.message}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:moved?<em className="chg">Changed · was {said(field,view.values[field]||'')||'blank'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
-    if(o.list)return <label key={field}>{name}<select className={cls} value={value} disabled={locked} onChange={event=>set(field,event.target.value)}>
+    if(o.list)return <label key={field} data-field={field}>{name}<select className={cls} value={value} disabled={locked} onChange={event=>set(field,event.target.value)}>
       <option value="">Not set</option>{[...new Set([...(lists[o.list]||[]),value].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{note}</label>;
-    return <label key={field}>{name}<input className={cls} type={o.date?'date':'text'} inputMode={o.digits?'numeric':undefined} list={o.hints?'dash-pform-'+o.hints:undefined} value={value} maxLength={o.max} placeholder={o.digits||o.upper?o.hint:undefined} disabled={locked}
+    return <label key={field} data-field={field}>{name}<input className={cls} type={o.date?'date':'text'} inputMode={o.digits?'numeric':undefined} list={o.hints?'dash-pform-'+o.hints:undefined} value={value} maxLength={o.max} placeholder={o.digits||o.upper?o.hint:undefined} disabled={locked}
       onChange={event=>set(field,o.digits?event.target.value.replace(/\D/g,''):o.upper?event.target.value.toUpperCase():event.target.value)}/>{note}</label>;
   }
   const shown=(key:string,label:string)=>{
@@ -179,12 +195,11 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     return <label key={key}><span>{label} <i className="auto">Automatic</i></span><input className={'auto'+(status?.status==='Leave'?' leave':status?.status==='Inactive'?' inactive':'')} value={status?status.status:'Reading…'} readOnly disabled/>
       <em>{status?.note||'Absent more than 30 days in a row: Leave. 90 days: Inactive.'} Shown only; the Status of the Employee Master is not changed.</em></label>;
   };
-  return <section className="dash-pform" aria-label="Employee form">
-    <h4><FilePenLine aria-hidden="true"/>Employee form{view?` · ${view.person.source}`:''}</h4>
-    {busy==='load'&&<p role="status">Reading the form…</p>}
-    {view&&typed&&<>
+  const alerts=view&&typed?<>
       {noBank&&<p className="dash-pform-alert" role="alert"><b>No bank details.</b> This person's salary cannot go in the bank file, and no payslip is generated, until the bank name, IFSC code and account no. are entered below.</p>}
       {view.person.gone&&<p className="dash-note">This employee has left. Their details are changed in Employee Master › Edit.</p>}
+  </>:null;
+  const waits=view&&typed?<>
       {wait&&sentBack&&<div className="dash-pform-wait" role="group" aria-label="Sent back">
         <p><b>Sent back.</b> {wait.note} The boxes below hold the change that was sent back ({wait.fields.join(', ')}): correct them and send again. Nothing was saved.</p>
       </div>}
@@ -213,10 +228,14 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           onSaved(`Removed from the waiting list: ${wait.fields.join(', ')} of ${view.person.code} ${view.person.name}. Nothing was changed. The boxes below still hold what was entered: correct them and keep or send again.`);
           tell.current?.(held);})}>Remove this change</button>
       </div>}
+  </>:null;
+  const needBox=view&&typed?<>
       <div className="dash-pform-need" role="group" aria-label="Mandatory boxes">
         <b>Mandatory filled {total-missing.length} / {total}</b>
         <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP. The scans are needed before Send OTP.</span>
       </div>
+  </>:null;
+  const strip=view&&typed?<>
       {/* Asked 29 Dec 2026 ("make this all single tabs in a single line"): one line of short tabs, so the boxes get the room.
           A <div>, never a <nav>: the app stretches every button inside a nav to the full width, which made eight lines of it. */}
       <div className="dash-pform-strip" role="group" aria-label="Sections of the form">
@@ -229,6 +248,8 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           return <button type="button" className={lic.expired?'bad':licMissing.length?'miss':'ok'} aria-label={full} title={full} onClick={()=>blockAt.current.licence?.scrollIntoView?.({behavior:'smooth',block:'start'})}>Licence<b>{lic.expired?'expired':licMissing.length||'✓'}</b></button>;})()}
         <label><input type="checkbox" checked={onlyMissing} onChange={event=>setOnlyMissing(event.target.checked)}/>Show only missing</label>
       </div>
+  </>:null;
+  const body=view&&typed?<>
       {Object.entries(hints).map(([name,words])=><datalist key={name} id={'dash-pform-'+name}>{words.map(word=><option key={word} value={word}/>)}</datalist>)}
       <PersonScans grant={grant} person={person} name={view.person.name} typed={typed} canFill={open&&!view.person.gone} gone={view.person.gone} onCount={setScans}
         onFill={fields=>setTyped(current=>current?{...current,...fields}:current)} onLicence={onLicence}/>
@@ -243,20 +264,53 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
             {!(view.licence.dlNo&&view.licence.dlTillLabel)&&<em className="warn"> Missing: enter it with the button</em>}</span>
           {onLicence&&!view.person.gone&&<button type="button" disabled={Boolean(busy)} onClick={onLicence}><IdCard aria-hidden="true"/>{view.licence.dlTillLabel?'Update licence':'Enter licence'}</button>}
         </div></>}
+  </>:null;
+  const review=view&&typed?<>
       {open&&changed.length>0&&<div className="dash-pform-review" role="group" aria-label="Changes to send">
         <b>Before the OTP: {changed.length} box{changed.length===1?'':'es'} changed{stops.length?`, ${stops.length} to correct`:''}</b>
         <ul>{changed.filter(field=>labels.has(field)).map(field=><li key={field} className={stopping(field)?'bad':undefined}>{labels.get(field)}: {said(field,view.values[field]||'')||'blank'} → <b>{said(field,(typed[field]||'').trim())||'blank'}</b>{stopping(field)&&<em> {wrong[field]||dupOf(field)?.message}</em>}</li>)}</ul>
         {stops.length>0&&<p className="error" role="alert">Correct the red box{stops.length===1?'':'es'} first: {stops.map(field=>labels.get(field)).join(', ').replace(/\.$/,'')}. Nothing is kept or sent until then.</p>}
       </div>}
+  </>:null;
+  const foot=view&&typed?<>
       <div className="dash-pform-foot">
-        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||stops.length>0||scanStop} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
-          <button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||stops.length>0||scanStop} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true).then(message=>{if(message)onSaved(message);})}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+          <button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false).then(message=>{if(message)onSaved(message);})}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
+          {page&&onKeptNext&&!edit&&<button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false).then(message=>{if(message)onKeptNext(message);})}><ChevronsRight aria-hidden="true"/>Keep and open next employee</button>}
           {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
         {open&&scanStop&&<span className="warn">Send OTP waits for the {scanWords}. Keep in waiting list is allowed.</span>}
         {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
       </div>
-    </>}
-    {problem&&<p className="error" role="alert">{problem}</p>}
+  </>:null;
+  const wrongLine=problem?<p className="error" role="alert">{problem}</p>:null;
+  if(page)return <section ref={root} className="dash-pform pf-page" aria-label="Employee form">
+    <div className="pf-main">
+      {busy==='load'&&<p role="status">Reading the form…</p>}
+      {alerts}{strip}{body}
+    </div>
+    {view&&typed&&<div className="pf-side" role="group" aria-label="Status of this employee's form">
+      <div role="group" aria-label="Mandatory boxes">
+      <div className="pf-ring"><svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="#ece9f4" strokeWidth="8"/>
+        <circle cx="32" cy="32" r="26" fill="none" stroke={missing.length?'#522e90':'#17643a'} strokeWidth="8" strokeLinecap="round" transform="rotate(-90 32 32)" strokeDasharray="163.4" strokeDashoffset={total?163.4*(missing.length/total):163.4}/></svg>
+        <div><b>Mandatory filled {total-missing.length} / {total}</b><span>{view.person.source}</span></div></div>
+      <h5>Still missing</h5>
+      {lacking.length?<ul className="pf-lack">{lacking.map((one,index)=><li key={one.at+one.label}>{(index===0||lacking[index-1].group!==one.group)&&<small>{one.group}</small>}
+        <button type="button" title="Go to this box" onClick={()=>{if(onlyMissing&&!root.current?.querySelector(one.at))setOnlyMissing(false);setTimeout(()=>goTo(one.at),0);}}>{one.label}</button></li>)}</ul>
+        :<p className="pf-allok">Nothing missing.</p>}
+      <p className="pf-rule">Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP. The scans are needed before Send OTP.</p>
+      </div>
+      <h5>This change</h5>
+      {waits}
+      {!wait&&!changed.length&&<p className="pf-rule">Nothing changed yet.</p>}
+      {review}{foot}{wrongLine}
+    </div>}
+    {!view&&wrongLine}
+  </section>;
+  return <section ref={root} className="dash-pform" aria-label="Employee form">
+    <h4><FilePenLine aria-hidden="true"/>Employee form{view?` · ${view.person.source}`:''}</h4>
+    {busy==='load'&&<p role="status">Reading the form…</p>}
+    {alerts}{waits}{needBox}{strip}{body}{review}{foot}
+    {wrongLine}
   </section>;
 }

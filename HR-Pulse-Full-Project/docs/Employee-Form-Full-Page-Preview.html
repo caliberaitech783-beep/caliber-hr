@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee form as a full page, employee wise (preview)</title>
+<style>
+  :root{--p:#522E90;--p2:#6A2DB8;--ink:#1f1b2e;--mute:#6b6880;--line:#e4e1ee;--bg:#f6f4fb;--or:#c2410c;--orbg:#fff3e8;--orln:#f5b27a;--gr:#15803d;--grbg:#e9f7ee;--grln:#a7dcb8;--bl:#1d4ed8;--blbg:#e8effd;--rd:#b42318}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 "Segoe UI",system-ui,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  button{font:inherit;cursor:pointer}
+  .wrap{max-width:1500px;margin:0 auto;padding:16px}
+  .top{background:linear-gradient(100deg,#522E90,#a0288c 70%,#d6336c);color:#fff;border-radius:14px;padding:16px 22px}
+  .top h1{margin:0 0 4px;font-size:21px}
+  .top p{margin:0;opacity:.93}
+  .note{background:#fff8db;border:1px solid #ecd67a;border-radius:10px;padding:10px 14px;margin:12px 0}
+
+  /* the page itself */
+  .page{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .crumb{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#faf9fd}
+  .crumb .back{border:1px solid var(--p);background:#fff;color:var(--p);border-radius:8px;padding:6px 12px;font-weight:600}
+  .crumb .where{color:var(--mute);min-width:0;flex:1}
+  .crumb .where b{color:var(--ink)}
+  .nav{display:flex;gap:6px;align-items:center}
+  .nav button{border:1px solid #cfcbdc;background:#fff;border-radius:8px;padding:6px 11px}
+  .nav button:disabled{opacity:.4;cursor:default}
+  .nav span{color:var(--mute);font-size:13px;white-space:nowrap}
+  .cols{display:grid;grid-template-columns:290px minmax(0,1fr) 290px;min-height:640px}
+
+  /* left: the employees */
+  .people{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+  .people .head{padding:12px;border-bottom:1px solid var(--line)}
+  .people input{width:100%;padding:8px 10px;border:1px solid #cfcbdc;border-radius:8px;font:inherit}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .chips button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px;font-size:12px;color:var(--ink)}
+  .chips button.on{background:var(--p);border-color:var(--p);color:#fff;font-weight:600}
+  .plist{overflow:auto;max-height:860px}
+  .pl{display:grid;grid-template-columns:34px minmax(0,1fr);gap:9px;padding:9px 12px;border:0;border-bottom:1px solid #f0eef6;background:#fff;width:100%;text-align:left;color:var(--ink)}
+  .pl:hover{background:#faf8ff}
+  .pl.on{background:#f1ebfc;box-shadow:inset 3px 0 0 var(--p)}
+  .av{width:34px;height:34px;border-radius:9px;background:var(--p);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
+  .pl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pl small{color:var(--mute);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mini{display:flex;align-items:center;gap:7px;margin-top:4px;font-size:11.5px;color:var(--mute)}
+  .mini i{flex:1;height:5px;border-radius:9px;background:#ece9f4;overflow:hidden;display:block}
+  .mini i u{display:block;height:100%;background:var(--or)}
+  .mini i u.full{background:var(--gr)}
+  .tag{font-size:11px;border-radius:999px;padding:0 7px;font-weight:600;white-space:nowrap}
+  .tag.w{background:var(--blbg);color:var(--bl)} .tag.d{background:var(--grbg);color:var(--gr)} .tag.k{background:#eeedf2;color:#4b4860}
+
+  /* centre: the form */
+  .form{min-width:0;padding:0 18px 18px}
+  .who{display:flex;gap:14px;align-items:center;padding:16px 0 12px;flex-wrap:wrap}
+  .who .av{width:56px;height:56px;border-radius:14px;font-size:19px}
+  .who h2{margin:0;font-size:20px}
+  .who p{margin:2px 0 0;color:var(--mute)}
+  .pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;background:var(--grbg);color:var(--gr)}
+  .pill.x{background:#eeedf2;color:#4b4860}
+  .tabs{position:sticky;top:0;z-index:3;background:#fff;display:flex;gap:6px;overflow:auto;padding:8px 0;border-bottom:1px solid var(--line)}
+  .tabs button{border:1px solid var(--orln);background:var(--orbg);color:#7a2e0b;border-radius:999px;padding:5px 12px;white-space:nowrap;font-size:13px;font-weight:600}
+  .tabs button.ok{border-color:var(--grln);background:var(--grbg);color:var(--gr)}
+  .tools{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:10px 0 2px;color:var(--mute);font-size:13px;flex-wrap:wrap}
+  .sec{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:12px;scroll-margin-top:60px}
+  .sec h3{margin:0 0 10px;font-size:15px;color:var(--p);display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .sec h3 small{font-size:12px;border-radius:999px;padding:1px 9px;background:var(--grbg);color:var(--gr)}
+  .sec h3 small.miss{background:var(--orbg);color:var(--or)}
+  .boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px 14px}
+  .f label{display:block;font-size:12px;font-weight:600;margin-bottom:3px}
+  .f label em{color:var(--rd);font-style:normal}
+  .f input,.f select{width:100%;padding:7px 9px;border:1px solid #cfcbdc;border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+  .f.miss input,.f.miss select{border-color:var(--orln);background:var(--orbg)}
+  .f.ch input,.f.ch select{border-color:#8fb0f5;background:#f3f7ff}
+  .f input[readonly]{background:#f1eff6;color:#4b4860}
+  .f .h{font-size:11px;color:var(--mute);margin-top:2px}
+  .f .h.c{color:var(--bl)}
+  .f.flash input,.f.flash select{outline:3px solid #f5b27a}
+  .scans{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+  .scan{border:1.5px dashed var(--orln);background:var(--orbg);border-radius:12px;padding:12px;text-align:center}
+  .scan.ok{border:1px solid var(--grln);background:var(--grbg)}
+  .scan .pic{height:86px;border-radius:8px;background:repeating-linear-gradient(45deg,#fff,#fff 8px,#f4efe9 8px,#f4efe9 16px);display:grid;place-items:center;color:var(--mute);font-size:12px;margin-bottom:8px}
+  .scan.ok .pic{background:linear-gradient(135deg,#dfe9f7,#f3ecfb);color:#33305a;font-weight:600}
+  .scan b{display:block}
+  .scan button{margin-top:6px;border:1px solid var(--p);background:#fff;color:var(--p);border-radius:7px;padding:3px 10px;font-size:12px}
+
+  /* right: status */
+  .side{border-left:1px solid var(--line);padding:14px;min-width:0}
+  .stick{position:sticky;top:10px}
+  .ring{display:flex;gap:12px;align-items:center}
+  .ring svg{flex:none}
+  .ring b{font-size:24px;color:var(--p);display:block;line-height:1.1}
+  .ring span{color:var(--mute);font-size:12.5px}
+  .side h4{margin:14px 0 6px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+  .missing{margin:0;padding:0;list-style:none;max-height:250px;overflow:auto}
+  .missing li button{display:block;width:100%;text-align:left;border:0;background:none;padding:3px 0;color:var(--or)}
+  .missing li button:hover{text-decoration:underline}
+  .missing .g{font-size:11px;color:var(--mute);margin-top:6px;font-weight:600}
+  .allok{color:var(--gr);font-weight:600}
+  .state{border-radius:10px;padding:9px 11px;font-size:13px;background:#eeedf2;color:#3a3750}
+  .state.w{background:var(--blbg);color:#1a3d94} .state.d{background:var(--grbg);color:#125f2f}
+  .btn{display:block;width:100%;margin-top:8px;padding:9px;border-radius:9px;border:1px solid var(--p);background:#fff;color:var(--p);font-weight:600}
+  .btn.main{background:var(--p);color:#fff}
+  .btn:disabled{opacity:.45;cursor:default}
+  .why{font-size:12px;color:var(--or);margin-top:6px}
+  .otp{margin-top:8px;display:none}
+  .otp input{width:100%;padding:8px;border:1px solid #8fb0f5;border-radius:8px;font:inherit;letter-spacing:.3em;text-align:center}
+  .said{margin-top:10px;background:#f1ebfc;border-radius:9px;padding:8px 10px;font-size:12.5px;color:#3d2470;min-height:20px}
+
+  /* the points */
+  .points{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-top:16px}
+  .points h2{margin:0 0 10px;font-size:17px;color:var(--p)}
+  table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+  td.q{font-weight:600;width:230px}
+
+  @media(max-width:1100px){.cols{grid-template-columns:240px minmax(0,1fr)}.side{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.stick{position:static}}
+  @media(max-width:720px){.cols{grid-template-columns:1fr}.people{border-right:0;border-bottom:1px solid var(--line)}.plist{max-height:230px}.form{padding:0 12px 14px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Employee form as a full page, employee wise · preview</h1>
+    <p>What opens when a name is pressed in Update progress (Step 3 / Step 4) and the other lists, in place of the narrow side panel. Sample people only.</p>
+  </div>
+  <div class="note"><b>How to try it:</b> press an employee on the left, type in an orange box and watch the counts move, press a line under "Still missing" to jump to its box, press "Upload" on a scan, then Keep in waiting list or Send OTP to RHR. Nothing here is saved anywhere. The nine points to decide are at the bottom.</div>
+
+  <div class="page">
+    <div class="crumb">
+      <button class="back" id="back">← Back to Step 4</button>
+      <div class="where">HR Analytics › Update progress › <b>Step 4 · Dhoptala OB 2nd · Tipper Driver</b> · everybody still under Imported from Excel</div>
+      <div class="nav"><button id="prev">‹ Previous</button><span id="pos"></span><button id="next">Next ›</button></div>
+    </div>
+    <div class="cols">
+      <div class="people">
+        <div class="head">
+          <input id="find" placeholder="Search name or Employee ID…" data-smart-search>
+          <div class="chips" id="chips"></div>
+        </div>
+        <div class="plist" id="plist"></div>
+      </div>
+
+      <div class="form">
+        <div class="who" id="who"></div>
+        <div class="tabs" id="tabs"></div>
+        <div class="tools"><span>Boxes with <b style="color:var(--rd)">*</b> are mandatory. A blank one is orange; it does not stop Keep in waiting list.</span>
+          <label><input type="checkbox" id="only"> Show only missing</label></div>
+        <div id="secs"></div>
+      </div>
+
+      <div class="side"><div class="stick">
+        <div class="ring"><svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#ece9f4" stroke-width="8"/><circle id="arc" cx="32" cy="32" r="26" fill="none" stroke="#522E90" stroke-width="8" stroke-linecap="round" transform="rotate(-90 32 32)" stroke-dasharray="163.4" stroke-dashoffset="163.4"/></svg>
+          <div><b id="cnt"></b><span>mandatory details filled</span></div></div>
+        <h4>Still missing</h4>
+        <ul class="missing" id="missing"></ul>
+        <h4>This change</h4>
+        <div class="state" id="state"></div>
+        <button class="btn" id="keep">Keep in waiting list</button>
+        <button class="btn" id="keepnext">Keep and open next employee ›</button>
+        <button class="btn main" id="send">Send OTP to RHR</button>
+        <div class="why" id="why"></div>
+        <div class="otp" id="otp"><input id="otpin" maxlength="6" placeholder="OTP"><button class="btn main" id="verify">Verify and save</button><button class="btn" id="cancel">Cancel this request</button></div>
+        <div class="said" id="said"></div>
+        <h4>More</h4>
+        <button class="btn" id="em">Open Employee Master</button>
+      </div></div>
+    </div>
+  </div>
+
+  <div class="points">
+    <h2>The 9 points, with a suggested answer each</h2>
+    <table>
+      <tr><th>#</th><th>Point</th><th>Suggested answer (shown in this preview)</th></tr>
+      <tr><td>1</td><td class="q">Where the full page opens</td><td>Pressing a name in Update progress (Step 3 / Step 4), the three Serial No. 1 lists and License Compliance opens this page in place of the side panel, for a login that may edit. <b>← Back</b> returns to the same step, the same line. A login that may only read keeps the small side card it has today.</td></tr>
+      <tr><td>2</td><td class="q">Employee wise list on the left</td><td>The same employees as the list it was opened from (here the 331 of Step 4), in the same order, each with its "filled 15 / 34" bar and a mark: Not started, Kept, Waiting for OTP, Saved. Search, and chips All / Missing / Kept / Waiting OTP / Complete. <b>Previous / Next</b> on top.</td></tr>
+      <tr><td>3</td><td class="q">The form's layout</td><td>All eight blocks one under the other on one page, boxes three or four across. The strip of blocks stays on top while scrolling; a press jumps to the block. Orange = blocks with something missing, green = complete. "Show only missing" as today.</td></tr>
+      <tr><td>4</td><td class="q">Right side panel</td><td>Always in view: the ring "15 / 34", the Still missing list grouped by block (a press jumps to the box and marks it), the state of this employee's change, and the buttons.</td></tr>
+      <tr><td>5</td><td class="q">Scans</td><td>Aadhaar card, Driving licence and Bank passbook as three large tiles with the picture, View and Replace. As today they are needed before Send OTP, not before Keep in waiting list.</td></tr>
+      <tr><td>6</td><td class="q">New button: Keep and open next employee</td><td>Keeps the change in the waiting list and opens the next employee of the left list in one press, so a site can be worked through without going back to the list. The OTP is then asked for many together from "Waiting for RHR's OTP", as today.</td></tr>
+      <tr><td>7</td><td class="q">Leaving an employee with typing not kept</td><td>Pressing another employee, Next or Back with boxes typed and not kept asks once: Keep in waiting list / Leave without keeping / Stay here. Nothing is kept by itself.</td></tr>
+      <tr><td>8</td><td class="q">What does not change</td><td>The boxes, which are mandatory, the OTP of the RHR (single or bulk), the waiting list, Send back with a reason, the Telegram message, the audit, Update licence, and where each box is written. Only the screen changes; nothing on the server.</td></tr>
+      <tr><td>9</td><td class="q">Phone and small screen</td><td>The employee list becomes a short strip on top (search + Previous / Next), the form is one column, the right panel goes under the form with the buttons fixed at the foot.</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+const S=(t,f)=>({t,f});
+const SECS=[
+ S('Personal',[['id','Employee ID','ro'],['name','Employee name','ro'],['father',"Father's name",'m'],['dob','Date of birth','m','date'],['age','Age','auto'],['marital','Married / Unmarried','m',['Married','Unmarried']],['mark','Identification mark','m'],['caste','Caste category','m',['General','OBC','SC','ST']],['blood','Blood group','o',['A+','B+','O+','AB+','A-','B-','O-','AB-']],['qual','Qualification','o']]),
+ S('Contact and address',[['mobile','Mobile number','m'],['emergency','Emergency contact number','m'],['address','Village / Address','m'],['ps','Police station','o'],['pv','Police verification','o',['Done','Not done','Applied']],['district','District','m'],['state','State','m'],['pin','PIN code','m']]),
+ S('Identity and statutory',[['aadhaar','Aadhaar number','m'],['uan','UAN','m'],['pan','PAN','o'],['aform','"A" Form No.','o'],['wuin','WUIN','o']]),
+ S('Bank details',[['bank','Bank name','m'],['ifsc','IFSC code','m'],['branch','Branch','m'],['account','Account no.','m'],['csprun','CSP run done','o',['Yes','No']],['cspok','CSP account eligible','o',['Yes','No']]]),
+ S('Job',[['desig','Designation','m'],['dept','Department','m'],['cat','Category','m',['Highly Skilled','Skilled','Semi-skilled','Unskilled']],['wh','Working hours','m',['8 hours','9 hours','10 hours','11 hours','12 hours']],['doj','Date of joining','m','date'],['acc','Accommodation type','m',['Self','Camp']],['local','Local / Non-local','m',['Local','Non-local']]]),
+ S('VTC and IME',[['vtc','VT certificate no.','o'],['vtcfrom','VTC date from','o','date'],['vtctill','VTC valid upto','o','date'],['ime','IME number','o'],['imedate','IME date','o','date'],['imetill','IME expired date','o','date']]),
+ S('Nominee and reference',[['nom','Nominee name','m'],['nomrel','Nominee relation','m',['Wife','Husband','Father','Mother','Son','Daughter','Brother']],['nomaad','Nominee Aadhaar number','o'],['nomdob','Nominee DOB','o','date'],['reftype','Reference type','o',['Employee','Contractor','Local resident','Walk-in','Other']],['refname','Reference name','m']]),
+ S('Driving licence',[['dl','DL number','ro'],['dltill','DL valid upto','ro']])
+];
+const SCANS=[['sAad','Aadhaar card scan'],['sDl','Driving licence scan'],['sBank','Bank passbook scan']];
+const SHORT={'Contact and address':'Contact','Identity and statutory':'Identity','Bank details':'Bank','VTC and IME':'VTC / IME','Nominee and reference':'Nominee'};
+const base={desig:'TIPPER DRIVER',dept:'DRIVER',cat:'Skilled',doj:'2024-03-11',mobile:'98•••••210',aadhaar:'XXXX XXXX 4417',uan:'1011•••••882',bank:'State Bank of India',ifsc:'SBIN0004711',account:'••••••6021',vtc:'VT/DH/2291',vtcfrom:'2025-02-01',vtctill:'2027-01-31',ime:'IME-5530',imedate:'2025-01-20',imetill:'2027-01-19',dl:'MH34 2019 0044812',dltill:'2029-06-30',pan:'ABCPX••••K',wh:'12 hours',local:'Non-local'};
+const mk=(id,name,more,state)=>({v:{...base,id,name,...more},was:null,state:state||'none',scans:{}});
+const PEOPLE=[
+ mk('CMLL90001','SAMPLE DRIVER ONE',{wh:'',local:'',pan:''}),
+ mk('CMLL90002','SAMPLE DRIVER TWO',{father:'Sample Father',dob:'1990-04-12',marital:'Married',address:'Village Sample',district:'Chandrapur',state:'Maharashtra',pin:'442401',emergency:'9000000002'},'kept'),
+ mk('CMLL90003','SAMPLE DRIVER THREE',{father:'Sample Father',dob:'1988-09-03',marital:'Married',mark:'Mole on left hand',caste:'OBC',emergency:'9000000003',address:'Ward 4, Sample Nagar',district:'Sidhi',state:'Madhya Pradesh',pin:'486661',branch:'Sample branch',acc:'Camp',local:'Non-local',nom:'Sample Nominee',nomrel:'Wife',refname:'Sample Referrer'},'waiting'),
+ mk('CMLL90004','SAMPLE DRIVER FOUR',{uan:'',bank:'',ifsc:'',account:'',wh:''}),
+ mk('CMLL90005','SAMPLE DRIVER FIVE',{father:'Sample Father',dob:'1995-01-22',wh:'12 hours'}),
+ mk('CMLL90006','SAMPLE DRIVER SIX',{father:'Sample Father',dob:'1985-06-15',marital:'Married',mark:'Scar on right knee',caste:'General',emergency:'9000000006',address:'Sample Colony',district:'Chandrapur',state:'Maharashtra',pin:'442404',branch:'Sample branch',acc:'Self',local:'Local',nom:'Sample Nominee',nomrel:'Wife',refname:'Sample Referrer'},'saved'),
+ mk('CMLL90007','SAMPLE DRIVER SEVEN',{dl:'',dltill:'',vtc:'',vtcfrom:'',vtctill:''}),
+ mk('CMLL90008','SAMPLE DRIVER EIGHT',{father:'Sample Father',mobile:''})
+];
+PEOPLE[2].scans={sAad:1,sDl:1,sBank:1}; PEOPLE[5].scans={sAad:1,sDl:1,sBank:1}; PEOPLE[1].scans={sAad:1};
+PEOPLE.forEach(p=>p.was={...p.v});
+
+let at=0,chip='All',only=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ini=n=>n.split(' ').slice(-2).map(w=>w[0]).join('');
+const mand=()=>SECS.flatMap(s=>s.f.filter(f=>f[2]==='m').map(f=>({k:f[0],l:f[1],s:s.t})));
+const need=p=>[...mand().filter(m=>!p.v[m.k]),...(p.v.dl?[]:[{k:'dl',l:'Driving licence',s:'Driving licence'}]),...SCANS.filter(s=>!p.scans[s[0]]).map(s=>({k:s[0],l:s[1],s:'Scan documents'}))];
+const total=()=>mand().length+1+SCANS.length;
+const filled=p=>total()-need(p).length;
+const dirty=p=>Object.keys(p.v).some(k=>(p.v[k]||'')!==(p.was[k]||''));
+const TAG={none:['Not started','k'],kept:['Kept','k'],waiting:['Waiting OTP','w'],saved:['Saved','d']};
+const age=d=>d?Math.floor((new Date('2026-12-29')-new Date(d))/31557600000)+' years':'';
+const say=t=>{$('said').textContent=t};
+
+function shown(){const q=$('find').value.trim().toLowerCase();
+  return PEOPLE.map((p,i)=>({p,i})).filter(({p})=>(!q||(p.v.name+' '+p.v.id).toLowerCase().includes(q))&&(chip==='All'||(chip==='Missing'&&need(p).length)||(chip==='Complete'&&!need(p).length)||(chip==='Kept'&&p.state==='kept')||(chip==='Waiting OTP'&&p.state==='waiting')));}
+function drawPeople(){
+  $('chips').innerHTML=['All','Missing','Kept','Waiting OTP','Complete'].map(c=>`<button class="${c===chip?'on':''}" data-c="${c}">${c}</button>`).join('');
+  const list=shown();
+  $('plist').innerHTML=list.map(({p,i})=>{const f=filled(p),t=total(),tg=TAG[p.state];
+    return `<button class="pl ${i===at?'on':''}" data-i="${i}"><span class="av">${ini(p.v.name)}</span><span><b>${esc(p.v.name)}</b><small>${p.v.id} · ${esc(p.v.desig)}</small><span class="mini"><i><u class="${f===t?'full':''}" style="width:${f/t*100}%"></u></i>${f} / ${t} <span class="tag ${tg[1]}">${tg[0]}</span></span></span></button>`}).join('')||'<p style="padding:14px;color:var(--mute)">Nobody found.</p>';
+  const pos=list.findIndex(x=>x.i===at);
+  $('pos').textContent=pos<0?'':`Employee ${pos+1} of ${list.length} shown (331 in the step)`;
+  $('prev').disabled=pos<=0;$('next').disabled=pos<0||pos>=list.length-1;
+}
+function drawForm(){
+  const p=PEOPLE[at];p.v.age=age(p.v.dob);
+  $('who').innerHTML=`<span class="av">${ini(p.v.name)}</span><div><h2>${esc(p.v.name)}</h2><p>${p.v.id} · ${esc(p.v.desig)} · Dhoptala OB 2nd &nbsp;<span class="pill">● Active</span> <span class="pill x">Excel import in HR</span></p></div>`;
+  const miss=need(p),by=t=>miss.filter(m=>m.s===t).length;
+  $('tabs').innerHTML=[...SECS.map(s=>s.t),'Scan documents'].map((t,i)=>{const n=by(t);return `<button class="${n?'':'ok'}" data-s="${i}">${SHORT[t]||t}${n?' · '+n:' ✓'}</button>`}).join('');
+  $('secs').innerHTML=SECS.map((s,i)=>{const n=by(s.t);
+    const boxes=s.f.map(([k,l,kind,opt])=>{const v=p.v[k]||'',m=kind==='m',blank=m&&!v,ch=(v||'')!==(p.was[k]||'');
+      if(only&&!blank)return '';
+      const ro=kind==='ro'||kind==='auto';
+      const inp=Array.isArray(opt)?`<select data-k="${k}"><option value="">Choose…</option>${opt.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`:`<input data-k="${k}" ${opt==='date'&&!ro?'type="date"':''} value="${esc(v)}" ${ro?'readonly':''}>`;
+      return `<div class="f ${blank?'miss':''} ${ch?'ch':''}" id="f-${k}"><label>${l}${m?' <em>*</em>':''}</label>${inp}${kind==='auto'?'<div class="h">From the date of birth</div>':ch?'<div class="h c">Changed, not saved yet</div>':''}</div>`}).join('');
+    if(only&&!n)return '';
+    return `<div class="sec" id="sec-${i}"><h3>${s.t}<small class="${n?'miss':''}">${n?n+' missing':'complete'}</small></h3><div class="boxes">${boxes}</div>${s.t==='Driving licence'?`<div class="h" style="margin-top:8px"><button class="btn" style="width:auto;display:inline-block;margin:0" id="lic">${p.v.dl?'Update licence':'Enter licence'}</button> &nbsp;The driving licence is entered in its own box, as today.</div>`:''}</div>`}).join('')
+   +(only&&!by('Scan documents')?'':`<div class="sec" id="sec-${SECS.length}"><h3>Scan documents<small class="${by('Scan documents')?'miss':''}">${by('Scan documents')?by('Scan documents')+' missing':'complete'}</small></h3><div class="scans">${SCANS.map(([k,l])=>`<div class="scan ${p.scans[k]?'ok':''}" id="f-${k}"><div class="pic">${p.scans[k]?'📄 '+l.replace(' scan','')+'.jpg':'No scan yet'}</div><b>${l} <em style="color:var(--rd);font-style:normal">*</em></b><button data-scan="${k}">${p.scans[k]?'Replace':'Upload'}</button>${p.scans[k]?' <button>View</button>':''}</div>`).join('')}</div></div>`);
+  drawSide();
+}
+function drawSide(){
+  const p=PEOPLE[at],miss=need(p),f=filled(p),t=total();
+  $('cnt').textContent=`${f} / ${t}`;$('arc').setAttribute('stroke-dashoffset',163.4*(1-f/t));$('arc').setAttribute('stroke',f===t?'#15803d':'#522E90');
+  let g='';$('missing').innerHTML=miss.length?miss.map(m=>`${m.s!==g?`<li class="g">${g=m.s}</li>`:''}<li><button data-j="${m.k}">${m.l}</button></li>`).join(''):'<li class="allok">Nothing missing ✓</li>';
+  const d=dirty(p),st=$('state');
+  st.className='state '+(p.state==='waiting'?'w':p.state==='saved'?'d':'');
+  st.textContent=p.state==='waiting'?'OTP sent to RHR Virat Singh. Valid for 15 minutes. Enter it below.':p.state==='saved'?'Saved in Employee Master after the RHR\'s OTP · 28 Dec 2026, 16:42 · by samplehr':p.state==='kept'?'Kept in the waiting list; the OTP is not sent yet.'+(d?' Boxes typed since are not kept.':''):d?'Boxes typed, not kept yet.':'Nothing changed yet.';
+  const scansOk=SCANS.every(s=>p.scans[s[0]]);
+  $('keep').disabled=$('keepnext').disabled=!d;
+  $('send').disabled=!(d||p.state==='kept')||!scansOk||p.state==='waiting';
+  $('why').textContent=(d||p.state==='kept')&&!scansOk?'The three scans are needed before Send OTP.':'';
+  $('otp').style.display=p.state==='waiting'?'block':'none';
+  drawPeople();
+}
+function open(i){at=i;drawForm();document.querySelector('.form').scrollIntoView({block:'nearest'})}
+function step(n){const l=shown(),pos=l.findIndex(x=>x.i===at);if(l[pos+n])open(l[pos+n].i)}
+function keep(){const p=PEOPLE[at];p.was={...p.v};p.state='kept'}
+
+$('plist').onclick=e=>{const b=e.target.closest('.pl');if(b)open(+b.dataset.i)};
+$('chips').onclick=e=>{if(e.target.dataset.c){chip=e.target.dataset.c;drawPeople()}};
+$('find').oninput=drawPeople;
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('only').onchange=e=>{only=e.target.checked;drawForm()};
+$('tabs').onclick=e=>{const s=e.target.dataset.s;if(s!==undefined){const el=$('sec-'+s);if(el)el.scrollIntoView({behavior:'smooth',block:'start'})}};
+$('secs').addEventListener('change',e=>{const k=e.target.dataset.k;if(!k)return;PEOPLE[at].v[k]=e.target.value.trim();const y=scrollY;drawForm();scrollTo(0,y)});
+$('secs').addEventListener('click',e=>{const k=e.target.dataset.scan;if(k){PEOPLE[at].scans[k]=1;const y=scrollY;drawForm();scrollTo(0,y);say('Scan uploaded (sample).')}if(e.target.id==='lic')say('Opens the Update licence box, as today.')});
+$('missing').onclick=e=>{const k=e.target.dataset.j;if(!k)return;const el=$('f-'+k)||$('sec-'+(SECS.length-1));el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1400);const i=el.querySelector('input,select');if(i&&!i.readOnly)i.focus({preventScroll:true})};
+$('keep').onclick=()=>{keep();drawForm();say('Kept in the waiting list. Nothing is written to Employee Master before the RHR\'s OTP.')};
+$('keepnext').onclick=()=>{keep();const l=shown(),pos=l.findIndex(x=>x.i===at);if(l[pos+1])open(l[pos+1].i);else drawForm();say('Kept, and the next employee is open.')};
+$('send').onclick=()=>{const p=PEOPLE[at];p.was={...p.v};p.state='waiting';drawForm();say('OTP sent to the RHR on Telegram (sample). Any six digits work here.')};
+$('verify').onclick=()=>{if(!/^\d{6}$/.test($('otpin').value)){say('Type the six digits of the OTP.');return}PEOPLE[at].state='saved';$('otpin').value='';drawForm();say('Saved in Employee Master (sample).')};
+$('cancel').onclick=()=>{PEOPLE[at].state='kept';drawForm();say('Request cancelled. The change stays in the waiting list.')};
+$('back').onclick=()=>say('Goes back to Step 4, to the line of this employee.');
+$('em').onclick=()=>say('Opens Employee Master on this employee, as today.');
+drawForm();
+</script>
+</body>
+</html>

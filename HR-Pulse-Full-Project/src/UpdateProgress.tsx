@@ -4,6 +4,7 @@ import type {ListSpec} from './Dashboard';
 import {say,useReport} from './DriverMaster';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {StepSection} from './steps/StepSection';
+import {listedFrom,personList} from './PersonFormPage';
 
 /* Serial No. 1 › Update progress (owner, 21 Dec 2026, with Pulse-II's "Completed in 6, 12 and 24 hours" board: "if i click
    … at imported from excel count site wise i want 1st image type brief info who has updated what has updated"; shown
@@ -61,14 +62,15 @@ function Users({rows,picked,pick}:{rows:User[];picked:string;pick:(by:string)=>v
   </table></div>;
 }
 
-function People({rows,open}:{rows:Person[];open:Open}){
+/* A name opens the employee's form as a full page (PersonFormPage.tsx) with these employees, in the order shown, on its left. */
+function People({rows,open,title}:{rows:Person[];open:Open;title:string}){
   const {sorted,sort,onSort}=useTableSort(rows,(row,key)=>key==='changed'||key==='missing'?row[key].join(', '):(row as unknown as Record<string,unknown>)[key]);
   const head=(label:string,key:string)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort}/>;
   return <div className="dash-scroll"><table className="dash-table dm-table up-table">
     <thead><tr><th className="num">Sr.</th>{head('Employee code','code')}{head('Name','name')}{head('Designation','designation')}{head('What was updated','changed')}{head('Still missing','missing')}{head('Last updated','at')}{head('Counted under','by')}{head('Status','status')}{head('Employee status','empStatus')}</tr></thead>
     <tbody>{sorted.map((row,index)=><tr key={row.code+index}>
       <td className="num">{index+1}</td><td>{row.code}</td>
-      <td><button type="button" className="dash-link" title="Click for the person's card and form" onClick={()=>open(row.open)}>{row.name}</button></td>
+      <td><button type="button" className="dash-link" title="Click for the person's card and form" onClick={()=>{personList.people=listedFrom(sorted as unknown as Record<string,unknown>[]);personList.title=title;personList.back='Step 4';open(row.open);}}>{row.name}</button></td>
       <td>{row.designation}</td><td><Boxes list={row.changed} tone="good" none="Nothing yet"/></td><td><Boxes list={row.missing} tone="warn" none="Nothing"/></td>
       <td>{row.at||'—'}</td><td>{row.by||'—'}</td><td><span className={'dash-chip '+(STATUS[row.status]||'plain')}>{row.status}</span></td>
       {/* Automatic (26 Dec 2026): Working, Leave from the 31st day absent, Inactive from 90. Shown only. */}
@@ -126,7 +128,7 @@ export default function UpdateProgress({grant,refresh,spec,open,onClose}:{grant:
       </StepSection>}
       {listed&&<StepSection key={place+'|'+by+'|'+cat+'|'+show} step={4} title={`${place}${all&&cat?' · '+cat:''} · ${all?{balance:'still under Excel import in HR (balance)',done:'done: moved to Excel to MIS HR updated',all:'everybody from Excel (total)'}[show]:'updated by '+by}`} list="update-progress-employees"
         note={<>{say(data.people.length)} employee{data.people.length===1?'':'s'}{all?'':day?' saved by this login today':' saved by this login'}. Only the names of the boxes, never what was typed in them. A name opens the person's card and form.{!all&&<> {days}</>}</>}>
-        {data.people.length?<People rows={data.people} open={open}/>:<p className="dash-empty">{all?'Nobody here.':'This login saved nobody of this site '+(day?'today.':'yet.')}</p>}
+        {data.people.length?<People rows={data.people} open={open} title={`Update progress › Step 4 · ${place}${all&&cat?' · '+cat:''}`}/>:<p className="dash-empty">{all?'Nobody here.':'This login saved nobody of this site '+(day?'today.':'yet.')}</p>}
       </StepSection>}
     </>}
   </div>;

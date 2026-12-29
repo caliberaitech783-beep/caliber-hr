@@ -9,6 +9,7 @@ import ExcelMoved from './ExcelMoved';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
 import PersonForm from './PersonForm';
+import PersonFormPage,{listedFrom,personList,type Listed,type Mark} from './PersonFormPage';
 import LicenceUpdate,{checkedAt,licenceWords,type LicenceCheck,type LicenceDone,type LicenceState} from './LicenceUpdate';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -267,6 +268,8 @@ export function DetailView({detail,open}:{detail:Detail;open:Open}){
 /* The panel that slides in for whatever was clicked. It is a plain div: the app styles every aside as its side menu.
    Each click inside it goes one level deeper; the trail on top
    steps back. For a site of the Payroll tab the panel offers that site's other lists. */
+/* Has a card come with the employee form in this visit? Then a person pressed in a list opens as the full page at once. */
+const formSeen={yes:false};
 export function Drill({grant,first,from,month,site,kind='all',drill,close}:{grant:string;first:ListSpec;from:string;month:string;site:string;kind?:string;drill?:[string,string][];close:()=>void}){
   const [trail,setTrail]=useState<{spec:ListSpec;title:string}[]>([{spec:first,title:''}]),[data,setData]=useState<Listing|null>(null),[error,setError]=useState(''),[find,setFind]=useState('');
   /* Update licence (LicenceUpdate.tsx): the line being updated, the lines whose OTP is waiting, what was saved, and a count that reads the list again. */
@@ -274,16 +277,24 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   /* Checked with transport dept. (licence-verify.mjs), only when the server has a verification service: the last check of each line, the lines ticked, and the run of Verify ticked. */
   const [byHand,setByHand]=useState(false),[verify,setVerify]=useState<{enabled:boolean;rate:number;max:number}|null>(null),[checks,setChecks]=useState<Record<string,LicenceCheck>>({}),[ticked,setTicked]=useState<Set<string>>(new Set()),[run,setRun]=useState('');
   const top=trail[trail.length-1],asked=JSON.stringify(top.spec);
+  /* The employee form as a full page, employee wise (29 Dec 2026, PersonFormPage.tsx): a card that comes with the form (a
+     login that may edit) is drawn as the page, with the employees of the list it was opened from on the left. A login
+     that may only read keeps this side panel. wide stays as it is while the next person is read, so the page does not
+     jump to the panel and back. */
+  const [wide,setWide]=useState(()=>first.k==='person'&&formSeen.yes),[formHere,setFormHere]=useState(false),[listed,setListed]=useState(()=>first.k==='person'?{...personList}:{people:[] as Listed[],title:'',back:''});
+  useEffect(()=>{personList.people=[];personList.title='';personList.back='';},[]);
+  const [marks,setMarks]=useState<Map<string,Mark>>(new Map()),[counts,setCounts]=useState<Map<string,[number,number]>>(new Map()),[keptAt,setKeptAt]=useState(0);
+  const [ask,setAsk]=useState<{then:()=>void;boxes:number}|null>(null),keeper=useRef<null|(()=>Promise<string>)>(null),nextRef=useRef<Listed|null>(null),carry=useRef(''),onEscape=useRef(()=>{});
   useEffect(()=>{
     let active=true;setData(null);setError('');setFind('');setLicence('');setTicked(new Set());setRun('');
     api<Listing>(grant,`dashboard/list?list=${encodeURIComponent(asked)}&month=${encodeURIComponent(month)}&site=${encodeURIComponent(site)}&kind=${encodeURIComponent(kind)}`,'GET',undefined,45000)
-      .then(answer=>{if(!active)return;const safe=answer&&Array.isArray(answer.rows)?answer:{title:'List',columns:[],rows:[],total:0};setData(safe);
+      .then(answer=>{if(!active)return;const safe=answer&&Array.isArray(answer.rows)?answer:{title:'List',columns:[],rows:[],total:0};setData(safe);setWide(Boolean(safe.detail?.form));setFormHere(Boolean(safe.detail?.form));if(safe.detail?.form)formSeen.yes=true;
         setTrail(current=>current.map((step,index)=>index===current.length-1&&!step.title?{...step,title:safe.detail?.name||safe.title}:step));})
       .catch(problem=>{if(active)setError((problem as Error).message);});
     return()=>{active=false;};
   },[grant,asked,month,site,kind,again]);
   /* What was saved is said on the card or list it was saved from, not on the next one opened. */
-  useEffect(()=>{setSaved('');},[asked]);
+  useEffect(()=>{setSaved(carry.current);carry.current='';},[asked]);
   const hasLicence=Boolean(data?.rows.some(row=>row.licence));
   useEffect(()=>{
     if(!hasLicence)return;
@@ -300,7 +311,15 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
     setSaved(`${licenceWords(done)} The ${data?.detail?'card':'list below'} is read again.${boxes?` Only the licence was saved: the ${boxes} box${boxes===1?'':'es'} changed in the employee form ${boxes===1?'is':'are'} still there and not saved yet. Press Send OTP to RHR or Keep in waiting list for ${boxes===1?'it':'them'}.`:''}`);setAgain(count=>count+1);};
   const licenceBox=licence&&<LicenceUpdate key={licence} grant={grant} person={licence} onClose={()=>setLicence('')} onWaiting={(person,state)=>setWaiting(current=>new Map(current).set(person,state))} onChecked={(person,check)=>{if(!check.noDob)setChecks(current=>({...current,[person]:check}));}} onSaved={licenceSaved}/>;
   const back=useCallback(()=>setTrail(current=>current.length>1?current.slice(0,-1):current),[]);
-  useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key!=='Escape')return;if(trail.length>1)back();else close();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[close,back,trail.length]);
+  useEffect(()=>{const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape')onEscape.current();};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[]);
+  /* Who of the list has a change kept or waiting for its OTP: read when the page opens and after each keep or save. */
+  useEffect(()=>{
+    if(!formHere)return;
+    let active=true;
+    Promise.resolve().then(()=>api<{rows?:{person:string;batch:string|null;stage?:string}[]}>(grant,'person-form?waiting=1'))
+      .then(out=>{if(active)setMarks(new Map((out?.rows||[]).map(row=>[String(row.person),row.stage==='BACK'?'back':row.batch?'otp':'kept'] as const)));}).catch(()=>{});
+    return()=>{active=false;};
+  },[grant,formHere,again,keptAt]);
   const push:Open=spec=>setTrail(current=>[...current,{spec,title:''}]);
   const needle=find.trim().toLowerCase();
   const rows=useMemo(()=>(data?.rows||[]).filter(row=>matchesSmartSearch(needle,Object.entries(row).filter(([key])=>key!=='open'&&key!=='licence').map(([,value])=>value))),[data,needle]);
@@ -330,6 +349,38 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
     setSaved(`${ids.length-failed.length} of ${ids.length} checked with the transport department${verify?.rate?`, ${charged} charged (about ₹${charged*verify.rate})`:`, ${charged} charged`}.${failed.length?` ${failed.length} not checked: ${why.join('; ')}`:''} Nothing on record was changed.`);
   }
   const columns=data?.columns||[],detail=data?.detail,title=detail?.name||data?.title||'';
+  /* Leaving an employee with boxes typed and not kept asks once (point 7): keep, leave without keeping, or stay. Nothing is kept by itself. */
+  const nobody={person:'',values:{}};
+  const leave=(then:()=>void)=>{const boxes=wide&&detail?.form&&draft.current.person===detail.form?Object.keys(draft.current.values).length:0;if(boxes)setAsk({then,boxes});else then();};
+  onEscape.current=()=>{if(ask)setAsk(null);else leave(trail.length>1?back:close);};
+  const move=(one:Listed)=>setTrail(current=>[...current.slice(0,-1),{spec:one.open,title:''}]);
+  async function keepAndLeave(){
+    const run=keeper.current,then=ask?.then;setAsk(null);
+    if(!run||!then){setSaved('Not kept: correct the red boxes of the form first, then press Keep in waiting list.');return;}
+    const message=await run();if(!message)return;
+    draft.current=nobody;carry.current=message;setKeptAt(count=>count+1);then();
+  }
+  if(wide){
+    const here=listed.people.find(one=>one.id===top.spec.id),inList=Boolean(here);
+    const formSaved=(message:string)=>{draft.current=nobody;setSaved(message);setAgain(count=>count+1);setKeptAt(count=>count+1);};
+    return <><PersonFormPage back={trail.length>1?'the list':listed.back||from} where={[from,...trail.slice(0,-1).map(step=>step.title),inList&&trail.length===1?listed.title:''].filter(Boolean).join(' › ')}
+      people={inList?listed.people:[]} at={String(top.spec.id||'')} marks={marks} counts={counts} go={one=>leave(()=>move(one))} close={()=>leave(trail.length>1?back:close)} nextRef={nextRef}
+      name={detail?.name||here?.name||''} sub={detail?.sub||[here?.code,here?.sub].filter(Boolean).join(' · ')} chips={detail?(detail.chips||[]).map(chip=><Chip key={chip.text} tone={chip.tone}>{chip.text}</Chip>):undefined}>
+      {error?<p role="alert" className="error">{error}</p>:!data||!detail?<p role="status">Reading…</p>:<>
+        {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
+        {licenceBox}
+        {detail.form&&<PersonForm page key={detail.form+':'+again} grant={grant} person={detail.form} draft={draft.current.person===detail.form?draft.current.values:undefined} onDraft={values=>{draft.current={person:detail.form||'',values};}}
+          onSaved={formSaved} onLicence={()=>{setSaved('');setLicence(detail.form||'');}} keeper={keeper}
+          onCount={(filled,total)=>setCounts(current=>{const had=current.get(detail.form||'');return had&&had[0]===filled&&had[1]===total?current:new Map(current).set(detail.form||'',[filled,total]);})}
+          onKeptNext={message=>{const next=nextRef.current;if(!next)return formSaved(message);draft.current=nobody;carry.current=message+' The next employee is open.';setKeptAt(count=>count+1);move(next);}}/>}
+        <details className="pf-more"><summary>More on record: the employee's card</summary><DetailView detail={detail} open={spec=>leave(()=>push(spec))}/></details></>}
+    </PersonFormPage>
+    {ask&&<div className="pf-ask-shade"><div className="pf-ask" role="alertdialog" aria-modal="true" aria-label="Boxes typed and not kept">
+      <p><b>{ask.boxes} box{ask.boxes===1?'':'es'} typed for {detail?.name||'this employee'} {ask.boxes===1?'is':'are'} not kept.</b> Nothing is kept by itself. Keep in waiting list holds the change for the OTP; nothing goes into the Employee Master before the OTP.</p>
+      <div><button type="button" className="go" onClick={()=>void keepAndLeave()}>Keep in waiting list</button>
+        <button type="button" onClick={()=>{const then=ask.then;setAsk(null);draft.current=nobody;then();}}>Leave without keeping</button>
+        <button type="button" onClick={()=>setAsk(null)}>Stay here</button></div></div></div>}</>;
+  }
   return <><div className="dash-shade" onClick={close}/>
     <div className="dash-panel" data-smart-print="on" role="dialog" aria-modal="true" aria-label={title||'Detail'}>
       <div className="dash-phead">
@@ -357,7 +408,7 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
               <button type="button" disabled={!rows.length} onClick={()=>void downloadExcel(`${title||'dashboard-list'}.xlsx`.replace(/[\\/:*?"<>|·,]+/g,' ').replace(/\s+/g,' '),columns.map(column=>column.label),rows.map(row=>Object.fromEntries(columns.map(column=>[column.label,row[column.key]??'']))),{title:title||'Dashboard list',lines:needle?[`Search “${find}”`]:[]})}><Download aria-hidden="true"/>Export to Excel</button></div>
               {canVerify&&<div className="dash-licbulk" data-smart-print-skip><button type="button" disabled={!ticked.size||Boolean(run)} onClick={()=>void verifyTicked()}><ShieldCheck aria-hidden="true"/>{run||(ticked.size?`Verify ${ticked.size} ticked`:'Verify ticked')}</button>
                 <span>{ticked.size?`${ticked.size} check${ticked.size===1?'':'s'}${verify?.rate?`, about ₹${ticked.size*verify.rate}`:''}. A licence checked in the last 30 days, or a person with no date of birth, is not charged.`:`Tick the employees to check with the transport department (${most} at most at a time). A check only reads; it changes nothing on record.`}</span></div>}
-              {rows.length?<BoardTable section={{title:'',columns,rows}} open={push} act={licenceAct} extra={checkMark} lead={tickLead}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
+              {rows.length?<BoardTable section={{title:'',columns,rows}} open={spec=>{if(spec.k==='person')setListed({people:listedFrom(rows),title,back:'the list'});push(spec);}} act={licenceAct} extra={checkMark} lead={tickLead}/>:<p className="dash-empty">Nothing in this list matches.</p>}</>
               :<p className="dash-empty"><Chip tone="good">Nothing here</Chip> There is no record behind this number.</p>}
             {data.note&&<p className="dash-note">{data.note}</p>}</div>
         </>}

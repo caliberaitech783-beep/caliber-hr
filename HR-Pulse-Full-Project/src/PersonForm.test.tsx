@@ -54,7 +54,7 @@ it('mandatory boxes are starred and listed, optional ones are not, and Age and E
   expect((within(form).getByLabelText(/^PAN/) as HTMLInputElement).className).toBe('');
   const need=within(form).getByRole('group',{name:'Mandatory boxes'});
   // Of 31 (27 + Employee ID + Name + the two licence boxes): ID, name, designation, date of joining and date of birth are on record.
-  expect(need.textContent).toContain('Mandatory filled 5 / 31');expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number, Licence validity');
+  expect(need.textContent).toContain('Mandatory filled 5 / 31');expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number');expect(need.textContent).toContain('Licence validity');
   // A category that is not one of the four skills is shown and asked again.
   expect((within(form).getByLabelText(/^Category/) as HTMLSelectElement).value).toBe('Contract');expect(form.textContent).toContain('Not one of the four: choose it here');
   fireEvent.change(father,{target:{value:'RAM SAMPLE'}});
