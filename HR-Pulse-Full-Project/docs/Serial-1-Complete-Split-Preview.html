@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serial No. 1: 100% complete and partly filled, Waiting for OTP under Step 1 (preview)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:#241a3a;background:#f7f3fb}
+.wrap{max-width:1500px;margin:0 auto;padding:18px}
+.ribbon{background:#fff7e0;border:1px solid #e5c56a;border-radius:10px;padding:10px 14px;margin-bottom:16px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:26px 0 10px}
+.card{background:#fff;border:1.5px solid #5b2d9c;border-radius:16px;overflow:hidden}
+.head{display:flex;gap:12px;align-items:center;background:#f1e9fb;padding:12px 18px}
+.no{background:#5b2d9c;color:#fff;font-weight:700;border-radius:9px;width:40px;height:40px;display:grid;place-items:center;font-size:18px}
+.head small{display:block;color:#5d5275}
+.body{padding:16px 18px}
+h3{font-size:17px;margin:4px 0 12px;display:flex;gap:10px;align-items:center}h3 b{background:#ece2fa;color:#5b2d9c;border-radius:7px;padding:2px 9px}h3 small{font-weight:400;color:#6b6180;font-size:13px}
+.sum{display:flex;align-items:stretch;gap:8px;background:#f5effc;border-radius:12px;padding:12px;flex-wrap:wrap}
+.sum>div{flex:1 1 130px;text-align:center;padding:6px;border-radius:9px;color:#5d5275;font-size:13px}.sum strong{display:block;font-size:22px;color:#241a3a}
+.sum i{align-self:center;font-style:normal;color:#6b6180;font-size:20px}
+.sum .grp{flex:2 1 300px;border:1.5px dashed #9b7fd0;padding:6px;display:flex;gap:6px;flex-direction:column}
+.sum .grp>span{font-size:12px;color:#5b2d9c;font-weight:600}.sum .grp>div{display:flex;gap:6px}
+.ok{background:#dff5e6}.ok strong{color:#0d6b3a}.part{background:#fff0d6}.part strong{color:#9a5a00}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:12px;font-size:14px}
+th{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:#4c3f66;text-align:right;padding:8px 10px;border-bottom:1.5px solid #d9cdee;vertical-align:bottom}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}td{padding:9px 10px;border-bottom:1px solid #eee7f7;text-align:right;white-space:nowrap}
+tfoot td{font-weight:700;border-top:1.5px solid #cdbfe6}
+td.site{color:#5b2d9c;font-weight:600}.g{color:#0d6b3a;font-weight:700}.o{color:#9a5a00;font-weight:700}.z{color:#a9a1b8}
+th.new{background:#f5effc;color:#5b2d9c}th.new em{display:block;font-style:normal;background:#5b2d9c;color:#fff;border-radius:5px;padding:0 5px;width:max-content;margin-left:auto;font-size:10px}
+a.f{color:inherit;text-decoration:underline dotted;cursor:pointer}
+.step{border-left:5px solid #5b2d9c;background:#f5effc;border-radius:8px;padding:10px 14px;margin-top:22px}.step b{font-size:16px}.step p{margin:4px 0 0;font-size:13.5px;color:#4c3f66}
+.rank{display:inline-grid;place-items:center;width:30px;height:28px;border-radius:7px;color:#fff;font-weight:700;background:#a3261f}.rank.r1{background:#b96a00}
+.bar{display:inline-block;width:70px;height:8px;border-radius:5px;background:#e6dff1;vertical-align:middle;margin-right:6px;overflow:hidden}.bar u{display:block;height:100%;background:#0d6b3a}
+.chip{border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}.chip.bad{background:#fde3e1;color:#a3261f}.chip.warn{background:#fff0d6;color:#9a5a00}.chip.good{background:#dff5e6;color:#0d6b3a}
+.wait{margin-top:22px;border:1.5px solid #d9a441;border-radius:14px;background:#fffaf0}
+.wait .wh{display:flex;gap:10px;align-items:center;padding:12px 16px;flex-wrap:wrap}.wait .wh b{font-size:16px}.wait .wh small{color:#6b5a2e}
+.wait .wh button{margin-left:auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:0 16px 14px}
+.tile{background:#fff;border:1px solid #ead9b0;border-radius:10px;padding:10px 12px}.tile strong{font-size:22px;display:block}.tile span{font-size:13px;color:#5d5275}
+.tile.sel{outline:2px solid #5b2d9c}
+button{font:inherit;border:1px solid #cdbfe6;background:#fff;border-radius:9px;padding:7px 14px;cursor:pointer;color:#5b2d9c;font-weight:600}
+.list{padding:0 16px 14px;display:none}.list.on{display:block}
+.old{opacity:.55;border:1.5px dashed #b9aacb;border-radius:10px;padding:8px 14px;margin:14px 0;font-size:13.5px}
+ol.pts{padding-left:22px}ol.pts li{margin:0 0 12px;background:#fff;border:1px solid #e2d8f2;border-radius:10px;padding:10px 14px}
+ol.pts li b{color:#5b2d9c}.sug{display:block;margin-top:4px;background:#eef9f1;border-left:4px solid #0d6b3a;padding:5px 10px;border-radius:6px;font-size:14px}
+.drill{display:none;margin-top:12px;border:1.5px solid #9b7fd0;border-radius:12px;padding:12px 14px;background:#fff}.drill.on{display:block}
+</style></head><body><div class="wrap">
+<div class="ribbon"><b>Preview only: nothing is built or live.</b> The totals are the ones on your screen of 29-12-2026 16:55. <b>The split of 748 into "100% complete" and "partly filled" is a sample</b>: the real split is known only after it is built. Names are made up. Press a green or orange figure, the tiles of Waiting for OTP, and "Open the list".</div>
+<h1>Serial No. 1: two columns for the approved employees, and Waiting for OTP under Step 1</h1>
+
+<div class="card"><div class="head"><span class="no">1</span><div><b>Driver Master Details</b><small>Site-wise employees, where their data came from, and who left or was added</small></div></div>
+<div class="body">
+<h3><b>A</b>Employees and where their data came from <small>as of 29-12-2026 16:55</small></h3>
+<div class="sum">
+  <div><strong>435</strong>MIS HR enrolled</div><i>+</i>
+  <div><strong>8,219</strong>Excel import in HR</div><i>+</i>
+  <div class="grp"><span>Excel to MIS HR updated (approved by the RHR's OTP): 748</span><div>
+    <div class="ok" style="flex:1"><strong>196</strong>100% complete</div>
+    <div class="part" style="flex:1"><strong>552</strong>Partly filled, approved</div></div></div><i>=</i>
+  <div><strong>9,402</strong>Total employees</div>
+</div>
+<div class="scroll"><table id="a"><thead><tr><th>Sr.</th><th>Site</th><th>MIS HR enrolled</th><th>Excel import in HR</th>
+<th class="new"><em>NEW</em>Updated · 100% complete</th><th class="new"><em>NEW</em>Updated · partly filled (approved by OTP)</th>
+<th>Total employees</th><th>On leave (31+ days absent)</th><th>Inactive (90+ days absent)</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+<div class="drill" id="drill"></div>
+
+<div class="step"><b>Step 1 · All sites · update progress · All employees</b>
+<p>Always open under table A (today it opens only after a press on an Excel figure). To update = everybody who came from Excel. <b>100% complete</b> = approved by the RHR's OTP and nothing mandatory missing. <b>Approved, partly filled</b> = approved by the OTP, mandatory details still missing. Balance = still under Excel import in HR. Press a site for Step 2.</p></div>
+<div class="scroll"><table id="p"><thead><tr><th>Rank</th><th>Site</th><th style="text-align:left">Working now</th><th style="text-align:left">Last action</th><th>To update</th>
+<th class="new"><em>NEW</em>100% complete</th><th class="new"><em>NEW</em>Approved, partly filled</th><th>Balance</th><th>Of which partly filled (not approved)</th>
+<th class="new"><em>CHANGED</em>Complete %</th><th>Approved %</th><th>Status</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+
+<div class="wait" id="wait">
+  <div class="wh"><span style="font-size:20px">🛡️</span><div><b>Waiting for OTP: Site HR and RHR</b> <span class="chip warn">199 employees</span><br><small>Changes of the employee form, not saved until the OTP of the RHR. Fixed here, under Step 1.</small></div>
+  <button id="openlist">Open the list ▾</button></div>
+  <div class="tiles">
+    <div class="tile"><strong>121</strong><span>Waiting for the Site HR's OTP</span></div>
+    <div class="tile"><strong>64</strong><span>Waiting for the RHR's OTP</span></div>
+    <div class="tile"><strong>9</strong><span>OTP sent, to be entered</span></div>
+    <div class="tile"><strong style="color:#a3261f">5</strong><span>Sent back with a reason</span></div>
+    <div class="tile part"><strong>143</strong><span>of the 199: mandatory details still missing</span></div>
+  </div>
+  <div class="list" id="list"><div class="scroll"><table><thead><tr><th>Sr.</th><th>Region</th><th>Employees waiting</th><th>Site HR's OTP</th><th>RHR's OTP</th><th>OTP sent</th><th>Sent back</th><th class="new"><em>NEW</em>Mandatory missing</th></tr></thead>
+  <tbody><tr><td>1</td><td class="site">WCL</td><td>118</td><td>74</td><td>36</td><td>5</td><td>3</td><td class="o">88</td></tr><tr><td>2</td><td class="site">NCL</td><td>81</td><td>47</td><td>28</td><td>4</td><td>2</td><td class="o">55</td></tr></tbody>
+  <tfoot><tr><td></td><td>Total</td><td>199</td><td>121</td><td>64</td><td>9</td><td>5</td><td class="o">143</td></tr></tfoot></table></div>
+  <p style="font-size:13.5px;color:#5d5275">Step 1 Regions → Step 2 Sites → Step 3 Employees, the tick boxes, Send OTP, the OTP box and Send back are as today. Each employee line gets <b>Mandatory filled 29 / 33</b>, so the Site HR and the RHR see what they are approving.</p></div>
+</div>
+<p style="font-size:13.5px;color:#5d5275;margin-top:14px">Steps 2, 3 and 4 of Update progress (who has updated · category-wise · the employees) open below this block, as today. Then block <b>B · Employees left and added</b>.</p>
+</div></div>
+
+<div class="old"><b>Today, for comparison:</b> table A → the thin "Waiting for OTP" bar → Update progress (only when an Excel figure is pressed) → the note → table B. The bar sits between the two tables, and one column "Excel to MIS HR updated" (748) holds complete and incomplete employees together.</div>
+
+<h2>Ten points to decide (my suggestion under each)</h2>
+<ol class="pts">
+<li><b>Where Waiting for OTP sits.</b> Right under Step 1 of Update progress, and Step 1 is always open under table A.<span class="sug">Suggested: as shown. Steps 2 to 4 open below it. (Other way: after Step 4, at the very end of block A.)</span></li>
+<li><b>How it looks.</b> A block of its own with five figures always in view, and "Open the list" for the regions, sites and employees.<span class="sug">Suggested: as shown. The list itself, the ticks and the OTP boxes do not change.</span></li>
+<li><b>What "100% complete" means.</b> The form's own "Mandatory filled N / N": every mandatory box (27 typed boxes), the Aadhaar scan, bank passbook scan and candidate photo, and for a driver or operator the licence number, validity and licence scan. Optional boxes (PAN, VTC, IME…) are not asked.<span class="sug">Suggested: yes, the same count the form shows (33 for other staff, 34 for a driver or operator).</span></li>
+<li><b>Two columns in place of one.</b> "Updated · 100% complete" and "Updated · partly filled (approved by OTP)". Each employee is in one column only; the two add up to today's "Excel to MIS HR updated", so the total does not change.<span class="sug">Suggested: yes, on the band, on table A (sites, a site's categories, the total) and in Print/Export.</span></li>
+<li><b>It follows the record.</b> A partly filled employee moves to 100% complete by itself when the last missing detail is on record; a detail removed later moves the employee back to partly filled. Nobody goes back to Excel import in HR.<span class="sug">Suggested: yes. Note: the photo and passbook became mandatory on 29 December, so most of the 748 will start under "partly filled".</span></li>
+<li><b>Update progress, Step 1.</b> "Completed" becomes "100% complete" and "Approved, partly filled"; Balance and "partly filled (not approved)" stay. The rank and Good / Average / Slow go by <b>Complete %</b>; "Approved %" is today's Done %.<span class="sug">Suggested: yes. The ranking of the sites will change, because approved-but-incomplete no longer counts as done.</span></li>
+<li><b>Steps 2 and 3</b> (the logins, the categories) get the same two columns.<span class="sug">Suggested: yes.</span></li>
+<li><b>A press on a figure.</b> The orange figure lists its employees with Still missing, approved on and by which RHR; a name opens the form to finish it. The green figure lists the complete ones.<span class="sug">Suggested: yes (press 84 or 22 of Dhoptala above).</span></li>
+<li><b>Serial No. 2, day-wise.</b> It counts the day of the OTP approval.<span class="sug">Suggested: left as it is for now; a "complete / partly" split there can follow on your word.</span></li>
+<li><b>Should the OTP be stopped for an incomplete form?</b> Today a missing scan or photo stops Send OTP; a blank mandatory box does not (your ruling of 26 December).<span class="sug">Suggested: not stopped, but shown: "Mandatory filled 29 / 33" on each waiting line and in the Telegram OTP message to the Site HR and the RHR. If you want it stopped instead, say so: then nobody new can enter "partly filled, approved".</span></li>
+</ol>
+</div>
+<script>
+const S=[["Dhoptala OB 2nd",74,694,22,84,874,60],["Dudhichua OB East",23,585,131,345,1084,26],["Dudhichua OB West",18,981,3,9,1011,29],["Gauri Pauni OB 2nd",91,1553,9,26,1679,67],["Jayant OB",72,2180,0,1,2253,137],["Majri OB",101,1196,14,37,1348,151],["Nagpur CO",1,0,0,0,1,0],["Sasti OB",55,1030,17,50,1152,79]];
+const n=v=>v?v.toLocaleString('en-IN'):'<span class="z">0</span>',sum=i=>S.reduce((t,r)=>t+r[i],0);
+document.querySelector('#a tbody').innerHTML=S.map((r,i)=>`<tr><td>${i+1}</td><td class="site">${r[0]}</td><td>${n(r[1])}</td><td>${n(r[2])}</td><td class="g">${r[3]?`<a class="f" data-s="${i}" data-k="g">${n(r[3])}</a>`:n(0)}</td><td class="o">${r[4]?`<a class="f" data-s="${i}" data-k="o">${n(r[4])}</a>`:n(0)}</td><td>${n(r[5])}</td><td class="o">${n(r[6])}</td><td>${n(0)}</td></tr>`).join('');
+document.querySelector('#a tfoot').innerHTML=`<tr><td></td><td>Total</td><td>${n(sum(1))}</td><td>${n(sum(2))}</td><td class="g">${n(sum(3))}</td><td class="o">${n(sum(4))}</td><td>${n(sum(5))}</td><td class="o">${n(sum(6))}</td><td>${n(0)}</td></tr>`;
+const P=[[1,"20 h ago",39],[0,"5 h ago",23],[7,"21 h ago",19],[5,"1 h ago",5],[3,"7 h ago",68],[2,"21 h ago",2],[4,"2 d ago",4]].map(([i,last,partly])=>{const r=S[i],todo=r[2]+r[3]+r[4];return {site:r[0],last,todo,c:r[3],a:r[4],bal:r[2],partly,pc:Math.round(r[3]*100/todo),pa:Math.round((r[3]+r[4])*100/todo)};}).sort((x,y)=>y.pc-x.pc||y.c-x.c);
+document.querySelector('#p tbody').innerHTML=P.map((r,i)=>`<tr><td><span class="rank ${i?'':'r1'}">${i+1}</span></td><td class="site">${r.site}</td><td style="text-align:left" class="z">Nobody</td><td style="text-align:left">${r.last}</td><td>${n(r.todo)}</td><td class="g">${n(r.c)}</td><td class="o">${n(r.a)}</td><td>${n(r.bal)}</td><td>${n(r.partly)}</td><td><span class="bar"><u style="width:${r.pc}%"></u></span>${r.pc}%</td><td>${r.pa}%</td><td><span class="chip ${r.pc>=75?'good':r.pc>=40?'warn':'bad'}">${r.pc>=75?'Good':r.pc>=40?'Average':'Slow'}</span></td></tr>`).join('');
+const t=k=>P.reduce((s,r)=>s+r[k],0);
+document.querySelector('#p tfoot').innerHTML=`<tr><td></td><td>Total</td><td></td><td></td><td>${n(t('todo'))}</td><td class="g">${n(t('c'))}</td><td class="o">${n(t('a'))}</td><td>${n(t('bal'))}</td><td>${n(t('partly'))}</td><td>${Math.round(t('c')*100/t('todo'))}%</td><td>${Math.round((t('c')+t('a'))*100/t('todo'))}%</td><td></td></tr>`;
+const PEOPLE=[["CMLL90011","SAMPLE RAKESH YADAV","Tipper Driver","Candidate photo, Bank passbook scan, District","27-12-2026 11:40","RHR (WCL)"],["CMLL90027","SAMPLE IMRAN SHEIKH","Excavator Operator","Candidate photo","26-12-2026 16:05","RHR (WCL)"],["CMLL90032","SAMPLE SUNIL PAWAR","Helper","Nominee name, Nominee relation, Caste category, Candidate photo","24-12-2026 09:12","RHR (WCL)"]];
+document.querySelector('#a').addEventListener('click',e=>{const f=e.target.closest('a.f');if(!f)return;const r=S[f.dataset.s],o=f.dataset.k==='o',d=document.getElementById('drill');d.className='drill on';
+d.innerHTML=`<b>${r[0]} · ${o?'Updated · partly filled (approved by OTP)':'Updated · 100% complete'} · ${o?r[4]:r[3]} employees</b> <small>(three sample lines)</small><div class="scroll"><table><thead><tr><th>Sr.</th><th>Employee</th><th style="text-align:left">Designation</th><th style="text-align:left">Mandatory filled</th><th style="text-align:left">Still missing</th><th style="text-align:left">Approved on</th><th style="text-align:left">OTP by</th></tr></thead><tbody>${PEOPLE.map((p,i)=>`<tr><td>${i+1}</td><td class="site">${p[0]} · ${p[1]}</td><td style="text-align:left">${p[2]}</td><td style="text-align:left" class="${o?'o':'g'}">${o?(33-p[3].split(',').length)+' / 33':'33 / 33'}</td><td style="text-align:left;white-space:normal">${o?p[3]:'Nothing missing'}</td><td style="text-align:left">${p[4]}</td><td style="text-align:left">${p[5]}</td></tr>`).join('')}</tbody></table></div>`;d.scrollIntoView({block:'nearest'});});
+document.getElementById('openlist').onclick=e=>{const on=document.getElementById('list').classList.toggle('on');e.target.textContent=on?'Close the list ▴':'Open the list ▾';};
+</script></body></html>

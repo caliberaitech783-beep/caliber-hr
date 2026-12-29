@@ -18,13 +18,14 @@ const line=(number,more={})=>({number:String(number),employeeId:'CMLL'+number,na
 const NOV={'Majri OB|2026-11|HPC':[1,2,4,5].map(n=>line(n)),'Majri OB|2026-11|FIX':[line(6),line(7),line(77),line(50,{payableDays:0,toPay:0})],'Sasti OB|2026-11|HPC':[line(9),line(10)]};
 const DEC_MAJRI={'Majri OB|2026-12|HPC':[line(1),line(2),line(3)],'Majri OB|2026-12|FIX':[line(6,{payableDays:0,toPay:0})]};
 const DEC_SASTI={'Sasti OB|2026-12|HPC':[line(7),line(8),line(10)]};
-function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated,saves,status}={}){
+function make(sheets,{menus=['Dashboard','Payroll Management'],sites=SITES,down='',at=()=>NOW,updated,saves,status,scans}={}){
   const asked=[],base={sites:SITES,people:PEOPLE,byId:new Map(PEOPLE.map(one=>[one.id,one]))},ids=new Set(sites.map(one=>one.id));
   const people=PEOPLE.filter(one=>ids.has(one.siteId));
   const ctx={profile:{actor:'x',permissions:{hrDesktopAccess:menus}},today:istDay(NOW),base,sites,people,active:people.filter(one=>!one.gone),
     ...(updated===undefined?{}:{updated:async()=>updated}),
     ...(saves===undefined?{}:{saves:async()=>saves}),
     ...(status===undefined?{}:{status:async()=>status}),
+    ...(scans===undefined?{}:{scans:async()=>{if(scans==='down')throw new Error('down');return scans;}}),
     requests:async()=>({leave:[{status:'APPROVED',employeeId:PEOPLE[4].id,fromDate:'2026-11-28',toDate:'2026-12-20'},{status:'PENDING',employeeId:PEOPLE[5].id,fromDate:'2026-12-01',toDate:'2026-12-20'}]})};
   const board=createDriverMaster({now:at,log:()=>{},showDay:day=>day,monthWords:month=>month,fail:message=>{throw new Error(message);},
     answer:(title,columns,rows,note='')=>({title,columns,rows,...(note?{note}:{})}),salarySheet:async(site,month,scheme)=>{asked.push(site+month+scheme);if(site===down)throw new Error('down');const lines=sheets[`${site}|${month}|${scheme}`];return lines?{run:{calcNo:'1'},lines}:{run:null};}});
@@ -43,7 +44,7 @@ test('A: every active person once, software first, the rest Excel, under the fin
   const {cells}=await make(NOV).report('driver-master');
   assert.equal(cells.reduce((sum,cell)=>sum+cell.software+cell.excel+cell.updated,0),8);
   assert.deepEqual([add(cells,'Majri OB','software'),add(cells,'Majri OB','excel'),add(cells,'Sasti OB','software'),add(cells,'Sasti OB','excel')],[2,3,0,3]);
-  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1,updated:0,leave:0,inactive:0});
+  assert.deepEqual(cells.find(cell=>cell.category==='Volvo Driver'),{site:'Majri OB',group:'Drivers',category:'Volvo Driver',software:1,excel:1,updated:0,complete:0,partly:0,leave:0,inactive:0});
 });
 
 test('A: the names behind a figure are as many as the figure',async()=>{
@@ -69,7 +70,7 @@ test('A: an Excel person moved by the form and the RHR\'s OTP is "Excel to MIS H
     const list=await one.list({k:'driverMaster',from:'updated'});
     assert.equal(list.title,'Excel to MIS HR updated');
     assert.deepEqual(list.rows.map(row=>[row.code,row.at]),[['CMLL1',at+' · stupal'],['CMLL5',at+' · stupal'],['CMLL10',at+' · stupal'],['CMLL8',at+' · stupal']]);
-    assert.deepEqual(list.columns.map(column=>column[0]),['code','name','site','designation','at','status']);
+    assert.deepEqual(list.columns.map(column=>column[0]),['code','name','site','designation','missing','at','status']);
     assert.deepEqual(list.rows[0].open,{k:'person',id:PEOPLE[0].id});
     // Excel import in HR holds the rest and says what each still needs; a box filled outside the form does not move anybody.
     const left=await one.list({k:'driverMaster',from:'excel'});
@@ -235,7 +236,7 @@ test('update progress: sites best first, the logins of a site, the employees of 
       [['bharat',1,0,1,2,1,true,'5 min ago','Branch'],['anita',0,1,3,2,2,false,'2 h ago','Bank name,Designation,UAN']]);
     // A login's employees: the boxes that login changed; the balance: everybody not completed, with every box changed.
     const hers=await one.report('update-progress',{place:'Majri OB',by:'anita'});
-    assert.deepEqual(hers.people.map(row=>[row.code,row.changed.join(),row.missing.join(),row.status,row.by]),[['CMLL1','Bank name,UAN','','Completed','bharat'],['CMLL5','Designation','','Partly','anita']]);
+    assert.deepEqual(hers.people.map(row=>[row.code,row.changed.join(),row.missing.join(),row.status,row.by]),[['CMLL1','Bank name,UAN','','100% complete','bharat'],['CMLL5','Designation','','Partly','anita']]);
     assert.deepEqual(hers.people[0].open,{k:'person',id:PEOPLE[0].id});
     const left=await one.report('update-progress',{place:'Majri OB',by:'*'});
     assert.deepEqual(left.people.map(row=>[row.code,row.status]),[['CMLL5','Partly'],['CMLL6','Not started']]);
@@ -268,4 +269,42 @@ test('the saves of update progress are the screens\' audit lines, by line, login
   assert.deepEqual(asked[0],[SAVES_SQL,[SCREEN_SOURCES,UPDATED_FROM]]);
   assert.match(SAVES_SQL,/Asia\/Kolkata/);assert.match(SAVES_SQL,/created_at>=\$2/);
   assert.equal(await loadSaves(async()=>null),null);
+});
+
+/* Owner, 29 Dec 2026 ("the 100% completed form should appear in different columns, and the another who are only partially
+   filled but got approved … in different column"): the approved are 100% complete when nothing mandatory is missing on record
+   (the boxes, the licence, the scans of the form), else partly filled; the two add up to Excel to MIS HR updated. */
+/** Every mandatory box and the licence on record for this person; the answer puts the person back. */
+function fillAll(one){
+  const before={...one},filled={father:1,joined:'2020-01-01',dob:1,mobile:1,emergency:1,marital:1,address:1,district:1,state:1,pin:1,aadhaar:1,uan:1,bankName:1,bank:1,ifsc:1,branch:1,nominee:1,nomineeRel:1,identMark:1,ref:1,accommodation:1,local:1,hours:1,skill:1,caste:1,department:1,dlNo:'X',dlTill:'2030-01-01'};
+  Object.assign(one,filled);
+  return()=>{for(const key of Object.keys(filled))if(!(key in before))delete one[key];Object.assign(one,before);};
+}
+test('A: the approved are split into 100% complete and partly filled, and add up to Excel to MIS HR updated',async()=>{
+  const at='2026-12-22T12:12:00Z',updated=new Map([0,4,6].map(index=>[PEOPLE[index].id,{at,first:at,by:'rhr',firstBy:'hr1',fields:['UAN']}]));
+  const whole=fillAll(PEOPLE[0]),restore=fillAll(PEOPLE[4]);
+  try{
+    // Person 1: every box and no scan missing. Person 5: every box, the photo missing. Person 7: boxes missing.
+    const scans=new Map([[PEOPLE[4].id,['Candidate photo']]]),one=make(NOV,{updated,saves:new Map(),scans}),got=await one.report('driver-master');
+    assert.equal(got.completeRead,true);
+    assert.deepEqual(['updated','complete','partly'].map(key=>[add(got.cells,'Majri OB',key),add(got.cells,'Sasti OB',key)]),[[2,1],[1,0],[1,1]]);
+    for(const cell of got.cells)assert.equal(cell.complete+cell.partly,cell.updated);
+    const full=await one.list({k:'driverMaster',from:'updated',fill:'complete'}),part=await one.list({k:'driverMaster',from:'updated',fill:'partly'});
+    assert.equal(full.title,'Updated · 100% complete');assert.deepEqual(full.rows.map(row=>[row.code,row.missing]),[['CMLL1','Nothing missing']]);
+    assert.equal(part.title,'Updated · partly filled (approved by OTP)');
+    assert.deepEqual(part.rows.map(row=>row.code),['CMLL5','CMLL7']);
+    assert.equal(part.rows[0].missing,'Candidate photo');assert.match(part.rows[1].missing,/UAN/);
+    assert.equal((await one.list({k:'driverMaster',from:'updated'})).rows.length,3);
+    // Update progress: Done % is the 100% complete; the approved share is kept beside it.
+    const steps=await one.report('update-progress',{place:'Majri OB',by:'*',show:'partly'}),majri=steps.sites.find(line=>line.site==='Majri OB');
+    assert.deepEqual([majri.done,majri.complete,majri.approvedPartly,majri.balance],[2,1,1,majri.todo-2]);
+    assert.equal(majri.pct,Math.round(100/majri.todo));assert.equal(majri.approvedPct,Math.round(200/majri.todo));
+    assert.deepEqual(steps.people.map(row=>[row.code,row.status,row.missing.join()]),[['CMLL5','Approved, partly filled','Candidate photo']]);
+    assert.deepEqual((await one.report('update-progress',{place:'Majri OB',by:'*',show:'complete'})).people.map(row=>[row.code,row.status]),[['CMLL1','100% complete']]);
+    // The scans not read: nobody is called complete or partly; the page says "not read".
+    const blind=make(NOV,{updated,saves:new Map(),scans:'down'}),unread=await blind.report('driver-master');
+    assert.equal(unread.completeRead,false);assert.equal(add(unread.cells,'Majri OB','updated'),2);assert.equal(add(unread.cells,'Majri OB','complete')+add(unread.cells,'Majri OB','partly'),0);
+    assert.equal((await blind.report('update-progress')).read,false);
+    await assert.rejects(()=>blind.list({k:'driverMaster',from:'updated',fill:'partly'}),/scans/);
+  }finally{whole();restore();}
 });

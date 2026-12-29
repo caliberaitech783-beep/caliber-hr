@@ -113,6 +113,17 @@ const REQUIRED=[...MANDATORY_FIELDS.map(field=>[PERSON_FORM_FIELDS[field].label,
 export const missingKeysOf=person=>MANDATORY_FIELDS.filter(field=>!HELD[field](person));
 /** The boxes of the form that hold nothing for this person. */
 export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([label])=>label);
+/* 29 Dec 2026 (owner, with Serial No. 1 and Update progress on the screen: "the 100% completed form should appear in
+   different columns, and the another who are only partially filled but got approved … in different column"; shown
+   Serial-1-Complete-Split-Preview.html with ten points, "Yes, build it"). An approved person (moved by the RHR's OTP) is
+   "100% complete" when nothing mandatory is missing on record today: the mandatory boxes, the licence of a driver or
+   operator, and the scans of the form (ctx.scans: person id → the scans missing; person-scans.mjs). Else "partly filled,
+   approved". Judged on the record as it stands, so a person moves between the two by itself; nobody goes back to Excel.
+   The scans not read: null, and the page says "not read", never a guess. A context with no scans reading asks none. */
+const scanGaps=async ctx=>{if(!ctx.scans)return new Map();try{return await ctx.scans();}catch{return null;}};
+/** What this person still lacks: the scans first, as the form lists them, then the boxes. */
+export const gapsOf=(person,scans)=>[...(scans?.get(String(person.id))||[]),...missingOf(person)];
+export const FILL_NAMES={complete:'Updated · 100% complete',partly:'Updated · partly filled (approved by OTP)'};
 
 /* The automatic Employee Status in the lists (26 Dec 2026: "add employee status column in Serial No. 1 lists also"): the Dashboard's one
    reading of everybody (ctx.status, employee-status.mjs). Shown only. Not read: the column says so, never a guess. */
@@ -148,17 +159,20 @@ const placeOf=site=>siteDisplayName(site?.name||'Unassigned',site?.code||'');
 export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,showDay,showTime=String,monthWords,log=console.error}){
   const places=ctx=>{const names=new Map(ctx.base.sites.map(site=>[site.id,placeOf(site)]));return person=>names.get(person.siteId)||person.site||'Unassigned';};
   async function master(ctx){
-    const place=places(ctx),cells=new Map(),updated=await updatedOf(ctx),status=ctx.status?await ctx.status():null;
+    const place=places(ctx),cells=new Map(),updated=await updatedOf(ctx),status=ctx.status?await ctx.status():null,scans=updated?await scanGaps(ctx):null;
     for(const person of ctx.active){
       const site=place(person),category=categoryOf(person),key=site+'|'+person.group+'|'+category,from=sourceOf(person);
-      if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0,leave:0,inactive:0});
-      cells.get(key)[from==='excel'&&isUpdated(person,updated)?'updated':from]++;
+      if(!cells.has(key))cells.set(key,{site,group:person.group,category,software:0,excel:0,updated:0,complete:0,partly:0,leave:0,inactive:0});
+      const moved=from==='excel'&&isUpdated(person,updated);
+      cells.get(key)[moved?'updated':from]++;
+      // The approved, in two: nothing mandatory missing, or still missing some. Both are inside "updated".
+      if(moved&&scans)cells.get(key)[gapsOf(person,scans).length?'partly':'complete']++;
       const away=STATUS_COUNTS[status?.get(person.id)?.status];
       if(away)cells.get(key)[away]++;
     }
     // When the Audit Trail could not be read nobody can be told apart: the page says so, and Excel then holds them all.
     // The Employee Status not read: the page says "not read" in its two columns, never noughts.
-    return {cells:[...cells.values()],updatedRead:updated!==null,statusRead:Boolean(status)};
+    return {cells:[...cells.values()],updatedRead:updated!==null,completeRead:Boolean(updated&&scans),statusRead:Boolean(status)};
   }
 
   /** The people paid at a site for a month: number → {name, designation}; which sheets are saved; null when not read. */
@@ -259,45 +273,47 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
   const agoWords=at=>{const minutes=Math.max(0,Math.floor((now()-Date.parse(at))/60_000));return minutes<1?'just now':minutes<60?minutes+' min ago':minutes<1440?Math.floor(minutes/60)+' h ago':Math.floor(minutes/1440)+' d ago';};
   const BOXES=new Set(REQUIRED.map(([label])=>label));
   async function progress(ctx,params){
-    const ask=key=>String(params.get(key)||'').slice(0,120),drivers=ask('drivers'),group=ask('group'),category=ask('category'),placeAsked=ask('place'),by=ask('by'),today=ask('day')==='today',cat=ask('cat'),show=['done','all'].includes(ask('show'))?ask('show'):'balance';
+    const ask=key=>String(params.get(key)||'').slice(0,120),drivers=ask('drivers'),group=ask('group'),category=ask('category'),placeAsked=ask('place'),by=ask('by'),today=ask('day')==='today',cat=ask('cat'),show=['done','all','complete','partly'].includes(ask('show'))?ask('show'):'balance';
     const updated=await updatedOf(ctx),saves=ctx.saves?await ctx.saves():new Map();
     // Step 4 (the employees) carries the automatic Employee Status; the steps of figures do not ask for it.
     const statusOf=by?await statusReader(ctx):()=>'';
-    if(!updated||!saves)return {read:false,sites:[],users:[],people:[],categories:[]};
+    const scans=updated&&saves?await scanGaps(ctx):null;
+    if(!updated||!saves||!scans)return {read:false,sites:[],users:[],people:[],categories:[]};
     const place=places(ctx),since=now()-WORKING_NOW_MS,sites=new Map(),users=new Map(),people=[],cats=new Map();
     const inDay=save=>!today||save.day===ctx.today;
     for(const person of ctx.active){
       if(sourceOf(person)!=='excel'||(group&&person.group!==group)||(drivers&&(drivers==='yes')!==(person.group==='Drivers'))||(category&&categoryOf(person)!==category))continue;
-      const site=place(person),mine=saves.get(person.id)||[],done=isUpdated(person,updated),missing=missingOf(person);
+      const site=place(person),mine=saves.get(person.id)||[],done=isUpdated(person,updated),missing=gapsOf(person,scans),full=done&&!missing.length;
       // The save that counts for the employee: the last that changed a box of the form, else the last of all.
       const last=mine[mine.length-1],credit=[...mine].reverse().find(save=>save.fields.some(field=>BOXES.has(field)))||last||(done?{by:updated.get(person.id).by,at:new Date(updated.get(person.id).at).toISOString(),day:'',fields:[],n:0}:null);
-      if(!sites.has(site))sites.set(site,{site,todo:0,done:0,partly:0,now:new Set(),last:null});
-      const line=sites.get(site);line.todo++;if(done)line.done++;else if(last)line.partly++;
+      if(!sites.has(site))sites.set(site,{site,todo:0,done:0,complete:0,partly:0,now:new Set(),last:null});
+      const line=sites.get(site);line.todo++;if(done)line.done++;else if(last)line.partly++;if(full)line.complete++;
       for(const save of mine){if(Date.parse(save.at)>=since)line.now.add(save.by);if(!line.last||save.at>line.last.at)line.last={at:save.at,by:save.by,code:person.code,name:person.name};}
       if(site!==placeAsked)continue;
       // Step 3 (owner, 23 Dec 2026: "step no 3 should be category wise total, done and balance"): the site's categories.
       const kind=categoryOf(person);
-      if(!cats.has(kind))cats.set(kind,{category:kind,group:person.group,todo:0,done:0,partly:0});
-      const cell=cats.get(kind);cell.todo++;if(done)cell.done++;else if(last)cell.partly++;
-      const status=done?'Completed':last?'Partly':'Not started';
+      if(!cats.has(kind))cats.set(kind,{category:kind,group:person.group,todo:0,done:0,complete:0,partly:0});
+      const cell=cats.get(kind);cell.todo++;if(done)cell.done++;else if(last)cell.partly++;if(full)cell.complete++;
+      const status=full?'100% complete':done?'Approved, partly filled':last?'Partly':'Not started';
       for(const save of mine.filter(inDay)){
-        if(!users.has(save.by))users.set(save.by,{by:save.by,completed:0,partly:0,boxes:new Map(),saves:0,at:'',people:new Set()});
+        if(!users.has(save.by))users.set(save.by,{by:save.by,completed:0,full:0,partly:0,boxes:new Map(),saves:0,at:'',people:new Set()});
         const user=users.get(save.by);user.saves+=save.n;if(save.at>user.at)user.at=save.at;user.people.add(person.id);
         for(const field of save.fields)user.boxes.set(field+'|'+person.id,field);
       }
-      if(credit&&last&&inDay(credit)&&users.has(credit.by))users.get(credit.by)[done?'completed':'partly']++;
+      if(credit&&last&&inDay(credit)&&users.has(credit.by)){users.get(credit.by)[done?'completed':'partly']++;if(full)users.get(credit.by).full++;}
       const row=changed=>({empStatus:statusOf(person),code:person.code,name:person.name,designation:person.designation,changed,missing,at:last?showTime(last.at):'',by:credit?.by||'',status,open:{k:'person',id:person.id}});
-      if(by==='*'){if((!cat||kind===cat)&&(show==='all'||(show==='done')===done))people.push(row([...new Set(mine.flatMap(save=>save.fields))]));}
+      if(by==='*'){if((!cat||kind===cat)&&(show==='all'||(show==='complete'?full:show==='partly'?done&&!full:(show==='done')===done)))people.push(row([...new Set(mine.flatMap(save=>save.fields))]));}
       else if(by){const own=mine.filter(save=>save.by===by&&inDay(save));if(own.length)people.push({...row([...new Set(own.flatMap(save=>save.fields))]),at:showTime(own[own.length-1].at)});}
     }
-    const share=line=>line.todo?Math.round(line.done*100/line.todo):0;
+    // Done % is the 100% complete (owner, 29 Dec 2026): approved with details missing is not done. approvedPct is the Done % of before.
+    const share=line=>line.todo?Math.round(line.complete*100/line.todo):0,approved=line=>line.todo?Math.round(line.done*100/line.todo):0;
     const top=boxes=>{const count=new Map();for(const field of boxes.values())count.set(field,(count.get(field)||0)+1);return [...count].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,3).map(([field])=>field);};
     return {read:true,place:sites.has(placeAsked)?placeAsked:'',by:by==='*'||users.has(by)?by:'',cat:by==='*'&&cats.has(cat)?cat:'',show:by==='*'?show:'',
-      categories:[...cats.values()].map(cell=>({...cell,balance:cell.todo-cell.done,pct:share(cell)})).sort((a,b)=>b.todo-a.todo||a.category.localeCompare(b.category)),
-      sites:[...sites.values()].map(line=>({site:line.site,todo:line.todo,done:line.done,balance:line.todo-line.done,partly:line.partly,pct:share(line),now:[...line.now].sort(),
-        last:line.last?agoWords(line.last.at):'',lastAt:line.last?.at||'',lastBy:line.last?.by||'',lastCode:line.last?.code||'',lastName:line.last?.name||''})).sort((a,b)=>b.pct-a.pct||b.done-a.done||a.site.localeCompare(b.site)),
-      users:[...users.values()].map(user=>({by:user.by,completed:user.completed,partly:user.partly,boxes:user.boxes.size,saves:user.saves,employees:user.people.size,last:agoWords(user.at),lastAt:user.at,now:Date.parse(user.at)>=since,top:top(user.boxes)}))
-        .sort((a,b)=>b.completed-a.completed||b.boxes-a.boxes||a.by.localeCompare(b.by)),
+      categories:[...cats.values()].map(cell=>({...cell,approvedPartly:cell.done-cell.complete,balance:cell.todo-cell.done,pct:share(cell),approvedPct:approved(cell)})).sort((a,b)=>b.todo-a.todo||a.category.localeCompare(b.category)),
+      sites:[...sites.values()].map(line=>({site:line.site,todo:line.todo,done:line.done,complete:line.complete,approvedPartly:line.done-line.complete,balance:line.todo-line.done,partly:line.partly,pct:share(line),approvedPct:approved(line),now:[...line.now].sort(),
+        last:line.last?agoWords(line.last.at):'',lastAt:line.last?.at||'',lastBy:line.last?.by||'',lastCode:line.last?.code||'',lastName:line.last?.name||''})).sort((a,b)=>b.pct-a.pct||b.complete-a.complete||b.done-a.done||a.site.localeCompare(b.site)),
+      users:[...users.values()].map(user=>({by:user.by,completed:user.completed,full:user.full,approvedPartly:user.completed-user.full,partly:user.partly,boxes:user.boxes.size,saves:user.saves,employees:user.people.size,last:agoWords(user.at),lastAt:user.at,now:Date.parse(user.at)>=since,top:top(user.boxes)}))
+        .sort((a,b)=>b.full-a.full||b.completed-a.completed||b.boxes-a.boxes||a.by.localeCompare(b.by)),
       people:people.sort((a,b)=>a.name.localeCompare(b.name)||a.code.localeCompare(b.code))};
   }
 
@@ -378,14 +394,19 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
         const statusOf=await statusReader(ctx);
         const updated=await updatedOf(ctx);
         if(!updated)fail('The Audit Trail could not be read just now. Press Refresh in a minute.');
-        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>{const got=updated.get(person.id);
-          return {code:person.code,name:person.name,site:place(person),designation:person.designation,
+        // fill: 'complete' (nothing mandatory missing) or 'partly' (approved, details still missing); none = both.
+        const fill=FILL_NAMES[spec.fill]?spec.fill:'',scans=await scanGaps(ctx);
+        if(!scans)fail('The scans of the form could not be read just now. Press Refresh in a minute.');
+        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>({person,gaps:gapsOf(person,scans)}))
+          .filter(({gaps})=>!fill||(fill==='complete')===!gaps.length).map(({person,gaps})=>{const got=updated.get(person.id);
+          return {code:person.code,name:person.name,site:place(person),designation:person.designation,missing:gaps.join(', ')||'Nothing missing',
             at:[showTime(got.at),got.by].filter(Boolean).join(' · '),status:statusOf(person),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)};}).filter(fits).sort(order);
-        return answer(SOURCE_NAMES.updated+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['at','Last updated'],STATUS_COLUMN],rows.map(({group:_g,category:_c,...row})=>row));
+        return answer((fill?FILL_NAMES[fill]:SOURCE_NAMES.updated)+named,[['code','Employee code'],['name','Name'],['site','Site'],['designation','Designation'],['missing','Still missing'],['at','Last updated'],STATUS_COLUMN],rows.map(({group:_g,category:_c,...row})=>row),
+          fill==='partly'&&rows.length?'Approved by the RHR\'s OTP with mandatory details still missing. Press a name to open the form and finish it; the employee then moves to 100% complete by itself.':'');
       }
       // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
-      const changed=await updatedOf(ctx),statusOf=await statusReader(ctx);
-      const rows=ctx.active.filter(only).map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:missingOf(person).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
+      const changed=await updatedOf(ctx),statusOf=await statusReader(ctx),scans=spec.from==='excel'?await scanGaps(ctx):null;
+      const rows=ctx.active.filter(only).map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:gapsOf(person,scans).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
         .filter(row=>fits(row)&&(!spec.from||row.key===spec.from)).sort(order);
       // Imported from Excel says what each person still needs to move to Updated in software.
       const excel=spec.from==='excel';

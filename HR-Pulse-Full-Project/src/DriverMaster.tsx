@@ -16,7 +16,7 @@ import './driver-master.css';
    employees", and no Drivers / Not drivers split (a click on a site shows its categories, Volvo Driver, Dozer …). An
    Excel person moves to Excel to MIS HR updated only by the employee form with the RHR's OTP, from 22-12-2026. */
 export type Cell={site:string;group:string;category:string;[figure:string]:string|number};
-type Master={asOf:string;cells:Cell[];updatedRead?:boolean;statusRead?:boolean};
+type Master={asOf:string;cells:Cell[];updatedRead?:boolean;completeRead?:boolean;statusRead?:boolean};
 type Change={asOf:string;month:string;months:{key:string;label:string}[];beforeLabel:string;afterLabel:string;payroll:boolean;sites:{site:string;state:string;before:boolean}[];cells:Cell[]};
 export type Figure={key:string;label:ReactNode;tone?:string;hint?:string;of:(cells:Cell[])=>number|null;spec:ListSpec|null;none?:string};
 type Open=(spec:ListSpec)=>void;
@@ -24,6 +24,10 @@ type Open=(spec:ListSpec)=>void;
 const ALL=['software','excel','updated'];
 const GROUPS=['Drivers','Operators','Helpers','Other staff'];
 export const NAMES={software:'MIS HR enrolled',excel:'Excel import in HR',updated:'Excel to MIS HR updated'} as const;
+/* 29 Dec 2026 (owner: "the 100% completed form should appear in different columns, and the another who are only partially filled but
+   got approved … in different column"): the approved, in two columns that add up to Excel to MIS HR updated. */
+export const FILL={complete:'Updated · 100% complete',partly:'Updated · partly filled (approved by OTP)'} as const;
+const EVERYBODY:ListSpec={k:'driverMaster',from:'excel'};
 export const say=(value:number)=>value.toLocaleString('en-IN');
 export const add=(cells:Cell[],...keys:string[])=>cells.reduce((total,cell)=>total+keys.reduce((sum,key)=>sum+(Number(cell[key])||0),0),0);
 const isList=(value:unknown)=>Boolean(value)&&(Array.isArray((value as {cells?:unknown}).cells)||Array.isArray((value as {sites?:unknown}).sites));
@@ -66,27 +70,32 @@ export function useReport<T>(grant:string,path:string,refresh:number){
 
 /** A · Employees and where their data came from. */
 function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Open;again:()=>void}){
-  const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[progress,setProgress]=useState<ListSpec|null>(null);
+  const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[progress,setProgress]=useState<ListSpec>(EVERYBODY);
   // An Excel import in HR figure opens Update progress here on the page (who has updated, and what); every other figure opens its names.
   const openHere:Open=one=>one.k==='driverMaster'&&one.from==='excel'?setProgress(one):open(one);
   const cells=data?.cells||[],spec:ListSpec={k:'driverMaster'};
-  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false,status=data?.statusRead===true;
+  const total=add(cells,...ALL),software=add(cells,'software'),updated=add(cells,'updated'),read=data?.updatedRead!==false,status=data?.statusRead===true,split=read&&data?.completeRead!==false;
+  const narrowed=Object.keys(progress).some(key=>key!=='k'&&key!=='from'&&progress[key]);
   return <section className="dm-report" aria-label="Employees and where their data came from">
     <h3><b data-smart-print-skip="">A</b>Employees and where their data came from<small role="status">{busy?'Reading…':data?`as of ${data.asOf}`:''}</small></h3>
     {error&&<p role="alert" className="error">{error}</p>}
     {data&&<>
-      <div className="dm-sum"><div><strong>{say(software)}</strong>{NAMES.software}</div><i>+</i><div><strong>{say(total-software-updated)}</strong>{NAMES.excel}</div><i>+</i><div className="dm-new"><strong>{read?say(updated):'not read'}</strong>{NAMES.updated}</div><i>=</i><div><strong>{say(total)}</strong>Total employees</div></div>
+      <div className="dm-sum"><div><strong>{say(software)}</strong>{NAMES.software}</div><i>+</i><div><strong>{say(total-software-updated)}</strong>{NAMES.excel}</div><i>+</i><div className="dm-pair" role="group" aria-label={NAMES.updated}><span>{NAMES.updated} (approved by the RHR's OTP): {read?say(updated):'not read'}</span>
+        <div><div className="dm-new"><strong>{split?say(add(cells,'complete')):'not read'}</strong>100% complete</div><div className="dm-part"><strong>{split?say(add(cells,'partly')):'not read'}</strong>Partly filled, approved</div></div></div><i>=</i><div><strong>{say(total)}</strong>Total employees</div></div>
       <Counted cells={cells} sites={[...new Set(cells.map(cell=>cell.site))].sort()} place={place} setPlace={setPlace} open={openHere} empty="Nobody of this kind is at this site." figures={[
         {key:'software',label:NAMES.software,of:rows=>add(rows,'software'),spec:{...spec,from:'software'}},
         {key:'excel',label:NAMES.excel,hint:'Click for the update progress: who has updated, and what',of:rows=>add(rows,'excel'),spec:{...spec,from:'excel'}},
-        {key:'updated',label:NAMES.updated,tone:'good',none:'not read',of:rows=>read?add(rows,'updated'):null,spec:{...spec,from:'updated'}},
+        {key:'complete',label:FILL.complete,tone:'good',none:'not read',hint:'Click for the names: approved by OTP, nothing mandatory missing',of:rows=>split?add(rows,'complete'):null,spec:{...spec,from:'updated',fill:'complete'}},
+        {key:'partly',label:FILL.partly,tone:'warn',none:'not read',hint:'Click for the names and what is still missing',of:rows=>split?add(rows,'partly'):null,spec:{...spec,from:'updated',fill:'partly'}},
         {key:'total',label:'Total employees',of:rows=>add(rows,...ALL),spec},
         {key:'leave',label:'On leave (31+ days absent)',tone:'warn',none:'not read',hint:'Click for the names: absent 31 days or more in a row',of:rows=>status?add(rows,'leave'):null,spec:{...spec,status:'Leave'}},
         {key:'inactive',label:'Inactive (90+ days absent)',tone:'bad',none:'not read',hint:'Click for the names: absent 90 days or more in a row',of:rows=>status?add(rows,'inactive'):null,spec:{...spec,status:'Inactive'}}]}/>
-      <PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/>
-      {progress&&<UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={()=>setProgress(null)}/>}
+      {/* Step 1 of Update progress is always open here, and Waiting for OTP stands right under it (owner, 29 Dec 2026). */}
+      <UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={narrowed?()=>setProgress(EVERYBODY):undefined}
+        after={<PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/>}/>
+      {read&&!split&&<p className="dash-not-read">The scans of the employee form could not be read just now, so the approved employees are not split into 100% complete and partly filled. Press Refresh in a minute.</p>}
       {!read&&<p className="dash-not-read">Who was moved by the form could not be read just now, so those people are still counted under {NAMES.excel}. Press Refresh in a minute.</p>}
-      <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}: imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories. On leave and Inactive are the automatic Employee Status, counted inside the total and shown only: absent 31 days or more in a row is On leave, 90 days or more is Inactive; office staff are always Working, and a driver or operator whose site has no trip card days saved in HR Pulse is Not known and counted in neither. The Status of the Employee Master is not changed by it.</p>
+      <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}, in two columns that add up to it: 100% complete (nothing mandatory missing on record today: the mandatory boxes, the scans and photo, and the licence of a driver or operator) and partly filled (approved by the OTP, mandatory details still missing; press the figure for the names and what is missing). An employee moves between the two by itself as the record changes, and never back to {NAMES.excel}. Both are imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories. On leave and Inactive are the automatic Employee Status, counted inside the total and shown only: absent 31 days or more in a row is On leave, 90 days or more is Inactive; office staff are always Working, and a driver or operator whose site has no trip card days saved in HR Pulse is Not known and counted in neither. The Status of the Employee Master is not changed by it.</p>
     </>}
   </section>;
 }

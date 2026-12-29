@@ -131,7 +131,14 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
   return <div className="dm-wait-box">
     <button type="button" className="dm-wait-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
       <ShieldCheck aria-hidden="true"/><b>{words.title}</b><span className={'dash-chip '+(count?'warn':'plain')}>{count}</span>
-      <small>{words.sub}</small>{shown?<ChevronUp aria-hidden="true"/>:<ChevronDown aria-hidden="true"/>}</button>
+      <small>{words.sub}</small><span className="dm-wait-go">{shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}</span></button>
+    {/* 29 Dec 2026 (owner: "the waiting for OTP is not looking proper … hiding between both the tables"): a block of its own under
+        Step 1 of Update progress, its figures always in view; the list opens under them as before. */}
+    {words.twoSteps&&count>0&&(()=>{const all=tally(data.rows),fix=data.rows.filter(row=>row.correction).length;
+      return <div className="dm-wait-tiles" role="group" aria-label="Waiting for OTP, in figures">
+        <div><strong>{all.siteHr}</strong>Waiting for the Site HR's OTP</div><div><strong>{all.rhr}</strong>Waiting for the RHR's OTP</div>
+        <div><strong>{all.sent}</strong>OTP sent, to be entered</div><div className={all.back?'bad':undefined}><strong>{all.back}</strong>Sent back with a reason</div>
+        <div className={fix?'warn':undefined}><strong>{fix}</strong>Correction required: details missing or changed</div></div>;})()}
     {shown&&<section className="dm-wait" aria-label={words.title}>
       {said&&<p className="dash-lic-done" role="status">{said}</p>}
       {problem&&<p className="error" role="alert">{problem}</p>}

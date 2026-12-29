@@ -140,6 +140,11 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       // Driver Master Details › Updated in software: the Employee Master lines changed on a screen, from the Audit Trail.
       updated:()=>keep('updated',LIVE_KEEP_MS,()=>loadUpdated(reader(pool,log),updatedFrom)),
       saves:()=>keep('saves',LIVE_KEEP_MS,()=>loadSaves(reader(pool,log),updatedFrom)),
+      // Serial No. 1 › 100% complete or partly filled: the scans of the form everybody still lacks (person id → their names); null when not read.
+      scans:()=>keep('scans',LIVE_KEEP_MS,async()=>{
+        const all=await keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),got=await personScans.statusOf((all.people||[]).filter(person=>!person.gone));
+        return new Map([...got].filter(([,status])=>status.missing.length).map(([id,status])=>[id,status.missing]));
+      }).catch(error=>{log('Scans of the employee form: '+error.message);return null;}),
       // The automatic Employee Status of everybody (employee-status.mjs), for the lists of Serial No. 1; null when it could not be read.
       status:()=>statuses().catch(error=>{log('Employee status: '+error.message);return null;}),
       // The same reading for the tabs' own figures: a tab never waits more than 4 seconds for it (null: "not read").
@@ -975,14 +980,14 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   /** Reports › HR Analytics: one tab, for the login's own sites (hr-analytics.mjs). */
   const hrAnalytics=async(profile,params)=>analytics.tab(await context(profile,new URLSearchParams({site:String(params.get('site')||'')})),params);
   /* Update licence (licence-update.mjs): the lists' own reading of the people, dropped once a licence is saved. */
-  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},
+  const licenceUpdate=createLicenceUpdate(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');},
     ...(licenceCheck?{checker:createLicenceCheck(pool,{now,...licenceCheck})}:{})});
   // The employee's form on the person card (person-form.mjs): saved where the Employee Master reads, then the people are read again.
   // The Aadhaar card and driving licence scans of the form (person-scans.mjs): Send OTP waits for them.
   const personScans=createPersonScans(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool))});
-  const personForm=createPersonForm(pool,{now,scans:personScans,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');},writeJoined,status:async person=>(await statuses()).get(person.id)});
+  const personForm=createPersonForm(pool,{now,scans:personScans,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');},writeJoined,status:async person=>(await statuses()).get(person.id)});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
-  const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
+  const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');}});
   /* Employee Master's column: the same kept reading. Its list never waits long for it: after 4 seconds the column says "Not read"
      and the reading goes on for the next open. */
   const employeeStatuses=(wait=4000)=>{let timer;
@@ -991,5 +996,5 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
      from the kept reading of the people, as "Still missing" reads it. null when it could not be read. */
   const mandatoryMissing=()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)).then(base=>id=>{const person=base.byId.get(String(id));return person?missingKeysOf(person):null;},
     error=>{log('Mandatory missing: '+error.message);return null;});
-  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:personScans.personScanSave,...employeeDelete};
+  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
 }

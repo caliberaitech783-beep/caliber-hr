@@ -76,3 +76,13 @@
 .dash .dm-wait-show select,.dash .dm-wait-show button{border:1px solid var(--dash-line);background:#fff;border-radius:10px;padding:7px 10px;font-weight:600}
 .dm-wait-step{margin:12px 0 4px;font-size:14px}.dm-wait-steps td:not(:first-child),.dm-wait-steps th:not(:first-child){text-align:right}
 .dash .dm-wait-steps tr.dm-wait-on{outline:2px solid #7c4ddb;outline-offset:-2px;background:#f6f1ff}.dash .dm-wait-steps tr.dm-wait-total{background:#f1eafc;font-weight:700}
+
+/* 29 Dec 2026: the approved in two (100% complete, partly filled), and Waiting for OTP as a block of its own under Step 1. */
+.dm-sum .dm-pair{flex:2 1 300px;border:1.5px dashed #b9a3e3;border-radius:12px;padding:6px 8px}.dm-sum .dm-pair>span{display:block;font-size:12px;font-weight:600;color:#5b2d9c;margin-bottom:5px}.dm-sum .dm-pair>div{display:flex;gap:6px}.dm-sum .dm-pair>div>div{flex:1}
+.dm-sum .dm-part{padding:5px 14px;border-radius:11px;background:var(--dash-warnbg)}.dm-sum .dm-part strong{color:var(--dash-warn)}
+.up-table td.up-part{color:var(--dash-warn);font-weight:700}
+.dm-wait-box{margin:18px 0}.dm-wait-open .dm-wait-go{display:inline-flex;align-items:center;gap:5px;margin-left:auto;font-weight:600;color:#5b2d9c;border:1px solid #d5c7ee;border-radius:9px;padding:5px 11px;background:#fff}
+.dm-wait-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:9px;border:1px solid #e0a04a;border-top:0;background:#fffaf1;padding:4px 14px 13px;margin-top:-8px;border-radius:0 0 12px 12px;font-size:12.5px;color:var(--dash-ink2)}
+.dm-wait-tiles div{background:#fff;border:1px solid #efdcb6;border-radius:10px;padding:8px 11px}.dm-wait-tiles strong{display:block;font-size:20px;color:var(--dash-ink)}.dm-wait-tiles .bad strong{color:var(--dash-bad)}.dm-wait-tiles .warn strong{color:var(--dash-warn)}
+.dm-wait-tiles+.dm-wait{margin-top:0;border-top:1px solid #e0a04a;border-radius:12px;margin-top:8px}
+.dash .up-table th .sort-header{min-width:0}.dash .up-table th.num .sort-header{justify-content:flex-end;text-align:right}

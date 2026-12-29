@@ -397,12 +397,17 @@ export async function dashboardScenario(pool){
   assert.deepEqual([after.updatedRead,lateCount('software'),lateCount('updated'),lateCount('excel')],[true,2,1,2]);
   const changed=await lateList({k:'driverMaster',from:'updated'});
   assert.deepEqual(changed.map(row=>row.code),['CMPL101']);
+  // 29 Dec 2026: the approved in two columns, from the real scans table: with no scan on record the one approved person is partly filled.
+  assert.deepEqual([after.completeRead,lateCount('complete'),lateCount('partly')],[true,0,1]);
+  assert.deepEqual((await lateList({k:'driverMaster',from:'updated',fill:'partly'})).map(row=>row.code),['CMPL101']);
+  assert.match((await lateList({k:'driverMaster',from:'updated',fill:'partly'}))[0].missing,/Aadhaar card scan/);
+  assert.deepEqual(await lateList({k:'driverMaster',from:'updated',fill:'complete'}),[]);
   assert.match(changed[0].at,/· line\.editor$/);
   // Imported from Excel says what each person still needs; a save on a screen with details missing moves nobody.
   const still=await lateList({k:'driverMaster',from:'excel'});
   assert.deepEqual(still.map(row=>row.code).sort(),['103','CMPL201']);
-  assert.match(still.find(row=>row.code==='CMPL201').missing,/^Father's name, Date of birth, Mobile number, Emergency contact number, Married \/ Unmarried, Village \/ Address, District, State, PIN code, Aadhaar number, UAN, Bank name, IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local \/ Non-local, Working hours, Category, Caste category, DL number, DL valid upto$/,
-    'the mandatory boxes of the column status file (26 Dec 2026): no PAN, VTC or reference type');
+  assert.match(still.find(row=>row.code==='CMPL201').missing,/^(?:Aadhaar card scan, )?(?:Driving licence scan, )?(?:Bank passbook scan, )?(?:Candidate photo, )?Father's name, Date of birth, Mobile number, Emergency contact number, Married \/ Unmarried, Village \/ Address, District, State, PIN code, Aadhaar number, UAN, Bank name, IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local \/ Non-local, Working hours, Category, Caste category, DL number, DL valid upto$/,
+    'the scans the form still lacks first (29 Dec 2026), then the mandatory boxes of the column status file (26 Dec 2026): no PAN, VTC or reference type');
   // Update licence is on the lines of drivers and operators in the lists of Serial No. 1.
   assert.equal(still.find(row=>row.code==='CMPL201').licence,1);assert.equal(changed[0].licence,1);
   // Update progress, on the real Audit Trail: who saved which line, with the names of the boxes only.
@@ -410,7 +415,7 @@ export async function dashboardScenario(pool){
   assert.deepEqual([sitesNow.read,sitesNow.sites.reduce((sum,line)=>sum+line.todo,0),sitesNow.sites.reduce((sum,line)=>sum+line.done,0),sitesNow.sites.reduce((sum,line)=>sum+line.partly,0)],[true,3,1,1]);
   const logins=await late.dashboard(admin,new URLSearchParams({tab:'update-progress',place:doneAt.site,by:'line.editor'}));
   assert.deepEqual(logins.users.map(user=>[user.by,user.completed,user.saves]),[['line.editor',1,2]],'his Edit and his form save with the RHR\'s OTP');
-  assert.deepEqual(logins.people.map(row=>[row.code,row.changed.join(', '),row.status]),[['CMPL101','Bank name, UAN, PAN','Completed']]);
+  assert.deepEqual(logins.people.map(row=>[row.code,row.changed.join(', '),row.status]),[['CMPL101','Bank name, UAN, PAN','Approved, partly filled']],'approved by the OTP with no scan on record: not 100% complete (29 Dec 2026)');
   assert.deepEqual(failures,[]);
 }
 
