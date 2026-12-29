@@ -66,7 +66,8 @@ it('other staff are asked the Aadhaar and the bank passbook scan, no licence; ea
   const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
   await within(box).findByText(/Missing: upload the Aadhaar card/);
   expect(within(box).queryByRole('region',{name:'Driving licence scan'})).toBeNull();
-  fireEvent.change(within(box).getByLabelText('Choose Aadhaar card from gallery'),{target:{files:[picture('aadhaar.jpg')]}});
+  fireEvent.change(within(box).getByLabelText('Choose Aadhaar Card files'),{target:{files:[picture('aadhaar.jpg')]}});
+  fireEvent.click(within(box).getByText('Save as complete Aadhaar'));
   await within(box).findByText(/On record: aadhaar\.jpg · uploaded by HR One on 29-12-2026/);
   const kept=calls.find(call=>call.url.includes('person-scans')&&call.method==='POST')!;
   expect(kept.body).toMatchObject({person:'p1',kind:'AADHAAR',file:{name:'aadhaar.jpg'}});expect(String((kept.body!.file as {data:string}).data).length).toBeGreaterThan(4);
@@ -101,11 +102,17 @@ it('the licence scan keeps front and back, changes nothing by itself, and hands 
   const calls=server();panel();
   vi.mocked(readGeminiDrivingLicence).mockResolvedValue({name:'SAMPLE DRIVER',dob:'',licenceNumber:'mh34 20190001234',classDetails:[{code:'TRANS',issuedBy:'',dateOfIssue:'',vehicleCategory:'',badgeNumber:'',badgeIssuedDate:'',badgeIssuedBy:''}],issueDate:'',validUptoTR:'14-08-2029',validUptoNT:'',validUpto:['14-08-2029']});
   const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('region',{name:'Driving licence scan'});
-  fireEvent.change(within(box).getByLabelText('Choose front driving licence image'),{target:{files:[picture('front.jpg')]}});
-  fireEvent.change(within(box).getByLabelText('Choose back driving licence image'),{target:{files:[picture('back.jpg')]}});
+  const picker=within(box).getByLabelText('Choose Driving Licence files');
+  expect(picker).toHaveAttribute('multiple');
+  const front=picture('front.jpg'),back=picture('back.jpg');
+  fireEvent.change(picker,{target:{files:[back,front]}});
+  fireEvent.click(within(box).getByText('Swap sides'));
+  expect(readGeminiDrivingLicence).not.toHaveBeenCalled();
+  fireEvent.click(within(box).getByText('Save both sides'));
   await within(box).findByText(/On record\. Front: front\.jpg/);
   expect(calls.filter(call=>call.url.includes('person-scans')&&call.method==='POST').map(call=>call.body!.kind)).toEqual(['DL_FRONT','DL_BACK']);
   await within(box).findByText(/Nothing is changed by the scan/);
+  expect(calls.filter(c=>c.url.includes('person-scans')&&c.method==='POST').map(c=>(c.body!.file as {name:string}).name)).toEqual(['front.jpg','back.jpg']);
   expect(calls.some(call=>call.url.includes('licence-updates')&&call.method==='POST')).toBe(false);
   fireEvent.click(within(box).getByRole('button',{name:'Use in Update licence'}));
   const update=await screen.findByRole('region',{name:'Update licence'});
@@ -136,4 +143,27 @@ it('the candidate photo sits after the bank passbook: mandatory, a picture only,
   await waitFor(()=>expect(within(tile).getByAltText('Photo of SAMPLE DRIVER')).toBeTruthy());
   expect(within(tile).getByRole('button',{name:'Change photo'})).toBeTruthy();expect(within(tile).getByRole('button',{name:'View'})).toBeTruthy();
   expect(count()).toEqual([filled+1,total]);expect(within(need).queryByRole('button',{name:'Candidate photo'})).toBeNull();
+});
+it('saves both Aadhaar photos as one scan and never sends an incomplete licence',async()=>{
+  const calls=server();panel();
+  const box=await screen.findByRole('region',{name:'Aadhaar card scan'});
+  const front=picture('front.jpg'),back=picture('back.jpg');
+  const bitmap={width:10,height:10,close:vi.fn()};
+  vi.stubGlobal('createImageBitmap',vi.fn(async()=>bitmap));
+  const drawImage=vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({fillRect:vi.fn(),drawImage} as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(done=>done(front));
+  try{
+    const picker=within(box).getByLabelText('Choose Aadhaar Card files');
+    expect(picker).toHaveAttribute('multiple');
+    fireEvent.change(picker,{target:{files:[front,back]}});
+    fireEvent.click(within(box).getByText('Save both sides'));
+    await within(box).findByText(/On record: aadhaar/);
+    expect(drawImage).toHaveBeenCalledTimes(2);
+    expect(readGeminiAadhaar).toHaveBeenCalledWith(expect.objectContaining({name:'aadhaar-front-and-back.jpg'}),grant);
+    const licence=screen.getByRole('region',{name:'Driving licence scan'});
+    fireEvent.change(within(licence).getByLabelText('Capture Driving Licence'),{target:{files:[front]}});
+    expect(within(licence).queryByText('Save both sides')).toBeNull();
+    expect(calls.filter(c=>c.method==='POST').map(c=>c.body?.kind)).toEqual(['AADHAAR']);
+  }finally{vi.restoreAllMocks();}
 });

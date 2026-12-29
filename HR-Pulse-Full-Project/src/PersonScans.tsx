@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Camera,Eye,RefreshCw,ScanLine,Upload} from 'lucide-react';
 import {api} from './api';
-import AadhaarUploader from './AadhaarUploader';
-import DrivingLicenceUploader from './DrivingLicenceUploader';
-import {prepareImage,type AadhaarDetails,type DrivingLicenceDetails} from './geminiOcr';
+import ScanPicker from './ScanPicker';
+import {combineAadhaarSides} from './trial-workflow-preview/combineAadhaarSides';
+import {prepareImage,readGeminiAadhaar,readGeminiDrivingLicence,type AadhaarDetails,type DrivingLicenceDetails} from './geminiOcr';
 import {licenceNext} from './LicenceUpdate';
 import './person-scans.css';
 
@@ -11,7 +11,7 @@ import './person-scans.css';
    updating the employee i want to bring here the aadhaar as well as driving licence scan here also and first make it
    mandate and take the reference as it is already developed while employee joining"; six points and
    docs/Employee-Form-Aadhaar-Licence-Scan-Preview.html, "Yes, build it"). Server: server/person-scans.mjs.
-   - The joining form's own two scan boxes (AadhaarUploader, DrivingLicenceUploader) and its reader.
+   - One picker per card, using the joining form's readers.
    - Mandatory: without them Send OTP is off (and refused by the server); Keep in waiting list is not.
    - The driving licence scan only for a driver or operator.
    - The Aadhaar scan fills the blank boxes only; where the card and the form differ both are shown and HR chooses. The
@@ -57,11 +57,11 @@ const base64=(blob:Blob)=>new Promise<string>((resolve,reject)=>{const reader=ne
 export default function PersonScans({grant,person,name,typed,canFill,gone,onFill,onCount,onLicence}:{grant:string;person:string;name:string;typed:Record<string,string>;canFill:boolean;gone:boolean;
   onFill:(fields:Record<string,string>)=>void;onCount:(count:ScanCount|null)=>void;onLicence?:()=>void}){
   const [status,setStatus]=useState<ScanStatus|null>(null),[problem,setProblem]=useState(''),[openA,setOpenA]=useState(false),[openD,setOpenD]=useState(false),[saving,setSaving]=useState(0),[unread,setUnread]=useState(false);
-  const [file,setFile]=useState<File>(),[read,setRead]=useState<AadhaarRead|null>(null),[dl,setDl]=useState<DrivingLicenceDetails|null>(null);
+  const [read,setRead]=useState<AadhaarRead|null>(null),[dl,setDl]=useState<DrivingLicenceDetails|null>(null);
   const tell=useRef(onCount),fill=useRef(onFill),values=useRef(typed),may=useRef(canFill),queue=useRef<Promise<void>>(Promise.resolve());
   tell.current=onCount;fill.current=onFill;values.current=typed;may.current=canFill;
   useEffect(()=>{
-    let live=true;setStatus(null);setUnread(false);setProblem('');setRead(null);setDl(null);setFile(undefined);
+    let live=true;setStatus(null);setUnread(false);setProblem('');setRead(null);setDl(null);
     api<ScanStatus>(grant,'person-scans?person='+encodeURIComponent(person)).then(out=>{
       if(!live)return;
       if(!out||!Array.isArray(out.missing))return setUnread(true);
@@ -72,18 +72,36 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
   useEffect(()=>{tell.current(status?{missing:status.missing,total:3+(status.licence?1:0)}:null);},[status]);
   /* One upload at a time, so the answer shown is always the latest. The picture is made smaller as the reader makes it. */
   const upload=useCallback((kind:Kind,label:string,picked?:File)=>{
-    if(!picked)return;
-    queue.current=queue.current.then(async()=>{
+    if(!picked)return Promise.resolve();
+    const task=queue.current.then(async()=>{
       setSaving(count=>count+1);setProblem('');
       try{
         const image=await prepareImage(picked),named=image.type==='image/jpeg'?picked.name.replace(/\.[A-Za-z0-9]+$/,'')+'.jpg':picked.name;
         setStatus(await api<ScanStatus>(grant,'person-scans','POST',{person,kind,file:{name:named,data:await base64(image)}},90_000));
-      }catch(error){setProblem(`${label} was not kept: ${(error as Error).message}`);}
+      }catch(error){throw new Error(`${label} was not kept. ${(error as Error).message}`);}
       finally{setSaving(count=>count-1);}
     });
+    queue.current=task.catch(error=>setProblem(error.message));
+    return task;
   },[grant,person]);
-  const front=useCallback((picked?:File)=>upload('DL_FRONT','The front of the driving licence',picked),[upload]),back=useCallback((picked?:File)=>upload('DL_BACK','The back of the driving licence',picked),[upload]);
-  const idle=useCallback(()=>{},[]),bankInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
+  async function saveCard(front:File,back?:File){
+    const card=back?await combineAadhaarSides(front,back):front;
+    setRead(null);
+    await upload('AADHAAR','The Aadhaar card',card);
+    try{return fillDetails(await readGeminiAadhaar(card,grant));}
+    catch{return 'Aadhaar saved. Automatic reading failed. Check the details manually.';}
+  }
+  async function saveLicence(front:File,back?:File){
+    if(!back)throw new Error('Choose both sides of the licence.');
+    setDl(null);
+    await upload('DL_FRONT','The front of the driving licence',front);
+    await upload('DL_BACK','The back of the driving licence',back);
+    try{
+      setDl(await readGeminiDrivingLicence([front,back],grant));
+      return 'Both sides saved. Verify the licence details below.';
+    }catch{return 'Both sides saved. Automatic reading failed. Check the details manually.';}
+  }
+  const bankInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
   /* The candidate photo (29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"): a picture only, kept at
      once like the scans. Mandatory since the same day ("yes make candidate photo mandatory"): counted, listed, and Send OTP waits for it. The picture on record is
      shown in the tile: it is asked for once it is known to be an upload, and again after a new one is kept. */
@@ -125,7 +143,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
           {status.aadhaar.source==='UPLOAD'&&<button type="button" onClick={()=>void view('AADHAAR')}><Eye aria-hidden="true"/>View</button>}
           {!gone&&!openA&&<button type="button" onClick={()=>setOpenA(true)}><RefreshCw aria-hidden="true"/>Scan again</button>}
         </div>}
-        {openA&&!gone&&<AadhaarUploader allowCompleteCard combineSides hideSecond primaryButtonLabel="Upload Aadhaar Card" photo={file} onPhoto={picked=>{setFile(picked);upload('AADHAAR','The Aadhaar card',picked);}} fillDetails={fillDetails}/>}
+        {openA&&!gone&&<ScanPicker aadhaar save={saveCard}/> }
         {read&&read.name&&squash(read.name)!==squash(name)&&<p className="warn">Name on the card: <b>{read.name}</b>; on record: <b>{name}</b>. The name is changed only in Employee Master › Edit.</p>}
         {read&&read.differ.length>0&&<ul className="dash-scan-differ" aria-label="The card and the form differ">
           {read.differ.map(one=><li key={one.field}><span>{one.label}: the card says <b>{one.field==='dob'?dayWords(one.card):one.card}</b>, the form has <b>{one.field==='dob'?dayWords(one.now):one.now}</b>.</span>
@@ -141,7 +159,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
           {lic.back&&<button type="button" onClick={()=>void view('DL_BACK')}><Eye aria-hidden="true"/>View back</button>}
           {!gone&&!openD&&<button type="button" onClick={()=>setOpenD(true)}><RefreshCw aria-hidden="true"/>Scan again</button>}
         </div>
-        {openD&&!gone&&<DrivingLicenceUploader onBusy={idle} onReady={idle} onDetails={setDl} onFront={front} onBack={back}/>}
+        {openD&&!gone&&<ScanPicker save={saveLicence}/> }
         {dl&&<div className="dash-scan-read">
           <span>Read from the licence: DL number <b>{dl.licenceNumber||'not read'}</b> · valid upto <b>{dayWords(licenceTill(dl))||'not read'}</b>{dl.classDetails.length?<> · classes <b>{dl.classDetails.map(one=>one.code).filter(Boolean).join(', ')}</b></>:null}.
             Nothing is changed by the scan: the licence is saved in the Update licence box.</span>
