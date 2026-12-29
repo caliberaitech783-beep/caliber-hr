@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Eye,RefreshCw,ScanLine,Upload} from 'lucide-react';
+import {Camera,Eye,RefreshCw,ScanLine,Upload} from 'lucide-react';
 import {api} from './api';
 import AadhaarUploader from './AadhaarUploader';
 import DrivingLicenceUploader from './DrivingLicenceUploader';
@@ -23,8 +23,8 @@ import './person-scans.css';
    - The picture is kept at once, with no OTP; the boxes it fills are saved as any box is, after the OTPs. */
 
 type Entry={source:'UPLOAD'|'JOINING';name:string;by:string;at:string};
-type Kind='AADHAAR'|'DL_FRONT'|'DL_BACK'|'PASSBOOK';
-export type ScanStatus={aadhaar:Entry|null;licence:{front:Entry|null;back:Entry|null;joining:boolean}|null;bank?:Entry|null;missing:string[]};
+type Kind='AADHAAR'|'DL_FRONT'|'DL_BACK'|'PASSBOOK'|'PHOTO';
+export type ScanStatus={aadhaar:Entry|null;licence:{front:Entry|null;back:Entry|null;joining:boolean}|null;bank?:Entry|null;photo?:Entry|null;missing:string[]};
 export type ScanCount={missing:string[];total:number};
 type Differ={field:string;label:string;card:string;now:string};
 export type AadhaarRead={fill:Record<string,string>;differ:Differ[];read:string[];name:string};
@@ -83,7 +83,21 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
     });
   },[grant,person]);
   const front=useCallback((picked?:File)=>upload('DL_FRONT','The front of the driving licence',picked),[upload]),back=useCallback((picked?:File)=>upload('DL_BACK','The back of the driving licence',picked),[upload]);
-  const idle=useCallback(()=>{},[]),bankInput=useRef<HTMLInputElement>(null);
+  const idle=useCallback(()=>{},[]),bankInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
+  /* The candidate photo (29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"): optional, a picture
+     only, kept at once like the scans; never counted with the mandatory ones and never stops Send OTP. The picture on record is
+     shown in the tile: it is asked for once it is known to be an upload, and again after a new one is kept. */
+  const [face,setFace]=useState(''),photoAt=status?.photo?.source==='UPLOAD'?status.photo.at:'';
+  useEffect(()=>{
+    setFace('');
+    if(!photoAt)return;
+    let live=true,address='';
+    api<{mime:string;data:string}>(grant,`person-scans?person=${encodeURIComponent(person)}&file=PHOTO`).then(out=>{
+      if(!live||!out?.data||!/^image\//.test(out.mime||''))return;
+      address=URL.createObjectURL(new Blob([Uint8Array.from(atob(out.data),char=>char.charCodeAt(0))],{type:out.mime}));setFace(address);
+    }).catch(()=>{/* The tile still says it is on record; View opens it. */});
+    return()=>{live=false;if(address)URL.revokeObjectURL?.(address);};
+  },[grant,person,photoAt]);
   function fillDetails(details:AadhaarDetails){
     const out=aadhaarFill(details,values.current),filled=Object.keys(out.fill);
     setRead(out);
@@ -145,9 +159,21 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
         {!gone&&<input ref={bankInput} type="file" hidden aria-label="Bank passbook file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
           onChange={event=>{const picked=event.target.files?.[0];event.target.value='';upload('PASSBOOK','The bank passbook',picked);}}/>}
       </section>
+      <section className={'dash-scan photo'+(status.photo?' done':'')} aria-label="Candidate photo">
+        <b><Camera aria-hidden="true"/>Candidate photo <small>optional · everybody</small></b>
+        {face&&<img className="dash-scan-face" src={face} alt={`Photo of ${name}`}/>}
+        {status.photo?<p>On record: {kept(status.photo)}.</p>:<p>Not uploaded yet. It does not stop Send OTP.</p>}
+        {!status.photo&&!gone&&<p>A clear passport-size photo of the employee's face. JPG or PNG.</p>}
+        <div className="dash-scan-acts">
+          {status.photo?.source==='UPLOAD'&&<button type="button" onClick={()=>void view('PHOTO')}><Eye aria-hidden="true"/>View</button>}
+          {!gone&&<button type="button" onClick={()=>photoInput.current?.click()}>{status.photo?<RefreshCw aria-hidden="true"/>:<Upload aria-hidden="true"/>}{status.photo?'Change photo':'Upload Candidate Photo'}</button>}
+        </div>
+        {!gone&&<input ref={photoInput} type="file" hidden aria-label="Candidate photo file" accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+          onChange={event=>{const picked=event.target.files?.[0];event.target.value='';upload('PHOTO','The candidate photo',picked);}}/>}
+      </section>
     </div>}
     {saving>0&&<p className="dash-note" aria-live="polite">Keeping the picture…</p>}
-    {status&&<p className="dash-note">The picture is kept as soon as it is uploaded and is sent to Google Gemini to be read, as on the joining form. The boxes it fills are saved only after the OTP. The bank passbook is only kept, not read: type the bank boxes yourself.</p>}
+    {status&&<p className="dash-note">The picture is kept as soon as it is uploaded and is sent to Google Gemini to be read, as on the joining form. The boxes it fills are saved only after the OTP. The bank passbook and the candidate photo are only kept, not read: type the bank boxes yourself.</p>}
     {problem&&<p className="error" role="alert">{problem}</p>}
   </div>;
 }

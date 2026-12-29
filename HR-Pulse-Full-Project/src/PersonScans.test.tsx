@@ -15,11 +15,12 @@ const MANDATORY=['fatherName','dob','aadhaar','address','pin','uan'];
 const entry=(name:string)=>({source:'UPLOAD',name,by:'HR One',at:'2026-12-29T06:00:00.000Z'});
 function server({driver=true,values={}}:{driver?:boolean;values?:Record<string,string>}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[],have=new Set<string>();
-  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null,bank=have.has('PASSBOOK')?entry('passbook.jpg'):null;
-    return {person:'p1',aadhaar,licence,bank,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan'])]};};
+  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null,bank=have.has('PASSBOOK')?entry('passbook.jpg'):null,photo=have.has('PHOTO')?entry('face.jpg'):null;
+    return {person:'p1',aadhaar,licence,bank,photo,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan'])]};};
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[],sections:[],form:'p1'}});
+    if(url.includes('person-scans')&&url.includes('file=PHOTO'))return Response.json({mime:'image/jpeg',name:'face.jpg',data:'/9j/4AEC'});
     if(url.includes('person-scans')){if(method==='POST')have.add(String(body?.kind));return Response.json(scans());}
     if(url.includes('person-form')&&url.includes('status=1'))return Response.json({status:'Working',absent:0,lastPresent:'2026-12-28',note:''});
     if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:MANDATORY,lists:{},person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
@@ -105,4 +106,28 @@ it('the licence scan keeps front and back, changes nothing by itself, and hands 
   const update=await screen.findByRole('region',{name:'Update licence'});
   await waitFor(()=>expect((within(update).getByLabelText('New DL number') as HTMLInputElement).value).toBe('MH34 20190001234'));
   expect((within(update).getByLabelText('New DL valid upto') as HTMLInputElement).value).toBe('2029-08-14');
+});
+
+/* 29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan". Optional: it is kept and shown, it is not
+   counted with the mandatory scans, and it never stops Send OTP. */
+it('the candidate photo sits after the bank passbook: optional, a picture only, kept at once and shown, and it changes neither the count nor Send OTP',async()=>{
+  const calls=server({driver:false});panel();
+  const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
+  const tile=await within(box).findByRole('region',{name:'Candidate photo'});
+  // After the bank passbook tile, with no star, and nothing about it under Still missing.
+  const tiles=[...box.querySelectorAll('section.dash-scan')].map(one=>one.getAttribute('aria-label'));
+  expect(tiles.indexOf('Candidate photo')).toBe(tiles.indexOf('Bank passbook scan')+1);
+  expect(tile.querySelector('b.req')).toBeNull();expect(tile.textContent).toContain('optional');expect(tile.textContent).toContain('It does not stop Send OTP');
+  const need=within(form).getByRole('group',{name:'Mandatory boxes'});await waitFor(()=>expect(need.textContent).toContain('Bank passbook scan'));
+  const before=need.textContent!.match(/Mandatory filled \d+ \/ \d+/)![0];
+  expect(need.textContent).not.toMatch(/photo/i);
+  const input=within(tile).getByLabelText('Candidate photo file') as HTMLInputElement;
+  expect(input.accept).not.toContain('pdf');
+  fireEvent.change(input,{target:{files:[picture('face.jpg')]}});
+  await within(tile).findByText(/On record: face\.jpg · uploaded by HR One/);
+  expect(calls.find(call=>call.method==='POST'&&call.body?.kind==='PHOTO')!.body).toMatchObject({person:'p1',kind:'PHOTO',file:{name:'face.jpg'}});
+  // The picture on record is shown in the tile.
+  await waitFor(()=>expect(within(tile).getByAltText('Photo of SAMPLE DRIVER')).toBeTruthy());
+  expect(within(tile).getByRole('button',{name:'Change photo'})).toBeTruthy();expect(within(tile).getByRole('button',{name:'View'})).toBeTruthy();
+  expect(need.textContent).toContain(before);
 });

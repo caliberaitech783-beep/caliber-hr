@@ -1,3 +1,16 @@
+# Employee form › Scan documents: Candidate photo, beside the bank passbook (29 December 2026)
+
+Asked on 29 December 2026, with the Scan documents block of the employee form on the screen: "in this also add upload candidate photo also at side of bank pasbook scan plz discuss and implememnt it and make it live". Built without a preview; the choices below are the build's, told to him with the release. Change them on his word.
+
+- **The tile** (`src/PersonScans.tsx`, `section.dash-scan.photo`): **Candidate photo**, the fourth tile, right after Bank passbook scan (beside it where the block is two across). Upload Candidate Photo / Change photo, View, and the picture on record shown in the tile (96 × 120).
+- **Optional** (he did not say mandatory, and a mandatory photo would stop Send OTP for every employee until one is taken): no star, not in `missing`, not counted in "Mandatory filled N / M", not under Still missing, and it never stops Send OTP or Keep in waiting list. **Make it mandatory only on his word** (`scansMissing` in `server/person-scans.mjs`, and the total in `PersonScans`).
+- **A picture only**: JPG or PNG up to 2 MB; a PDF is refused, on the screen (the file box) and on the server. Made smaller in the browser as the scans are. Only kept, never read.
+- **Server** (`server/person-scans.mjs`): kind `PHOTO` of `hr_person_scans` (no new table, column or SQL), kept at once with no OTP, an earlier one kept as REPLACED, audit `PERSON_SCAN_UPLOADED` with document "Candidate photo". `GET person-scans` answers `photo` (`{source:'UPLOAD'|'JOINING',…}` or null). A person whose joining form's Document Checklist holds **Candidate photo** has it on record ("With the joining form").
+- **Employee Master › View › Document Checklist** shows it on the Candidate photo line (`CHECKLIST_OF.PHOTO`), as it shows the three scans.
+- Not built: the photo as the person's picture on the page's heading or in lists (the initials stay).
+- Checked by tests only; the tile was not opened in a browser, not opened on the live data.
+- `server/person-scans.test.mjs` and `src/PersonScans.test.tsx` check it.
+
 # Employee form as a full page, employee wise (29 December 2026)
 
 Asked on 29 December 2026, with the employee form of CMLL21802 in the narrow side panel over Update progress › Step 4: "can you make this in a full page and redevlope it with a proper preview with a proper employee wise plz discuss". Shown `HR-Pulse-Full-Project/docs/Employee-Form-Full-Page-Preview.html` (sample people) with nine points and a suggested answer each: "Yes, build it. Build the full page with all nine suggested answers as shown". Change them only on his word. This replaces, for a login that may edit, "the form on top of the person card in the side panel".
