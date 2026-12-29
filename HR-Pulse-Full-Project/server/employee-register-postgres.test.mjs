@@ -175,22 +175,42 @@ test('fresh database migration and 10,000-employee register stay within the API 
        its own is saved on the line, shows at once as a column of the register, and holds one value when it is changed. */
     await pool.query(`ALTER TABLE hr_audit ADD COLUMN record_id uuid;
       CREATE TABLE hr_employee_master_headings(heading_key text PRIMARY KEY,heading text NOT NULL,target text NOT NULL,set_by text NOT NULL,set_at timestamptz NOT NULL DEFAULT now())`);
+    const {readFile}=await import('node:fs/promises');
+    const schema=await readFile(new URL('./schema.sql',import.meta.url),'utf8');
+    await pool.query(schema.match(/CREATE TABLE IF NOT EXISTS hr_excel_approvals[^;]+;/)[0]);
+    await pool.query(`CREATE TABLE hr_telegram_accounts(actor text,cmll_hr_connected boolean,mt_hr_enabled boolean);
+      INSERT INTO hr_telegram_accounts VALUES ('manishchadda',true,true);
+      CREATE TABLE hr_telegram_outbox(event_key text,actor text,message text,bot text,markup jsonb,files jsonb,UNIQUE(event_key,actor))`);
     const updater=createEmployeeMasterUpdate(pool),hr={...admin,actor:'hr-test'};
     assert.deepEqual((await updater.updateEmployeeMasterFromExcel(hr,{headings:[{heading:'GATE PASS NO',target:'other'},{heading:'WORKER TYPE',target:'category'}]})).headings.map(line=>[line.key,line.target]),[['GATEPASSNO','other'],['WORKERTYPE','category']]);
     await updater.updateEmployeeMasterFromExcel(hr,{headings:[{heading:'Worker type',target:'skip'},{heading:'Gate pass no',target:'other'}]});
     assert.deepEqual(await updater.updateEmployeeMasterFromExcel({...hr,permissions:{...hr.permissions,site:'SITE-A'}},{headings:'read'}),{canPoint:false,headings:[{key:'GATEPASSNO',heading:'Gate pass no',target:'other',by:'hr-test'}]});
     const gate=value=>({extra:[{key:'GATEPASSNO',label:'GATE PASS NO'}],file:'gate.xlsx',full:true,rows:[{employeeId:'CMLL2000',sheet:'S',row:2,values:{'source:GATEPASSNO':value,'source:AADHAARNO':'452188301234'}}]});
     const lineOf=async()=>(await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+02000'))).rows.find(row=>row.employeeId==='CMLL2000');
+    async function approveGate(value){
+      const input=gate(value),run=options=>updater.updateEmployeeMasterFromExcel(hr,{...input,...options});
+      const {planHash}=await run({});
+      await assert.rejects(run({apply:true}),/Director OTP/);
+      await pool.query("UPDATE hr_excel_approvals SET requested_at=now()-interval '2 minutes'");
+      const {approvalId}=await run({planHash,requestOtp:true});
+      const {rows:[message]}=await pool.query("SELECT message FROM hr_telegram_outbox WHERE event_key=$1 AND actor='manishchadda' AND bot='mt'",['excel-otp:'+approvalId+':0']);
+      const otp=message.message.match(/OTP ([0-9]{6})/)[1];
+      await assert.rejects(run({planHash,approvalId,otp:'000000',apply:true}),/4 attempts/);
+      const result=await run({planHash,approvalId,otp,apply:true});
+      assert.equal((await pool.query('SELECT otp_hash FROM hr_excel_approvals WHERE id=$1',[approvalId])).rows[0].otp_hash,null);
+      return result;
+    }
     assert.equal((await updater.updateEmployeeMasterFromExcel(hr,gate('GP-1'))).updated,1);
     assert.equal((await lineOf()).sourceValues.GATEPASSNO,undefined,'the check writes nothing');
     assert.equal((await service.employeeMasterRegister(admin,new URLSearchParams())).sourceColumns.some(column=>column.key==='GATEPASSNO'),false);
-    assert.equal((await updater.updateEmployeeMasterFromExcel(hr,{...gate('GP-1'),apply:true})).updated,1);
+    assert.equal((await approveGate('GP-1')).updated,1);
     const columnsNow=(await service.employeeMasterRegister(admin,new URLSearchParams())).sourceColumns;
     assert.deepEqual(columnsNow.filter(column=>column.key==='GATEPASSNO'),[{key:'GATEPASSNO',label:'GATE PASS NO'}],'the new column is listed at once');
     assert.deepEqual([(await lineOf()).sourceValues.GATEPASSNO,(await lineOf()).sourceValues.AADHAARNO],['GP-1','452188301234']);
-    assert.equal((await updater.updateEmployeeMasterFromExcel(hr,{...gate('GP-2'),apply:true})).updatedList[0].changes[0].from,'GP-1');
+    assert.equal((await approveGate('GP-2')).updatedList[0].changes[0].from,'GP-1');
     assert.equal((await lineOf()).sourceValues.GATEPASSNO,'GP-2','one value, the last one');
     assert.equal((await pool.query("SELECT jsonb_array_length(data->'sources') AS n FROM hr_employee_master_register WHERE data->>'employeeId'='CMLL2000'")).rows[0].n,2);
+    await pool.query('DROP TABLE hr_telegram_outbox,hr_telegram_accounts,hr_excel_approvals');
     const again=await updater.updateEmployeeMasterFromExcel(hr,{...gate('GP-2'),apply:true});
     assert.deepEqual([again.updated,again.same],[0,1]);
     console.log('Employee Master import: headings remembered, a kept column saved, listed and changed passed');
