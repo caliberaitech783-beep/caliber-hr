@@ -62,3 +62,23 @@ test('a login outside HR is refused', async()=>{
   const {auth} = setup([()=>Response.json({profile:{login:'x',permissions:{application:'MIS'}}})]);
   assert.equal(await auth(grant),null);
 });
+
+test('only 401 and 403 from Pulse end a sign-in; a busy or failing Pulse never signs anybody out', async()=>{
+  for (const status of [400,404,408,425,429]) {
+    const busy = () => new Response('{}',{status});
+    const {auth,later} = setup([accepted,busy,busy,busy,busy,busy,busy,accepted]);
+    await auth(grant);
+    later(FRESH_MS);
+    assert.equal((await auth(grant))?.actor,'apurva',`HTTP ${status}`);
+    await assert.rejects(auth(other),error=>error.status===503,`HTTP ${status}, a login not known here`);
+    later(GRACE_MS);
+    await assert.rejects(auth(grant),error=>error.status===503,`HTTP ${status}, after 10 minutes`);
+    assert.equal((await auth(grant)).actor,'apurva');
+  }
+  for (const status of [401,403]) {
+    const {auth,later} = setup([accepted,new Response('{}',{status})]);
+    await auth(grant);
+    later(FRESH_MS);
+    assert.equal(await auth(grant),null,`HTTP ${status}`);
+  }
+});
