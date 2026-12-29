@@ -16,7 +16,7 @@ const entry=(name:string)=>({source:'UPLOAD',name,by:'HR One',at:'2026-12-29T06:
 function server({driver=true,values={}}:{driver?:boolean;values?:Record<string,string>}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[],have=new Set<string>();
   const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null,bank=have.has('PASSBOOK')?entry('passbook.jpg'):null,photo=have.has('PHOTO')?entry('face.jpg'):null;
-    return {person:'p1',aadhaar,licence,bank,photo,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan'])]};};
+    return {person:'p1',aadhaar,licence,bank,photo,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan']),...(photo?[]:['Candidate photo'])]};};
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[],sections:[],form:'p1'}});
@@ -52,13 +52,13 @@ it('the three scans are mandatory for a driver: listed first, counted, and Send 
   await within(box).findByText(/Missing: upload the Aadhaar card/);
   expect(within(box).getByText(/Missing: upload the front and back of the driving licence/)).toBeTruthy();
   expect(within(box).getByText(/Missing: upload the first page of the bank passbook, or a cancelled cheque/)).toBeTruthy();
-  // 6 boxes + Employee ID and Name + the licence's two + the three scans = 13; only ID and Name are on record.
+  // 6 boxes + Employee ID and Name + the licence's two + the four scans (the candidate photo with them) = 14; only ID and Name are on record.
   const need=within(form).getByRole('group',{name:'Mandatory boxes'});
-  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 13'));expect(need.textContent).toMatch(/Still missing.*Aadhaar card scan.*Driving licence scan.*Bank passbook scan.*Father's name/);
+  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 14'));expect(need.textContent).toMatch(/Still missing.*Aadhaar card scan.*Driving licence scan.*Bank passbook scan.*Candidate photo.*Father's name/);
   fireEvent.change(within(form).getByLabelText(/^UAN/),{target:{value:'100200300400'}});
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
   expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false);
-  expect(within(form).getByText('Send OTP waits for the Aadhaar card scan, Driving licence scan and Bank passbook scan. Keep in waiting list is allowed.')).toBeTruthy();
+  expect(within(form).getByText('Send OTP waits for the Aadhaar card scan, Driving licence scan, Bank passbook scan and Candidate photo. Keep in waiting list is allowed.')).toBeTruthy();
 });
 
 it('other staff are asked the Aadhaar and the bank passbook scan, no licence; each upload is kept at once, and Send OTP opens once both are on record',async()=>{
@@ -80,7 +80,7 @@ it('other staff are asked the Aadhaar and the bank passbook scan, no licence; ea
   expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Aadhaar card scan');
   // 29 Dec 2026: the bank passbook scan is still missing, so Send OTP still waits; it is only kept, no reader is asked.
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(within(form).getByText('Send OTP waits for the Bank passbook scan. Keep in waiting list is allowed.')).toBeTruthy();
+  expect(within(form).getByText('Send OTP waits for the Bank passbook scan and Candidate photo. Keep in waiting list is allowed.')).toBeTruthy();
   const bank=within(box).getByRole('region',{name:'Bank passbook scan'});
   expect(within(bank).getByRole('button',{name:'Upload Bank Passbook'})).toBeTruthy();
   fireEvent.change(within(bank).getByLabelText('Bank passbook file'),{target:{files:[picture('passbook.jpg')]}});
@@ -89,6 +89,10 @@ it('other staff are asked the Aadhaar and the bank passbook scan, no licence; ea
   expect(vi.mocked(readGeminiAadhaar)).toHaveBeenCalledTimes(1);
   expect(within(bank).getByRole('button',{name:'Scan again'})).toBeTruthy();expect(within(bank).getByRole('button',{name:'View'})).toBeTruthy();
   await waitFor(()=>expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Bank passbook scan'));
+  // The candidate photo is mandatory too (29 Dec 2026): Send OTP opens only once it is on record as well.
+  expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(form).getByText('Send OTP waits for the Candidate photo. Keep in waiting list is allowed.')).toBeTruthy();
+  fireEvent.change(within(box).getByLabelText('Candidate photo file'),{target:{files:[picture('face.jpg')]}});
   await waitFor(()=>expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
 });
 
@@ -108,26 +112,27 @@ it('the licence scan keeps front and back, changes nothing by itself, and hands 
   expect((within(update).getByLabelText('New DL valid upto') as HTMLInputElement).value).toBe('2029-08-14');
 });
 
-/* 29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan". Optional: it is kept and shown, it is not
-   counted with the mandatory scans, and it never stops Send OTP. */
-it('the candidate photo sits after the bank passbook: optional, a picture only, kept at once and shown, and it changes neither the count nor Send OTP',async()=>{
+/* 29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"; then "yes make candidate photo mandatory":
+   starred, counted and listed with the other scans, and Send OTP waits for it while Keep in waiting list does not. */
+it('the candidate photo sits after the bank passbook: mandatory, a picture only, kept at once and shown, and it is counted and listed until it is on record',async()=>{
   const calls=server({driver:false});panel();
   const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
   const tile=await within(box).findByRole('region',{name:'Candidate photo'});
-  // After the bank passbook tile, with no star, and nothing about it under Still missing.
   const tiles=[...box.querySelectorAll('section.dash-scan')].map(one=>one.getAttribute('aria-label'));
   expect(tiles.indexOf('Candidate photo')).toBe(tiles.indexOf('Bank passbook scan')+1);
-  expect(tile.querySelector('b.req')).toBeNull();expect(tile.textContent).toContain('optional');expect(tile.textContent).toContain('It does not stop Send OTP');
-  const need=within(form).getByRole('group',{name:'Mandatory boxes'});await waitFor(()=>expect(need.textContent).toContain('Bank passbook scan'));
-  const before=need.textContent!.match(/Mandatory filled \d+ \/ \d+/)![0];
-  expect(need.textContent).not.toMatch(/photo/i);
+  expect(tile.querySelector('b.req')).toBeTruthy();expect(tile.className).toContain('miss');expect(tile.textContent).toContain('Missing: upload the photo of the employee. Send OTP waits for it.');
+  const need=within(form).getByRole('group',{name:'Mandatory boxes'});
+  await waitFor(()=>expect(within(need).getByRole('button',{name:'Candidate photo'})).toBeTruthy());
+  const count=()=>need.textContent!.match(/Mandatory filled (\d+) \/ (\d+)/)!.slice(1).map(Number),[filled,total]=count();
+  // Three scans are asked of other staff: the Aadhaar card, the bank passbook and the photo.
+  expect(total).toBe(MANDATORY.length+2+3);
   const input=within(tile).getByLabelText('Candidate photo file') as HTMLInputElement;
   expect(input.accept).not.toContain('pdf');
   fireEvent.change(input,{target:{files:[picture('face.jpg')]}});
   await within(tile).findByText(/On record: face\.jpg · uploaded by HR One/);
   expect(calls.find(call=>call.method==='POST'&&call.body?.kind==='PHOTO')!.body).toMatchObject({person:'p1',kind:'PHOTO',file:{name:'face.jpg'}});
-  // The picture on record is shown in the tile.
+  // The picture on record is shown in the tile, and the photo leaves the missing list.
   await waitFor(()=>expect(within(tile).getByAltText('Photo of SAMPLE DRIVER')).toBeTruthy());
   expect(within(tile).getByRole('button',{name:'Change photo'})).toBeTruthy();expect(within(tile).getByRole('button',{name:'View'})).toBeTruthy();
-  expect(need.textContent).toContain(before);
+  expect(count()).toEqual([filled+1,total]);expect(within(need).queryByRole('button',{name:'Candidate photo'})).toBeNull();
 });

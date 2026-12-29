@@ -69,7 +69,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
     }).catch(error=>{if(live)setProblem('The scans on record could not be read: '+(error as Error).message);});
     return()=>{live=false;};
   },[grant,person]);
-  useEffect(()=>{tell.current(status?{missing:status.missing,total:2+(status.licence?1:0)}:null);},[status]);
+  useEffect(()=>{tell.current(status?{missing:status.missing,total:3+(status.licence?1:0)}:null);},[status]);
   /* One upload at a time, so the answer shown is always the latest. The picture is made smaller as the reader makes it. */
   const upload=useCallback((kind:Kind,label:string,picked?:File)=>{
     if(!picked)return;
@@ -84,8 +84,8 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
   },[grant,person]);
   const front=useCallback((picked?:File)=>upload('DL_FRONT','The front of the driving licence',picked),[upload]),back=useCallback((picked?:File)=>upload('DL_BACK','The back of the driving licence',picked),[upload]);
   const idle=useCallback(()=>{},[]),bankInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
-  /* The candidate photo (29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"): optional, a picture
-     only, kept at once like the scans; never counted with the mandatory ones and never stops Send OTP. The picture on record is
+  /* The candidate photo (29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"): a picture only, kept at
+     once like the scans. Mandatory since the same day ("yes make candidate photo mandatory"): counted, listed, and Send OTP waits for it. The picture on record is
      shown in the tile: it is asked for once it is known to be an upload, and again after a new one is kept. */
   const [face,setFace]=useState(''),photoAt=status?.photo?.source==='UPLOAD'?status.photo.at:'';
   useEffect(()=>{
@@ -159,10 +159,10 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
         {!gone&&<input ref={bankInput} type="file" hidden aria-label="Bank passbook file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
           onChange={event=>{const picked=event.target.files?.[0];event.target.value='';upload('PASSBOOK','The bank passbook',picked);}}/>}
       </section>
-      <section className={'dash-scan photo'+(status.photo?' done':'')} aria-label="Candidate photo">
-        <b><Camera aria-hidden="true"/>Candidate photo <small>optional · everybody</small></b>
+      <section className={'dash-scan photo'+(status.photo?' done':' miss')} aria-label="Candidate photo">
+        <b><Camera aria-hidden="true"/>Candidate photo{star} <small>everybody</small></b>
         {face&&<img className="dash-scan-face" src={face} alt={`Photo of ${name}`}/>}
-        {status.photo?<p>On record: {kept(status.photo)}.</p>:<p>Not uploaded yet. It does not stop Send OTP.</p>}
+        {status.photo?<p>On record: {kept(status.photo)}.</p>:<p className="warn">Missing: upload the photo of the employee. Send OTP waits for it.</p>}
         {!status.photo&&!gone&&<p>A clear passport-size photo of the employee's face. JPG or PNG.</p>}
         <div className="dash-scan-acts">
           {status.photo?.source==='UPLOAD'&&<button type="button" onClick={()=>void view('PHOTO')}><Eye aria-hidden="true"/>View</button>}

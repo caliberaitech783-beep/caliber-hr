@@ -214,7 +214,7 @@ export async function licenceUpdateScenario(pool){
   const PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const scansOf=async person=>service.personScans(editor,new URLSearchParams({person}));
   const uploadScans=async person=>{const now=await scansOf(person);
-    for(const kind of ['AADHAAR',...(now.licence?['DL_FRONT','DL_BACK']:[]),'PASSBOOK'])await service.personScanSave(editor,{person,kind,file:{name:kind.toLowerCase()+'.png',data:PNG}});
+    for(const kind of ['AADHAAR',...(now.licence?['DL_FRONT','DL_BACK']:[]),'PASSBOOK','PHOTO'])await service.personScanSave(editor,{person,kind,file:{name:kind.toLowerCase()+'.png',data:PNG}});
     assert.deepEqual((await scansOf(person)).missing,[],'the scans are on record');};
   assert.ok((await scansOf(naresh)).missing.includes('Aadhaar card scan'));
   // 29 Dec 2026: the bank passbook scan is asked of everybody too.

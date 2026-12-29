@@ -25,9 +25,9 @@
       person whose joining form's Document Checklist holds the bank proof has it on record already.
    6. The candidate photo (29 Dec 2026, with the Scan documents block on the screen: "in this also add upload candidate photo also
       at side of bank passbook scan plz discuss and implement it and make it live"; built without a preview, the choices are the
-      build's): kind PHOTO, a JPG or PNG picture of the employee (never a PDF), for everybody. **Optional**: it is not in
-      `missing`, is not counted with the mandatory scans and never stops Send OTP (he did not say mandatory; make it so only on
-      his word). Only kept, never read. A person whose joining form's Document Checklist holds the Candidate photo has it on
+      build's): kind PHOTO, a JPG or PNG picture of the employee (never a PDF), for everybody. First released optional; asked whether it should be mandatory like the
+      Aadhaar and passbook scans, he said the same day: "yes make candidate photo mandatory and make it live". So it is in
+      `missing` ("Candidate photo") and Send OTP is refused without it; Keep in waiting list is not. Only kept, never read. A person whose joining form's Document Checklist holds the Candidate photo has it on
       record already.
    Who: a login that may edit Employee Master, for a person at a site of the login (as the form itself). */
 import {randomUUID} from 'node:crypto';
@@ -41,7 +41,7 @@ const fail = (message, status = 400) => { throw Object.assign(new Error(message)
 const norm = value => String(value ?? '').trim().toLowerCase();
 
 export const SCAN_KINDS = Object.freeze({AADHAAR: 'Aadhaar card', DL_FRONT: 'Driving licence (front)', DL_BACK: 'Driving licence (back)', PASSBOOK: 'Bank passbook', PHOTO: 'Candidate photo'});
-export const AADHAAR_SCAN = 'Aadhaar card scan', LICENCE_SCAN = 'Driving licence scan', BANK_SCAN = 'Bank passbook scan';
+export const AADHAAR_SCAN = 'Aadhaar card scan', LICENCE_SCAN = 'Driving licence scan', BANK_SCAN = 'Bank passbook scan', PHOTO_SCAN = 'Candidate photo';
 /* The joining form's Document Checklist names (EmployeeLocation.tsx). */
 const JOINING_AADHAAR = 'Aadhaar (masked display)', JOINING_LICENCE = 'Driving licence', JOINING_BANK = 'Bank proof / cancelled cheque', JOINING_PHOTO = 'Candidate photo';
 const WORDS = {
@@ -54,7 +54,7 @@ const WORDS = {
 
 /** What is still missing of the scans, in the form's words. */
 export function scansMissing(status) {
-  return [...(status.aadhaar ? [] : [AADHAAR_SCAN]), ...(status.licence && !(status.licence.joining || (status.licence.front && status.licence.back)) ? [LICENCE_SCAN] : []), ...(status.bank ? [] : [BANK_SCAN])];
+  return [...(status.aadhaar ? [] : [AADHAAR_SCAN]), ...(status.licence && !(status.licence.joining || (status.licence.front && status.licence.back)) ? [LICENCE_SCAN] : []), ...(status.bank ? [] : [BANK_SCAN]), ...(status.photo ? [] : [PHOTO_SCAN])];
 }
 
 /** deps: now(), people() → loadPeople's answer. */
@@ -73,7 +73,7 @@ export function createPersonScans(pool, {now = () => Date.now(), people = () => 
     return {person, siteName: siteDisplayName(site?.name || person.site || 'Unassigned', site?.code || '')};
   }
 
-  /** The scans of the people given: Map(person id → {aadhaar, licence, bank, photo, missing}). photo is optional and never in missing. licence is null for a person who needs none. */
+  /** The scans of the people given: Map(person id → {aadhaar, licence, bank, photo, missing}). licence is null for a person who needs none. */
   async function statusOf(list) {
     const out = new Map(), keys = [...new Set(list.map(keyOf))], forms = [...new Set(list.map(formIdOf).filter(Boolean))];
     const kept = new Map(), joined = new Map();
@@ -94,8 +94,8 @@ export function createPersonScans(pool, {now = () => Date.now(), people = () => 
       const licence = needsLicence(person) ? {front, back, joining: !(front && back) && Boolean(form && joined.get(form + '|' + JOINING_LICENCE))} : null;
       const bank = kept.get(key + '|PASSBOOK') || (form && joined.get(form + '|' + JOINING_BANK)) || null;
       const photo = kept.get(key + '|PHOTO') || (form && joined.get(form + '|' + JOINING_PHOTO)) || null;
-      const status = {aadhaar, licence, bank};
-      out.set(String(person.id), {...status, photo, missing: scansMissing(status)});
+      const status = {aadhaar, licence, bank, photo};
+      out.set(String(person.id), {...status, missing: scansMissing(status)});
     }
     return out;
   }

@@ -1,15 +1,15 @@
 # Employee form › Scan documents: Candidate photo, beside the bank passbook (29 December 2026)
 
-Asked on 29 December 2026, with the Scan documents block of the employee form on the screen: "in this also add upload candidate photo also at side of bank pasbook scan plz discuss and implememnt it and make it live". Built without a preview; the choices below are the build's, told to him with the release. Change them on his word.
+Asked on 29 December 2026, with the Scan documents block of the employee form on the screen: "in this also add upload candidate photo also at side of bank pasbook scan plz discuss and implememnt it and make it live". Built without a preview and released optional; asked whether the photo should be mandatory like the Aadhaar and bank passbook scans, he said the same day: "yes make candidate photo mandatory and make it live". The other choices below are the build's; change them on his word.
 
 - **The tile** (`src/PersonScans.tsx`, `section.dash-scan.photo`): **Candidate photo**, the fourth tile, right after Bank passbook scan (beside it where the block is two across). Upload Candidate Photo / Change photo, View, and the picture on record shown in the tile (96 × 120).
-- **Optional** (he did not say mandatory, and a mandatory photo would stop Send OTP for every employee until one is taken): no star, not in `missing`, not counted in "Mandatory filled N / M", not under Still missing, and it never stops Send OTP or Keep in waiting list. **Make it mandatory only on his word** (`scansMissing` in `server/person-scans.mjs`, and the total in `PersonScans`).
+- **Mandatory, for everybody** (his word, above): the red star, orange until it is on record, in `missing` as "Candidate photo" (`PHOTO_SCAN`, `scansMissing` in `server/person-scans.mjs`), counted in "Mandatory filled N / M" (three scans for other staff, four for a driver or operator), listed under Still missing, and **Send OTP is refused without it**, on the screen and on the server (`lacking`), single or bulk. Keep in waiting list is not stopped. So a change kept before this, of a person with no photo, gets its OTP only after the photo is uploaded.
 - **A picture only**: JPG or PNG up to 2 MB; a PDF is refused, on the screen (the file box) and on the server. Made smaller in the browser as the scans are. Only kept, never read.
 - **Server** (`server/person-scans.mjs`): kind `PHOTO` of `hr_person_scans` (no new table, column or SQL), kept at once with no OTP, an earlier one kept as REPLACED, audit `PERSON_SCAN_UPLOADED` with document "Candidate photo". `GET person-scans` answers `photo` (`{source:'UPLOAD'|'JOINING',…}` or null). A person whose joining form's Document Checklist holds **Candidate photo** has it on record ("With the joining form").
 - **Employee Master › View › Document Checklist** shows it on the Candidate photo line (`CHECKLIST_OF.PHOTO`), as it shows the three scans.
 - Not built: the photo as the person's picture on the page's heading or in lists (the initials stay).
-- Checked by tests only; the tile was not opened in a browser, not opened on the live data.
-- `server/person-scans.test.mjs` and `src/PersonScans.test.tsx` check it.
+- Checked by tests only; the tile was not opened in a browser, not opened on the live data, and `licence-update-postgres.test.mjs` (which now uploads the photo before it asks the OTP) was not run on a real PostgreSQL before release (the deployment runs it).
+- `server/person-scans.test.mjs`, `server/licence-update-postgres.test.mjs` and `src/PersonScans.test.tsx` check it.
 
 # Employee form as a full page, employee wise (29 December 2026)
 

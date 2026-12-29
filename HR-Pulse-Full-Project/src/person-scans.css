@@ -20,6 +20,5 @@
 .dash-scan-differ li,.dash-scan-read{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border-top:1px dashed var(--dash-line);padding-top:6px;font-size:13px}
 .dash-pform-scans>p{font-size:13px}
 
-/* The candidate photo tile: optional, so it is plain until a photo is on record. */
-.dash-scan.photo:not(.done){border-color:var(--dash-line);background:#faf8ff}
+/* The picture on record, in the candidate photo tile. */
 .dash-scan-face{width:96px;height:120px;object-fit:cover;border-radius:10px;border:1px solid var(--dash-line);background:#fff}

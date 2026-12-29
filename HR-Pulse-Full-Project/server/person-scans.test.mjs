@@ -1,7 +1,7 @@
 // The Aadhaar card scan and the driving licence scan of the employee form (person-scans.mjs). Every person below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createPersonScans,createEmployeeScans,CHECKLIST_OF,scansMissing,SCAN_KINDS,AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN} from './person-scans.mjs';
+import {createPersonScans,createEmployeeScans,CHECKLIST_OF,scansMissing,SCAN_KINDS,AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN} from './person-scans.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
 
 const hr={actor:'hr1',name:'HR One',permissions:{site:'Majri OC',hrDesktopAccess:['Dashboard','Employee Master','Master Configuration']}};
@@ -42,13 +42,15 @@ function fake({joiningDocs=[]}={}){
 const get=(id,file)=>new URLSearchParams(file?{person:id,file}:{person:id});
 
 test('what is missing: the Aadhaar scan for everybody, the licence scan (front and back) only where a licence is asked',()=>{
-  assert.deepEqual(scansMissing({aadhaar:null,licence:null,bank:entry}),[AADHAAR_SCAN]);
-  assert.deepEqual(scansMissing({aadhaar:null,licence:null,bank:null}),[AADHAAR_SCAN,BANK_SCAN],'the passbook is asked of everybody');
-  assert.deepEqual(scansMissing({aadhaar:entry,licence:null,bank:entry}),[]);
-  assert.deepEqual(scansMissing({aadhaar:null,licence:{front:null,back:null,joining:false},bank:null}),[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN]);
-  assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:entry,back:null,joining:false},bank:entry}),[LICENCE_SCAN],'the front alone is not the licence scan');
-  assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:entry,back:entry,joining:false},bank:entry}),[]);
-  assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:null,back:null,joining:true},bank:entry}),[],'the joining form\'s licence counts');
+  assert.deepEqual(scansMissing({aadhaar:null,licence:null,bank:entry,photo:entry}),[AADHAAR_SCAN]);
+  assert.deepEqual(scansMissing({aadhaar:null,licence:null,bank:null,photo:entry}),[AADHAAR_SCAN,BANK_SCAN],'the passbook is asked of everybody');
+  assert.deepEqual(scansMissing({aadhaar:entry,licence:null,bank:entry,photo:entry}),[]);
+  assert.deepEqual(scansMissing({aadhaar:null,licence:{front:null,back:null,joining:false},bank:null,photo:entry}),[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN]);
+  assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:entry,back:null,joining:false},bank:entry,photo:entry}),[LICENCE_SCAN],'the front alone is not the licence scan');
+  assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:entry,back:entry,joining:false},bank:entry,photo:entry}),[]);
+  assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:null,back:null,joining:true},bank:entry,photo:entry}),[],'the joining form\'s licence counts');
+  assert.deepEqual(scansMissing({aadhaar:entry,licence:null,bank:entry,photo:null}),[PHOTO_SCAN],'the photo is asked of everybody');
+  assert.deepEqual(scansMissing({aadhaar:null,licence:{front:null,back:null,joining:false},bank:null}),[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN],'in the order of the tiles');
   assert.deepEqual(Object.keys(SCAN_KINDS),['AADHAAR','DL_FRONT','DL_BACK','PASSBOOK','PHOTO']);
 });
 
@@ -60,13 +62,13 @@ test('the route is governed as the form is: Edit on Employee Master, also to rea
 test('a driver: both scans are missing, each upload is kept at once, and the licence needs front and back',async()=>{
   const {service,scans,audits}=fake();
   let view=await service.personScans(hr,get('l1'));
-  assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN]);assert.equal(view.aadhaar,null);assert.equal(view.bank,null);assert.deepEqual(view.licence,{front:null,back:null,joining:false});
+  assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]);assert.equal(view.aadhaar,null);assert.equal(view.bank,null);assert.deepEqual(view.licence,{front:null,back:null,joining:false});
   view=await service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'aadhaar.jpg',data:jpeg()}});
-  assert.deepEqual(view.missing,[LICENCE_SCAN,BANK_SCAN]);assert.equal(view.aadhaar.source,'UPLOAD');assert.equal(view.aadhaar.by,'HR One');assert.equal(view.aadhaar.name,'aadhaar.jpg');
+  assert.deepEqual(view.missing,[LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]);assert.equal(view.aadhaar.source,'UPLOAD');assert.equal(view.aadhaar.by,'HR One');assert.equal(view.aadhaar.name,'aadhaar.jpg');
   view=await service.personScanSave(hr,{person:'l1',kind:'DL_FRONT',file:{name:'front.jpg',data:jpeg()}});
-  assert.deepEqual(view.missing,[LICENCE_SCAN,BANK_SCAN],'the back is still missing');
+  assert.deepEqual(view.missing,[LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN],'the back is still missing');
   view=await service.personScanSave(hr,{person:'l1',kind:'DL_BACK',file:{name:'back.jpg',data:'data:image/jpeg;base64,'+jpeg()}});
-  assert.deepEqual(view.missing,[BANK_SCAN],'the passbook is asked of a driver too');
+  assert.deepEqual(view.missing,[BANK_SCAN,PHOTO_SCAN],'the passbook is asked of a driver too');
   assert.equal(scans.length,3);assert.ok(scans.every(row=>row.person_key==='n:90011'&&row.mime==='image/jpeg'&&row.uploaded_by==='hr1'));
   // The audit names the document and the file; it never holds the picture or a number.
   assert.deepEqual(audits.map(one=>one.action),['PERSON_SCAN_UPLOADED','PERSON_SCAN_UPLOADED','PERSON_SCAN_UPLOADED']);
@@ -87,17 +89,17 @@ test('a new scan takes the place of the old one, which is kept as REPLACED; View
 test('other staff are asked the Aadhaar scan only, and a driving licence scan is refused for them',async()=>{
   const {service}=fake();
   const view=await service.personScans(hr,get('l2'));
-  assert.equal(view.licence,null);assert.deepEqual(view.missing,[AADHAAR_SCAN,BANK_SCAN]);
+  assert.equal(view.licence,null);assert.deepEqual(view.missing,[AADHAAR_SCAN,BANK_SCAN,PHOTO_SCAN]);
   await assert.rejects(service.personScanSave(hr,{person:'l2',kind:'DL_FRONT',file:{name:'f.jpg',data:jpeg()}}),/drivers and operators only/);
 });
 
 test('a joining form that holds the Aadhaar and the driving licence has them on record already',async()=>{
   const {service}=fake({joiningDocs:[{id:'f4',type:'Aadhaar (masked display)'},{id:'f4',type:'Driving licence'}]});
   const view=await service.personScans(hr,get('l4'));
-  assert.deepEqual(view.missing,[BANK_SCAN]);assert.equal(view.aadhaar.source,'JOINING');assert.equal(view.licence.joining,true);
+  assert.deepEqual(view.missing,[BANK_SCAN,PHOTO_SCAN]);assert.equal(view.aadhaar.source,'JOINING');assert.equal(view.licence.joining,true);
   await assert.rejects(service.personScans(hr,get('l4','AADHAAR')),/joining form/);
   // Without the documents on the joining form the scans are asked as for anybody.
-  assert.deepEqual((await fake().service.personScans(hr,get('l4'))).missing,[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN]);
+  assert.deepEqual((await fake().service.personScans(hr,get('l4'))).missing,[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]);
 });
 
 test('who: Edit on Employee Master, a site of the login, an employee who has not left; and only a real picture or PDF',async()=>{
@@ -120,14 +122,14 @@ test('for Send OTP: only the employees who lack a scan are named, each with what
   await service.personScanSave(hr,{person:'l2',kind:'PASSBOOK',file:{name:'p.jpg',data:jpeg()}});
   await service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'a.jpg',data:jpeg()}});
   const lack=await service.lacking(['l1','l2','l5','nobody']);
-  assert.deepEqual([...lack],[['l1',[LICENCE_SCAN,BANK_SCAN]]]);
+  assert.deepEqual([...lack],[['l1',[LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]],['l2',[PHOTO_SCAN]]]);
 });
 
 // 29 Dec 2026: the bank passbook scan, for everybody, mandatory as the Aadhaar scan is.
 test('the bank passbook scan: asked of everybody, kept at once, replaced by a new one, and on record with the joining form\'s bank proof',async()=>{
   const {service,scans,audits}=fake();
   let view=await service.personScanSave(hr,{person:'l2',kind:'PASSBOOK',file:{name:'passbook.jpg',data:jpeg()}});
-  assert.deepEqual(view.missing,[AADHAAR_SCAN],'other staff: the passbook is on record, the Aadhaar is still asked');
+  assert.deepEqual(view.missing,[AADHAAR_SCAN,PHOTO_SCAN],'other staff: the passbook is on record, the Aadhaar is still asked');
   assert.equal(view.bank.source,'UPLOAD');assert.equal(view.bank.name,'passbook.jpg');assert.equal(view.bank.by,'HR One');
   assert.equal((await service.personScans(hr,get('l2','PASSBOOK'))).name,'passbook.jpg');
   view=await service.personScanSave(hr,{person:'l2',kind:'PASSBOOK',file:{name:'cheque.jpg',data:jpeg([4,5,6])}});
@@ -139,7 +141,7 @@ test('the bank passbook scan: asked of everybody, kept at once, replaced by a ne
   // The joining form's bank proof counts, under the name the checklist saves it by.
   const withForm=fake({joiningDocs:[{id:'f4',type:'Bank proof / cancelled cheque'}]});
   view=await withForm.service.personScans(hr,get('l4'));
-  assert.equal(view.bank.source,'JOINING');assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN]);
+  assert.equal(view.bank.source,'JOINING');assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN,PHOTO_SCAN]);
   await assert.rejects(withForm.service.personScans(hr,get('l4','PASSBOOK')),/joining form/);
 });
 
@@ -154,28 +156,27 @@ function checklist(world,{forms={}}={}){
 }
 const viewer={actor:'viewer1',name:'Viewer One'};
 
-/* 29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan". Optional: kept, shown, never asked for. */
-test('the candidate photo: kept at once for anybody, a picture only, replaced by a new one, never missing and never asked before Send OTP',async()=>{
+/* 29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"; then, asked, "yes make candidate photo
+   mandatory": asked of everybody, listed as missing, and Send OTP waits for it, as for the Aadhaar and passbook scans. */
+test('the candidate photo: mandatory for everybody, a picture only, kept at once, replaced by a new one, and Send OTP waits for it',async()=>{
   const {service,scans,audits}=fake();
   let status=await service.personScans(hr,get('l2'));
-  assert.equal(status.photo,null);assert.ok(!status.missing.some(word=>/photo/i.test(word)),'the photo is not in the missing list');
+  assert.equal(status.photo,null);assert.deepEqual(status.missing,[AADHAAR_SCAN,BANK_SCAN,PHOTO_SCAN]);
   await assert.rejects(service.personScanSave(hr,{person:'l2',kind:'PHOTO',file:{name:'p.pdf',data:Buffer.from('%PDF-1.4 x').toString('base64')}}),/JPG or PNG picture, not a PDF/);
+  await assert.rejects(service.personScanSave(hr,{person:'l2',kind:'PHOTO'}),/photo of the employee/);
+  // With the Aadhaar and the passbook on record the photo alone still stops Send OTP.
+  await service.personScanSave(hr,{person:'l2',kind:'AADHAAR',file:{name:'a.jpg',data:jpeg()}});await service.personScanSave(hr,{person:'l2',kind:'PASSBOOK',file:{name:'b.jpg',data:jpeg()}});
+  assert.deepEqual([...await service.lacking(['l2'])],[['l2',[PHOTO_SCAN]]]);
   status=await service.personScanSave(hr,{person:'l2',kind:'PHOTO',file:{name:'face.jpg',data:jpeg()}});
   assert.equal(status.photo.source,'UPLOAD');assert.equal(status.photo.name,'face.jpg');assert.equal(status.photo.by,'HR One');
-  assert.deepEqual(status.missing,[AADHAAR_SCAN,BANK_SCAN],'what is asked is as before');
+  assert.deepEqual(status.missing,[]);assert.equal((await service.lacking(['l2'])).size,0,'with the photo nothing is lacking');
   assert.equal(audits.at(-1).detail.document,'Candidate photo');
   await service.personScanSave(hr,{person:'l2',kind:'PHOTO',file:{name:'face2.jpg',data:jpeg([9])}});
   assert.deepEqual(scans.filter(row=>row.kind==='PHOTO').map(row=>row.status),['REPLACED','ACTIVE']);
   assert.equal((await service.personScans(hr,get('l2','PHOTO'))).name,'face2.jpg');
-  // With the Aadhaar and the passbook on record nothing is lacking, photo or no photo.
-  await service.personScanSave(hr,{person:'l2',kind:'AADHAAR',file:{name:'a.jpg',data:jpeg()}});await service.personScanSave(hr,{person:'l2',kind:'PASSBOOK',file:{name:'b.jpg',data:jpeg()}});
-  assert.equal((await service.lacking(['l2'])).size,0);
-  const none=fake();
-  await none.service.personScanSave(hr,{person:'l2',kind:'AADHAAR',file:{name:'a.jpg',data:jpeg()}});await none.service.personScanSave(hr,{person:'l2',kind:'PASSBOOK',file:{name:'b.jpg',data:jpeg()}});
-  assert.equal((await none.service.lacking(['l2'])).size,0,'no photo does not stop Send OTP');
   // The joining form's Candidate photo counts as on record; and the photo stands on the checklist under Candidate photo.
-  const withForm=fake({joiningDocs:[{id:'f4',type:'Candidate photo'}]});
-  assert.equal((await withForm.service.personScans(hr,get('l4'))).photo.source,'JOINING');
+  const withForm=fake({joiningDocs:[{id:'f4',type:'Candidate photo'}]}),joined=await withForm.service.personScans(hr,get('l4'));
+  assert.equal(joined.photo.source,'JOINING');assert.ok(!joined.missing.includes(PHOTO_SCAN));
   assert.equal(CHECKLIST_OF.PHOTO,'Candidate photo');
 });
 
