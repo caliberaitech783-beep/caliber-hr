@@ -93,7 +93,7 @@ export default function TaskManagement({grant,notice}:{grant:string;notice:(mess
  },[grant]);
  const crowdPeople=useMemo(()=>Object.values(crowds).flatMap(c=>c.state==='ok'?c.people:[]),[crowds]);
  useEffect(()=>{void load();},[load]);
- useEffect(()=>{const timer=setInterval(()=>void load(),120000);return()=>clearInterval(timer);},[load]);
+ useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState!=='hidden')void load();},120000);return()=>clearInterval(timer);},[load]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){setPanel(null);setHistory([]);setGiving(null);}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[]);
  const act=useCallback(async(input:Record<string,unknown>,done?:string)=>{
   try{const result=await api<Record<string,unknown>>(grant,'tasks','POST',input,60000);if(done)notice(done);await load();return result;}

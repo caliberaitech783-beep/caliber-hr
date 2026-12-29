@@ -1,3 +1,13 @@
+# Inside Caliber One, a tab that is not open stops its background refreshes (29 December 2026)
+
+Owner, 29 December 2026, with `pulse.cmll.in/one`: Pulse, Pulse-II, HR Pulse and Diesel are all slow ("user opening a report, user at the login"); "solve the bug, merge and make it live".
+
+- **The fault**: Caliber One keeps the four websites loaded as tabs. A browser tells a page inside a frame that it is visible even when the window around it hides it, so HR Pulse's refreshes ran all day in every open window, whichever tab was on screen. The other three did the same, and all of it reaches Pulse, the sign-in of all four.
+- **Now** Caliber One tells each tab whether it is the open one (message `caliber-one:tab`, from `https://pulse.cmll.in` only). `src/caliberOneTab.ts` (`followCaliberOneTab`, called in `src/main.tsx`): while the tab is not open the page reports itself hidden (`document.visibilityState`, `document.hidden`, a `visibilitychange` event), as when the person switches browser tabs, and catches up when the tab is opened.
+- The refreshes that did not stop for a hidden page now do: the trial joining and addition approval pop-ups, Working now, Task Management, the Workspace configuration and the machines status of Attendance Management. A new background refresh must check `document.visibilityState`.
+- **Not changed**: what any page shows, the server, and the check of each login with Pulse.
+- `src/caliberOneTab.test.ts` checks it. Checked in Chromium with a stand-in window, not inside the live Caliber One before release.
+
 # Signed out by itself: only 401 and 403 from Pulse end a sign-in (29 December 2026)
 
 Asked on 29 December 2026: "the software is automatically logging me out ... I have to log in repeatedly". The cause of that report was not seen on the live data; what follows is a fault found in the code while looking for it.

@@ -24,7 +24,7 @@ export default function WorkingNow({grant}:{grant:string}){
     let active=true;
     const load=()=>api<unknown>(grant,'working-now').then(value=>{if(!active)return;if(isAnswer(value)){setData(value);setFailed(false);}else setFailed(true);}).catch(()=>{if(active)setFailed(true);});
     void load();
-    const timer=window.setInterval(()=>void load(),60000);
+    const timer=window.setInterval(()=>{if(document.visibilityState!=='hidden')void load();},60000);
     return()=>{active=false;window.clearInterval(timer);};
   },[grant]);
 

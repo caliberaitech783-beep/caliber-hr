@@ -54,7 +54,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
   setView(current=>current&&!current.lines.some(line=>keys.has(line.key))?null:current);
   if(all.some(line=>!seen.includes(line.key)))setOpen(true);
  }
- useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),POLL_MS);return()=>window.clearInterval(timer);},[grant,actor,employees,trials]);
+ useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState!=='hidden')void load();},POLL_MS);return()=>window.clearInterval(timer);},[grant,actor,employees,trials]);
  useEffect(()=>{setProblem('');if(!view){setOtp('');setOtpNote('');}},[view]);
  useEffect(()=>{
   if(!view||busy)return;

@@ -17,7 +17,7 @@ export default function TrialJoiningPopup({grant,onOpen}:{grant:string;onOpen:()
    setRows(waiting);const seen=readSeen();if(waiting.some(row=>!seen.includes(row.formNo)))setOpen(true);
   }catch{/* not available: nothing to remind */}
  }
- useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),POLL_MS);return()=>window.clearInterval(timer);},[grant]);
+ useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState!=='hidden')void load();},POLL_MS);return()=>window.clearInterval(timer);},[grant]);
  function close(){writeSeen([...new Set([...readSeen(),...rows.map(row=>row.formNo)])]);setOpen(false);}
  if(!rows.length)return null;
  if(!open)return <button className="addition-popup-chip trial-joining-chip" onClick={()=>setOpen(true)}>📝 {rows.length} trial joining{rows.length===1?'':'s'} to complete</button>;

@@ -150,7 +150,7 @@ function BiometricIntegration({grant,policy,onNavigate}:{grant:string;policy?:At
  useEffect(()=>{
   if(tab!=='machines')return;
   let active=true;
-  const timer=setInterval(()=>{api<Status>(grant,'attendance/status').then(s=>{if(active)setStatus({...s,devices:Array.isArray(s?.devices)?s.devices:[]});}).catch(()=>{});},15000);
+  const timer=setInterval(()=>{if(document.visibilityState==='hidden')return;api<Status>(grant,'attendance/status').then(s=>{if(active)setStatus({...s,devices:Array.isArray(s?.devices)?s.devices:[]});}).catch(()=>{});},15000);
   return()=>{active=false;clearInterval(timer);};
  },[grant,tab]);
  async function fetchAttendance(serial=''){
