@@ -42,7 +42,11 @@ it('an Excel import in HR figure of a site opens the sites, then who has updated
   // Step 1: best first, with the rank, who is working now and the last save.
   await within(box).findByText('Step 1 · All sites · update progress · All employees');
   const first=within(box).getAllByText('Sasti OB')[0].closest('tr');
-  expect(cells(first)).toEqual(['1','Sasti OB','1 · chetan','2 min ago','CMLL8 · RAJU SAKET by chetan','10','6','2','2','1','60%','80%','Average']);
+  expect(cells(first)).toEqual(['1','Sasti OB','1 · chetan','2 min ago','chetan','CMLL8 · RAJU SAKET','10','6','2','2','1','60%','80%','Average']);
+  const table=first!.closest('table')!;
+  expect(cells(table.tFoot!.rows[0])).toHaveLength(table.tHead!.rows[0].cells.length);
+  fireEvent.click(within(table).getByRole('button',{name:'Last worked by'}));
+  expect(cells(table.tBodies[0].rows[0]).slice(1,6)).toEqual(['Jayant OB','Nobody','3 h ago','anita','CMLL1 · ABDUL HAK']);
   expect(asked[0].get('place')).toBe('Jayant OB');
   // A site's figure opens on Step 3, the site's categories (owner, 23 Dec 2026); no names until a figure is pressed.
   expect(asked[0].get('by')).toBe('');

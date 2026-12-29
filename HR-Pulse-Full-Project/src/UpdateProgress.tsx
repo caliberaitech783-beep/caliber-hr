@@ -36,7 +36,7 @@ function Sites({rows,picked,pick}:{rows:Site[];picked:string;pick:(site:string)=
   const head=(label:string,key:string,num=false)=><SortableHeader label={label} sortKey={key} sort={sort} onSort={onSort} className={num?'num':undefined}/>;
   const todo=sum(rows,row=>row.todo),done=sum(rows,row=>row.done),complete=sum(rows,row=>row.complete);
   return <div className="dash-scroll"><table className="dash-table dm-table up-table">
-    <thead><tr>{head('Rank','rank')}{head('Site','site')}{head('Working now','now')}{head('Last action','last')}{head('Last employee updated','lastName')}{head('To update','todo',true)}
+    <thead><tr>{head('Rank','rank')}{head('Site','site')}{head('Working now','now')}{head('Last action','last')}{head('Last worked by','lastBy')}{head('Last employee updated','lastName')}{head('To update','todo',true)}
       {head('100% complete','complete',true)}{head('Approved, partly filled','approvedPartly',true)}{head('Balance','balance',true)}{head('Balance: partly filled','partly',true)}{head('Complete %','pct',true)}{head('Approved %','approvedPct',true)}{head('Status','pct')}</tr></thead>
     <tbody>{sorted.map(row=>{const [tone,word]=toneOf(row.pct);
       return <tr key={row.site} className={'step-line'+(row.site===picked?' step-picked':'')} onClick={()=>pick(row.site)}>
@@ -44,11 +44,12 @@ function Sites({rows,picked,pick}:{rows:Site[];picked:string;pick:(site:string)=
         <td><button type="button" className="step-open" title="Click to see who has updated at this site" onClick={event=>{event.stopPropagation();pick(row.site);}}><strong>{row.site}</strong></button></td>
         <td>{row.now.length?<><b>{row.now.length}</b> · {row.now.join(', ')}</>:<span className="dash-zero">Nobody</span>}</td>
         <td>{row.last||<span className="dash-zero">No save yet</span>}</td>
-        <td>{row.lastCode?<>{row.lastCode} · {row.lastName}<small className="up-by"> by {row.lastBy}</small></>:<span className="dash-zero">—</span>}</td>
+        <td className="up-by">{row.lastBy||<span className="dash-zero">—</span>}</td>
+        <td>{row.lastCode||row.lastName?[row.lastCode,row.lastName].filter(Boolean).join(' · '):<span className="dash-zero">—</span>}</td>
         <td className="num">{say(row.todo)}</td><td className="num up-done">{say(row.complete)}</td><td className="num up-part">{say(row.approvedPartly)}</td><td className="num">{say(row.balance)}</td><td className="num">{say(row.partly)}</td>
         <td className="num"><span className="up-bar" aria-hidden="true"><i style={{width:row.pct+'%'}}/></span><b>{row.pct}%</b></td><td className="num">{row.approvedPct}%</td>
         <td><span className={'dash-chip '+tone}>{word}</span></td></tr>;})}</tbody>
-    <tfoot><tr><td/><td>Total</td><td/><td/><td/><td className="num">{say(todo)}</td><td className="num up-done">{say(complete)}</td><td className="num up-part">{say(done-complete)}</td><td className="num">{say(todo-done)}</td><td className="num">{say(sum(rows,row=>row.partly))}</td><td className="num">{todo?Math.round(complete*100/todo):0}%</td><td className="num">{todo?Math.round(done*100/todo):0}%</td><td/></tr></tfoot>
+    <tfoot><tr><td/><td>Total</td><td/><td/><td/><td/><td className="num">{say(todo)}</td><td className="num up-done">{say(complete)}</td><td className="num up-part">{say(done-complete)}</td><td className="num">{say(todo-done)}</td><td className="num">{say(sum(rows,row=>row.partly))}</td><td className="num">{todo?Math.round(complete*100/todo):0}%</td><td className="num">{todo?Math.round(done*100/todo):0}%</td><td/></tr></tfoot>
   </table></div>;
 }
 
