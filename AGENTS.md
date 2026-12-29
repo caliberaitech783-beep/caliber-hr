@@ -15,6 +15,18 @@ Asked on 29 December 2026, with the employee form of CMLL21802 in the narrow sid
 - Plain `<div>`s (never `<aside>`, `<nav>`, `<header>`); `.pf-ask-shade` is in `night.css`.
 - Checked by tests and on a local page with stand-in answers (1500 px and phone width); not opened on the live data, not released.
 - `src/PersonFormPage.test.tsx`, `src/PersonForm.test.tsx` and `src/PersonScans.test.tsx` check it.
+# Employee Master › View › Document Checklist shows the scans of the employee form (29 December 2026)
+
+Asked on 29 December 2026, with the employee form of a Tipper Driver under "Excel import in HR": "after scanning Aadhaar card, driving license, and now the bank upload ... all three things should be saved in a document checklist which is there in employee master. So please discuss, is it available". Told it was not (the checklist read only a joining form's documents, and an Excel-only employee has no joining form), with what would be built and three suggested answers: "Yes, build it. Build the checklist link now".
+
+- **Where**: View details › Document Checklist (`src/EmployeeView.tsx`). The Aadhaar card scan stands on "Aadhaar (masked display)", the driving licence front and back on "Driving licence" (two links), the bank passbook on "Bank proof / cancelled cheque" (`CHECKLIST_OF` in `server/person-scans.mjs`). A line the list does not carry is added. For Excel-only and joined employees alike.
+- **One copy**: nothing is copied. The file stays in `hr_person_scans` and is read from there (`createEmployeeScans`: `GET employee-master-register/<id>/scans` the list, `?kind=` the file), so "Scan again" on the form is what the checklist shows the next time View is opened. Never copy a scan into `employeeDocuments`.
+- **Same viewer** (`EmployeeDocumentViewer.tsx`, `scan` on a `ViewDocument`): the details to check against, view only, kept while View is open, and a `VIEW_DOCUMENT` line in the Audit Trail for each opening (written before the file is handed over; `scan` names which scan). A scan the server refuses is said as it is; no "Upload original" for a scan.
+- **1. Both on record**: the newer one shows. The list says `joiningNewer` when the joining form's document of that line was saved after the scan; then the form's file stays on the line. A form's file kept only as a name has no date and gives way to the scan.
+- **2. Who**: whoever Employee Master lets open that employee's View (the read first makes `employeeMasterRegisterDetails`' own check; User Access: View on Employee Master › Employee Master). The form's own `person-scans` route still needs Edit.
+- **3.** "filled N / M" of the block counts the scans; the Document Checklist stays out of the Excel downloads.
+- Not built: the scans on the Document Checklist **tab of the list** (its columns still show the joining form's files only) and in View's Print/Export beyond the file's name.
+- Checked by `server/person-scans.test.mjs` and `src/EmployeeDocumentViewer.test.tsx`; the three new statements were run on a throw-away PostgreSQL engine (PGlite) with made-up rows. Not seen in a browser, not opened on the live data, not released.
 
 # Bank passbook: mandatory on the joining form and on the employee form (29 December 2026)
 

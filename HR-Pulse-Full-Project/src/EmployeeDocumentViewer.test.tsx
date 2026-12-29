@@ -156,3 +156,88 @@ it('a family member\'s date of birth and Aadhaar are never set beside the employ
   const loose:ViewBlock[]=[{name:'Joining & Personal Details',items:[{key:'a',label:'Date of Birth',value:'1'},{key:'b',label:'Family Date of Birth',value:'2'},{key:'c',label:'Aadhaar No.',value:'3'},{key:'d',label:'Aadhaar Number of nominee',value:'4'}]}];
   expect(compareDetails('Aadhaar (masked display)',loose).map(([label])=>label)).toEqual(['Date of Birth','Aadhaar No.']);
 });
+
+/* 29 Dec 2026: the scans of the employee form (Aadhaar card, driving licence, bank passbook) stand on the checklist's own lines. */
+const scan=(kind:string,documentType:string,title:string,name:string,joiningNewer=false)=>({kind,documentType,title,name,by:'HR One',at:'2026-12-29T06:00:00.000Z',joiningNewer});
+const excel={id:'11111111-1111-1111-1111-111111111111',name:'Sample Driver',employeeId:'CMLL90011',site:'Dhoptala OB 2nd',status:'ACTIVE'};
+const lines:ViewBlock[]=[
+  {name:'Joining & Personal Details',items:[{key:'name',label:'Name',value:'Sample Driver'},{key:'a',label:'AADHAAR NO. *',value:'2345 6789 0123'}]},
+  {name:'Bank Details',items:[{key:'bank',label:'Bank Name',value:'State Bank of India'},{key:'acc',label:'Account No',value:'30112233445'}]},
+  {name:'Document Checklist',items:[{key:'d1',label:'Aadhaar (masked display)',value:''},{key:'d2',label:'Bank proof / cancelled cheque',value:''},
+    {key:'d3',label:'Driving licence',value:''},{key:'d4',label:'PAN',value:''}]},
+];
+const scanCalls:string[]=[];
+const withScans=(documents:unknown[],file?:(kind:string)=>unknown)=>vi.mocked(api).mockImplementation(async(_grant,path)=>{
+  const text=String(path);
+  if(text.includes('/scans?kind=')){scanCalls.push(text);const found=file?.(text.split('kind=')[1]);if(found instanceof Error)throw found;return found as never;}
+  if(text.endsWith('/scans')){if(documents[0] instanceof Error)throw documents[0];return {documents} as never;}
+  if(text.startsWith('employee-documents')){files.push(text);throw Error('Employee not found');}
+  return {name:'Sample Driver',sources:[]} as never;
+});
+const openExcel=async(blocks=lines,who=excel)=>{
+  render(<EmployeeView employee={who} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onEdit={()=>{}} onAssets={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
+};
+
+it('an Excel-only employee: the scans of the employee form fill the checklist lines and count as filled',async()=>{
+  scanCalls.length=0;files.length=0;
+  withScans([scan('AADHAAR','Aadhaar (masked display)','Aadhaar card','card.jpg'),scan('DL_FRONT','Driving licence','Driving licence (front)','front.jpg'),
+    scan('DL_BACK','Driving licence','Driving licence (back)','back.jpg'),scan('PASSBOOK','Bank proof / cancelled cheque','Bank passbook','pass.pdf')],
+    kind=>({name:kind==='PASSBOOK'?'pass.pdf':'card.jpg',mime:kind==='PASSBOOK'?'application/pdf':'image/jpeg',content:btoa('x')}));
+  await openExcel();
+  const region=await screen.findByRole('region',{name:'Document Checklist'});
+  await within(region).findByRole('button',{name:'View Aadhaar (masked display)'});
+  expect(within(region).getByText('3 of 4 filled')).toBeTruthy();
+  expect(screen.getByRole('button',{name:/Document Checklist/}).textContent).toContain('3 / 4');
+  expect(within(region).getByRole('button',{name:'View Driving licence (front)'}).textContent).toContain('front.jpg');
+  expect(within(region).getByRole('button',{name:'View Driving licence (back)'}).textContent).toContain('back.jpg');
+  expect(within(region).getByRole('button',{name:'View Bank proof / cancelled cheque'}).textContent).toContain('pass.pdf');
+  expect(within(region).getByRole('button',{name:'View Aadhaar (masked display)'}).title).toContain('uploaded by HR One');
+  // The scan opens in the same viewer, read from where the form keeps it; nothing is asked of the joining form's store.
+  fireEvent.click(within(region).getByRole('button',{name:'View Bank proof / cancelled cheque'}));
+  const viewer=await screen.findByRole('dialog',{name:'Bank proof / cancelled cheque document'});
+  await within(viewer).findByTitle('Bank proof / cancelled cheque PDF');
+  expect(scanCalls).toEqual(['employee-master-register/11111111-1111-1111-1111-111111111111/scans?kind=PASSBOOK']);
+  expect(files).toEqual([]);
+  const check=within(viewer).getByRole('group',{name:'Check against'});
+  expect(check.textContent).toContain('State Bank of India');expect(check.textContent).toContain('30112233445');
+  expect(within(viewer).getByRole('group',{name:'Document tools'}).textContent).toContain('2 of 4');
+  // Next goes to the front of the licence; coming back to the passbook reads nothing again.
+  fireEvent.click(within(viewer).getByRole('button',{name:'Next ›'}));
+  await screen.findByRole('img',{name:'Driving licence (front)'});
+  fireEvent.click(within(viewer).getByRole('button',{name:'‹ Previous'}));
+  await within(viewer).findByTitle('Bank proof / cancelled cheque PDF');
+  expect(scanCalls.filter(call=>call.endsWith('PASSBOOK')).length).toBe(1);
+  expect(within(viewer).queryByRole('link')).toBeNull();expect(viewer.textContent).not.toMatch(/Download/);
+});
+
+it('both on record: the joining form\'s file stays where it is the newer one, and the scan takes the line where the scan is newer',async()=>{
+  withScans([scan('AADHAAR','Aadhaar (masked display)','Aadhaar card','scan-new.jpg',false),scan('PASSBOOK','Bank proof / cancelled cheque','Bank passbook','scan-old.jpg',true)]);
+  const both=lines.map(block=>block.name!=='Document Checklist'?block:{...block,items:block.items.map(item=>item.key==='d1'?{...item,value:'form-aadhaar.jpeg'}:item.key==='d2'?{...item,value:'form-cheque.jpeg'}:item)});
+  await openExcel(both);
+  const region=await screen.findByRole('region',{name:'Document Checklist'});
+  await waitFor(()=>expect(within(region).getByRole('button',{name:'View Aadhaar (masked display)'}).textContent).toContain('scan-new.jpg'));
+  expect(region.textContent).not.toContain('form-aadhaar.jpeg');
+  expect(within(region).getByRole('button',{name:'View Bank proof / cancelled cheque'}).textContent).toContain('form-cheque.jpeg');
+  expect(region.textContent).not.toContain('scan-old.jpg');
+});
+
+it('no scan on record, or the scans not read: the checklist is the joining form\'s as before, and a failure is said',async()=>{
+  withScans([]);
+  await openExcel();
+  const region=await screen.findByRole('region',{name:'Document Checklist'});
+  expect(within(region).getByText('0 of 4 filled')).toBeTruthy();expect(within(region).queryByRole('alert')).toBeNull();
+  cleanup();
+  withScans([new Error('You have no access to Employee Master')]);
+  await openExcel();
+  expect((await within(await screen.findByRole('region',{name:'Document Checklist'})).findByRole('alert')).textContent).toContain('could not be read');
+});
+
+it('a scan the server refuses is said as it is, with no upload offered',async()=>{
+  withScans([scan('AADHAAR','Aadhaar (masked display)','Aadhaar card','card.jpg')],()=>new Error('This document is not on record for this employee.'));
+  await openExcel();
+  fireEvent.click(await screen.findByRole('button',{name:'View Aadhaar (masked display)'}));
+  const viewer=await screen.findByRole('dialog',{name:'Aadhaar (masked display) document'});
+  expect((await within(viewer).findByRole('alert')).textContent).toContain('not on record');
+  expect(within(viewer).queryByRole('button',{name:/Upload original/})).toBeNull();
+});
