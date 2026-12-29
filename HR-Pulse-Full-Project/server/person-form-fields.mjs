@@ -111,6 +111,18 @@ export const heldValue = (field, value) => field === 'category' ? Boolean(skillO
 /* Told by their last 4 characters on Telegram, and never written in the audit. */
 export const SENSITIVE_FIELDS = new Set(['uan', 'pan', 'accountNo', 'ifscCode', 'aadhaar', 'nomineeAadhaar', 'mobile', 'emergency']);
 
+/* 29 Dec 2026 (live checks): an Aadhaar number carries its own check digit (Verhoeff) and never starts with 0 or 1,
+   so one mistyped digit is caught. */
+const VD = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+const VP = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+export function aadhaarValid(value) {
+  const digits = text(value).replace(/[\s-]/g, '');
+  if (!/^[2-9]\d{11}$/.test(digits)) return false;
+  let check = 0;
+  [...digits].reverse().forEach((digit, index) => { check = VD[check][VP[index % 8][Number(digit)]]; });
+  return check === 0;
+}
+
 const realDay = raw => ISO.test(raw) && new Date(raw + 'T00:00:00Z').toISOString().slice(0, 10) === raw;
 const yearsOn = (day, years) => String(Number(day.slice(0, 4)) + years) + day.slice(4);
 
@@ -128,7 +140,7 @@ export function cleanPersonField(field, value, today = '', hours = currentWorkin
   if (field === 'accountNo') { const v = raw.replace(/\s/g, ''); if (!/^\d{9,18}$/.test(v)) fail('Account no. is 9 to 18 digits.'); return v; }
   if (spec.kind === 'mobile') { const v = raw.replace(/[\s-]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, ''); if (!/^[6-9]\d{9}$/.test(v)) fail(`${name} is a 10-digit mobile number.`); return v; }
   if (spec.kind === 'pin') { const v = raw.replace(/\s/g, ''); if (!/^[1-9]\d{5}$/.test(v)) fail('PIN code is 6 digits.'); return v; }
-  if (spec.kind === 'aadhaar') { const v = raw.replace(/[\s-]/g, ''); if (!/^\d{12}$/.test(v)) fail(`${name} is 12 digits.`); return v; }
+  if (spec.kind === 'aadhaar') { const v = raw.replace(/[\s-]/g, ''); if (!/^\d{12}$/.test(v)) fail(`${name} is 12 digits.`); if (!aadhaarValid(v)) fail(`${name}: these 12 digits are not a valid Aadhaar number. Check them against the card.`); return v; }
   if (spec.date) {
     if (!realDay(raw)) fail(`${name}: enter the date.`);
     if (raw < '1930-01-01') fail(`${name}: check the year.`);
@@ -142,3 +154,26 @@ export function cleanPersonField(field, value, today = '', hours = currentWorkin
   if (!/[A-Za-z0-9]/.test(raw)) fail(`Enter the ${lower}.`);
   return raw;
 }
+
+/** What is wrong with one typed box, in words; '' when it can be kept (a blank box is never wrong here). The screen
+    asks this as the box is typed, the server asks cleanPersonField at the save: one rule for both. */
+export function fieldProblem(field, value, today = '') {
+  if (!PERSON_FORM_FIELDS[field] || !text(value) || field === 'workingHours') return '';
+  try { cleanPersonField(field, value, today); return ''; } catch (error) { return error.message; }
+}
+/* Boxes judged together: the box that is named wrong, and the box it is judged against. */
+export const PAIRED_FIELDS = Object.freeze({emergency: 'mobile', vtcTill: 'vtcFrom', imeTill: 'imeDate', nomineeAadhaar: 'aadhaar'});
+const phone = value => text(value).replace(/\D/g, '').slice(-10);
+/** What is wrong between two boxes: {the box named wrong: words}. */
+export function pairProblems(values = {}) {
+  const out = {}, at = field => text(values[field]), digits = field => at(field).replace(/\D/g, '');
+  if (phone(at('emergency')).length === 10 && phone(at('emergency')) === phone(at('mobile'))) out.emergency = 'Emergency contact number is the employee\'s own mobile number. Give another number.';
+  if (ISO.test(at('vtcFrom')) && ISO.test(at('vtcTill')) && at('vtcTill') < at('vtcFrom')) out.vtcTill = 'VTC valid upto is before VTC date from.';
+  if (ISO.test(at('imeDate')) && ISO.test(at('imeTill')) && at('imeTill') < at('imeDate')) out.imeTill = 'IME expired date is before IME date.';
+  if (digits('nomineeAadhaar').length === 12 && digits('nomineeAadhaar') === digits('aadhaar')) out.nomineeAadhaar = 'Nominee Aadhaar number is the employee\'s own Aadhaar number.';
+  return out;
+}
+/* One number, one employee (29 Dec 2026): 'stop' refuses the change, 'warn' only says it (a family can share a mobile). */
+export const DUPLICATE_FIELDS = Object.freeze({aadhaar: 'stop', uan: 'stop', accountNo: 'stop', mobile: 'warn'});
+/** A number as it is compared between employees. */
+export const duplicateKey = (field, value) => field === 'mobile' ? phone(value) : text(value).replace(/[\s-]/g, '').toUpperCase();

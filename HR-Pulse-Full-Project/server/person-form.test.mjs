@@ -2,6 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cleanPersonField,mayEditPerson,personFormValues,createPersonForm,personFormRhr,personFormRegion,personFormGroup,personOtpMessages,firstStage,PERSON_FORM_FIELDS,MANDATORY_FIELDS,PERSON_OTP_SOURCE,PERSON_OTP_TRIES,PERSON_OTP_MINUTES,PERSON_OTP_MAX} from './person-form.mjs';
+import {aadhaarValid,fieldProblem,pairProblems} from './person-form-fields.mjs';
 import {personFormSiteHr,mobileOf,PERSON_FORM_SITE_HR} from './person-form-approvers.mjs';
 import {SCREEN_SOURCES} from './driver-master.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
@@ -31,7 +32,7 @@ test('each box is kept one way, and what cannot be right is refused',()=>{
   assert.equal(cleanPersonField('category','semi skilled'),'Semi-skilled');
   assert.throws(()=>cleanPersonField('category','Driver'),/Highly Skilled, Skilled, Semi-skilled, Unskilled/);
   assert.equal(cleanPersonField('mobile','+91 98765 43210'),'9876543210');assert.throws(()=>cleanPersonField('emergency','12345'),/10-digit mobile/);
-  assert.equal(cleanPersonField('aadhaar','1234 5678 9012'),'123456789012');assert.throws(()=>cleanPersonField('nomineeAadhaar','1234'),/12 digits/);
+  assert.equal(cleanPersonField('aadhaar','2345 6789 0124'),'234567890124');assert.throws(()=>cleanPersonField('aadhaar','2345 6789 0125'),/not a valid Aadhaar number/);assert.throws(()=>cleanPersonField('nomineeAadhaar','1234'),/12 digits/);
   assert.equal(cleanPersonField('pin','442401'),'442401');assert.throws(()=>cleanPersonField('pin','4424'),/6 digits/);
   assert.equal(cleanPersonField('dob','1990-06-14','2026-12-26'),'1990-06-14');assert.throws(()=>cleanPersonField('dob','2010-01-01','2026-12-26'),/18 years/);
   assert.throws(()=>cleanPersonField('joiningDate','2027-01-01','2026-12-26'),/cannot be after today/);
@@ -123,6 +124,7 @@ function fake({form=null,siteHr=()=>null,mobiles=[]}={}){
     if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED',otp_hash=NULL WHERE id=ANY")){for(const row of batches)if(row.status==='PENDING'&&has(params[0],row.id)){row.status='CANCELLED';row.otp_hash=null;}return {};}
     if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED'")){const row=batches.find(one=>one.id===params[0]);row.status='CANCELLED';row.otp_hash=null;return {};}
     if(q.startsWith('SELECT stage,site_hr_ok FROM hr_person_form_requests WHERE person_key=$1'))return {rows:requests.filter(row=>waiting(row)&&row.person_key===params[0])};
+    if(q.startsWith('SELECT employee_code,employee_name,site_name,changes FROM hr_person_form_requests'))return {rows:requests.filter(row=>waiting(row)&&row.person_key!==params[0])};
     if(/^UPDATE|^INSERT|^SELECT \*/.test(q))throw new Error('The stand-in database does not know: '+q.slice(0,90));
     return {rows:[]};
   };
@@ -309,14 +311,14 @@ test('the boxes of the column status file: read from the workbook, mandatory one
   const view=await service.personForm(hr,get('l1'));
   assert.ok(view.mandatory.includes('fatherName')&&view.mandatory.includes('caste')&&!view.mandatory.includes('pan'));
   assert.deepEqual(view.lists.category,['Highly Skilled','Skilled','Semi-skilled','Unskilled']);
-  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{fatherName:'RAM SAMPLE',aadhaar:'1234 5678 9012',mobile:'9000000001',accommodation:'Camp',local:'Local',caste:'OBC',dob:'1990-06-14',pin:'442401'}});
+  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{fatherName:'RAM SAMPLE',aadhaar:'2345 6789 0124',mobile:'9000000001',accommodation:'Camp',local:'Local',caste:'OBC',dob:'1990-06-14',pin:'442401'}});
   assert.equal(updates.length,0,'nothing before the OTP');
-  assert.match(sent[0].message,/Aadhaar number: \(blank\) → ••••9012/);assert.match(sent[0].message,/Mobile number: \(blank\) → ••••0001/);assert.doesNotMatch(sent[0].message,/123456789012|9000000001/);
+  assert.match(sent[0].message,/Aadhaar number: \(blank\) → ••••0124/);assert.match(sent[0].message,/Mobile number: \(blank\) → ••••0001/);assert.doesNotMatch(sent[0].message,/234567890124|9000000001/);
   assert.match(sent[0].message,/Date of birth: \(blank\) → 14-06-1990/);
   await service.personFormSave(hr,{action:'verify',batch:kept.batch.id,otp:otpOf(kept.batch.id)});
   const over=updates[0].sourceOverrides;
   assert.equal(updates[0].contact,'9000000001','the mobile is the line\'s own Contact');
-  assert.deepEqual([over.FATHERSPOUSENAME,over.AADHAARNO,over.ACCOMMODATIONTYPE,over.LOCALNONLOCAL,over.CASTECATEGORY,over.DATEOFBIRTH,over.PINCODE],['RAM SAMPLE','123456789012','Camp','Local','OBC','14-06-1990','442401']);
+  assert.deepEqual([over.FATHERSPOUSENAME,over.AADHAARNO,over.ACCOMMODATIONTYPE,over.LOCALNONLOCAL,over.CASTECATEGORY,over.DATEOFBIRTH,over.PINCODE],['RAM SAMPLE','234567890124','Camp','Local','OBC','14-06-1990','442401']);
   assert.equal('accommodation' in updates[0],false,'Camp / Non-Camp of the mess is not touched by Accommodation type');
 });
 
@@ -519,4 +521,53 @@ test('the Site HR set-up check says who is not connected, not signed in, without
   assert.deepEqual([check.ready,check.notConnected,check.noEdit,check.noSite],[1,PERSON_FORM_SITE_HR.length+2-1,1,1]);
   // A site's own login does not get it.
   await assert.rejects(service.personForm(hr,new URLSearchParams({check:'1'})),/RHRs and logins of every site/);
+});
+
+/* 29 Dec 2026: "Live checks, duplicate check, section strip, review; wrong values stop the OTP". */
+test('an Aadhaar number is judged by its check digit, and two boxes that contradict each other are named',()=>{
+  assert.equal(aadhaarValid('2345 6789 0124'),true);assert.equal(aadhaarValid('234567890125'),false,'one digit off');
+  assert.equal(aadhaarValid('123456789012'),false,'never starts with 0 or 1');assert.equal(aadhaarValid('23456789012'),false);
+  // The screen asks the server's own rule as a box is typed; a blank box is never wrong.
+  assert.equal(fieldProblem('aadhaar',''),'');assert.equal(fieldProblem('uan','100200300400'),'');
+  assert.match(fieldProblem('aadhaar','234567890125'),/not a valid Aadhaar number/);assert.match(fieldProblem('mobile','12345'),/10-digit mobile/);
+  assert.match(fieldProblem('dob','2010-03-14','2026-12-29'),/18 years/);assert.match(fieldProblem('ifscCode','SBIN1001234'),/5th is a zero/);
+  assert.deepEqual(pairProblems({mobile:'9000000001',emergency:'9000000002',vtcFrom:'2026-01-01',vtcTill:'2029-01-01'}),{});
+  const said=pairProblems({mobile:'9000000001',emergency:'+91 90000 00001',vtcFrom:'2026-01-02',vtcTill:'2025-01-01',imeDate:'2026-05-01',imeTill:'2026-04-30',aadhaar:'234567890124',nomineeAadhaar:'2345 6789 0124'});
+  assert.deepEqual(Object.keys(said).sort(),['emergency','imeTill','nomineeAadhaar','vtcTill']);
+});
+
+test('boxes that contradict each other stop the change when one of them is being changed',async()=>{
+  const {service,requests}=fake();
+  const view=await service.personForm(hr,get('l1')),base={person:'l1',line:view.line,form:view.form};
+  await assert.rejects(service.personFormSave(hr,{...base,fields:{mobile:'9000000001',emergency:'9000000001'}}),/own mobile number/);
+  await assert.rejects(service.personFormSave(hr,{...base,fields:{vtcFrom:'2026-01-02',vtcTill:'2025-12-01'}}),/before VTC date from/);
+  await assert.rejects(service.personFormSave(hr,{...base,fields:{aadhaar:'234567890125'}}),/not a valid Aadhaar number/);
+  assert.equal(requests.length,0,'nothing was kept');
+  await service.personFormSave(hr,{...base,fields:{mobile:'9000000001',emergency:'9000000002'}});
+  assert.equal(requests.length,1);
+});
+
+test('one number, one employee: Aadhaar, UAN and account no. on another employee stop the change, a shared mobile only warns',async()=>{
+  const others=[{id:'x1',code:'CMLL70001',name:'OTHER ONE',site:'Sasti OC',aadhaar:'2345 6789 0124',uan:'700800900100',accountNo:'40555666777',mobile:'9000000009',gone:false},
+    {id:'x2',code:'CMLL70002',name:'LEFT ONE',site:'Sasti OC',aadhaar:'555544443333',accountNo:'99887766554',gone:true}];
+  const {service,requests}=fake({mobiles:others});
+  const view=await service.personForm(hr,get('l1')),base={person:'l1',line:view.line,form:view.form};
+  // The form asks while the numbers are typed: nothing is changed, and the other employee is named.
+  const asked=await service.personFormSave(hr,{action:'check',person:'l1',fields:{aadhaar:'234567890124',uan:'100200300401',accountNo:'40555666777',mobile:'9000000009'}});
+  assert.deepEqual(Object.keys(asked.duplicates).sort(),['aadhaar','accountNo','mobile']);
+  assert.equal(asked.duplicates.accountNo.stop,true);assert.match(asked.duplicates.accountNo.message,/Account no\. is already on CMLL70001 OTHER ONE \(Sasti OC\)/);
+  assert.equal(asked.duplicates.mobile.stop,false);assert.match(asked.duplicates.mobile.message,/own number/);
+  assert.equal(requests.length,0);
+  // The save refuses the same, whatever the screen did.
+  await assert.rejects(service.personFormSave(hr,{...base,fields:{aadhaar:'234567890124'}}),error=>error.status===409&&/Aadhaar number is already on CMLL70001/.test(error.message));
+  await assert.rejects(service.personFormSave(hr,{...base,fields:{uan:'700800900100'}}),/UAN is already on CMLL70001/);
+  await assert.rejects(service.personFormSave(hr,{...base,fields:{bankName:'HDFC Bank',ifscCode:'HDFC0000123',accountNo:'40555666777'}}),/Account no\. is already on CMLL70001/);
+  // A person who left is passed over (a rejoining), and a shared mobile is kept.
+  await service.personFormSave(hr,{...base,fields:{aadhaar:'555544443333',mobile:'9000000009'}});
+  assert.equal(requests.length,1);
+  // A number in another employee's change that still waits for its OTP is found too.
+  const second=await service.personForm(hr,get('l2'));
+  const again=await service.personFormSave(hr,{action:'check',person:'l2',fields:{aadhaar:'555544443333'}});
+  assert.match(again.duplicates.aadhaar.message,/CMLL90011 SAMPLE DRIVER.*waits for its OTP/);
+  await assert.rejects(service.personFormSave(hr,{person:'l2',line:second.line,form:second.form,fields:{aadhaar:'555544443333'}}),/already on CMLL90011/);
 });
