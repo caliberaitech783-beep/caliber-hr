@@ -2,8 +2,8 @@ import {grantedMenus} from './modules.mjs';
 import {assignedSites} from './scope.mjs';
 import {PAYROLL_SITES} from './payroll-sites.mjs';
 import {SITE_HR_LABEL,PM_LABEL} from './site-staff-routing.mjs';
-import {TRANSFER_STEPS,transferUsers,validateTransferLine,transferLine,transferSteps,transferRegion,requesterTransferSteps} from './employee-transfer-rules.mjs';
-export {TRANSFER_STEPS,transferUsers,validateTransferLine,transferLine,transferSteps,transferRegion,requesterTransferSteps};
+import {TRANSFER_STEPS,transferUsers,validateTransferLine,transferLine,transferSteps,transferRegion,requesterTransferSteps,followCurrentLine} from './employee-transfer-rules.mjs';
+export {TRANSFER_STEPS,transferUsers,validateTransferLine,transferLine,transferSteps,transferRegion,requesterTransferSteps,followCurrentLine};
 /* Employee transfer approval flow, site wise (owner, 28 Dec 2026: "there is no site wise allocation make this in a proper
    way with sitewise"; shown docs/Employee-Transfer-Sitewise-Preview.html with ten points, "Yes, build it"):
    Site HR → PM → Office HR → Regional HR → Director (any one), every step from the line of the employee's current
@@ -42,6 +42,31 @@ export async function transferWorkflow(db,fromSiteId,requester){
  if(!common?.enabled)return null;
  const route=site?lineOf(site).route:{};
  return {id:null,data:{steps:requesterTransferSteps(transferSteps(route,site?.name),requester)}};
+}
+/* Owner, 29 Dec 2026 ("Yes, replace rule 9"): a transfer still waiting follows its from location's line as it stands
+   now, for the step it waits at and the steps after it (followCurrentLine); approved steps stay as recorded. This
+   rewrites the steps kept on the waiting approvals that differ, one audit line each (REROUTE_TRANSFER, before and
+   after), and returns how many it moved. approvalId: only that approval. Routing switched off moves nothing.
+   Called when a line or the switch is saved, before the approval inbox is read, and before a decision is taken. */
+export async function followTransferLines(db,{approvalId=null,actor='system'}={}){
+ const waiting=(await db.query("SELECT a.id,a.record_id AS \"recordId\",a.stage,a.requested_by AS \"requestedBy\",a.approval_steps AS steps,a.record_snapshot->>'code' AS code,r.data->>'fromSiteId' AS site FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE a.state='PENDING' AND r.kind='employeeTransfers' AND ($1::text IS NULL OR a.id::text=$1)",[approvalId?String(approvalId):null])).rows.filter(a=>Array.isArray(a.steps)&&a.steps.length&&a.site);
+ if(!waiting.length)return 0;
+ const sites=(await db.query("SELECT id::text AS id,code,name FROM hr_records WHERE kind='sites' AND id::text=ANY($1::text[])",[[...new Set(waiting.map(a=>String(a.site)))]])).rows;
+ const {common,lineOf}=await readKnown(db,sites);
+ if(!common?.enabled)return 0;
+ let moved=0;
+ for(const a of waiting){
+  const site=sites.find(s=>s.id===String(a.site));if(!site)continue;
+  const next=followCurrentLine(a.steps,a.stage,lineOf(site).route,a.requestedBy);
+  if(!next.changed)continue;
+  /* Only while it still waits at the same step with the same steps: a decision taken meanwhile wins. */
+  const done=await db.query("UPDATE hr_approvals SET approval_steps=$1::jsonb,approvers=$2::jsonb,updated_at=now() WHERE id=$3 AND state='PENDING' AND stage=$4 AND approval_steps=$5::jsonb",[JSON.stringify(next.steps),JSON.stringify([...new Set(next.steps.flatMap(s=>s.approvers))]),a.id,a.stage,JSON.stringify(a.steps)]);
+  if(!done.rowCount)continue;
+  moved++;
+  const differ=next.steps.map((s,i)=>({step:String(s.label).split(' — ')[0],before:a.steps[i].approvers,after:s.approvers})).filter((s,i)=>next.steps[i]!==a.steps[i]);
+  await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'REROUTE_TRANSFER','employeeTransfers',$2,$3)",[actor,a.recordId,{code:a.code,site:site.name,waitingAt:String(a.steps[a.stage]?.label||'').split(' — ')[0],steps:differ}]);
+ }
+ return moved;
 }
 /* Pulse-II's own site move tells, and asks nobody: the Site HR and Regional HR of the sites' lines (flows: the saved
    rows of both sites and COMMON). A line saved before 28 Dec 2026 holds no Regional HR: the common one of before. */
@@ -104,8 +129,10 @@ export function createTransferFlows(pool){
     if(old)await db.query("UPDATE hr_records SET data=$1,status='ACTIVE',version=version+1,updated_by=$2,updated_at=now() WHERE id=$3",[data,profile.actor,old.id]);
     else await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'transferFlows',$1,$2,$3,'ACTIVE',$4,$4)",[code,site?'Transfer approvers – '+site.name:'Transfer approval flow',data,profile.actor]);
     await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'CONFIGURE_TRANSFER_FLOW','transferFlows',NULL,$2)",[profile.actor,{code,...(site?{site:site.name}:{}),...data,before:old?.data||null}]);
+    /* Transfers already waiting follow the line just saved (owner, 29 Dec 2026). */
+    const moved=await followTransferLines(db,{actor:profile.actor});
     await db.query('COMMIT');
-    return {saved:true,code,...(line?{site:site.name,route:line}:{enabled:data.enabled})};
+    return {saved:true,code,moved,...(line?{site:site.name,route:line}:{enabled:data.enabled})};
    }catch(error){await db.query('ROLLBACK').catch(()=>{});throw error;}
    finally{db.release();}
   }

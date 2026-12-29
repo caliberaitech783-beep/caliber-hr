@@ -24,7 +24,9 @@ export default function TransferFlowMaster({grant}:{grant:string}){
  const[who,setWho]=useState(''),[to,setTo]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  async function load(){try{setData(await api<Data>(grant,'transfer-flows'));setError('');}catch(e){setError((e as Error).message);}}
  useEffect(()=>{void load();},[grant]);
- async function action(fn:()=>Promise<void>,done:string){setBusy(true);setError('');setMessage('');try{await fn();await load();setMessage(done);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ /* Owner, 29 Dec 2026: transfers already waiting follow the line as saved now; the save says how many moved. */
+ const movedNote=(n?:number)=>n?` ${n} waiting ${n===1?'transfer now follows':'transfers now follow'} the saved lines.`:'';
+ async function action(fn:()=>Promise<string|void>,done:string){setBusy(true);setError('');setMessage('');try{const more=await fn();await load();setMessage(done+(more||''));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  /* The ten locations of every dropdown, one line each; a Site Master line outside them only when it holds employees. */
  const all=data?.sites||[],byCode=new Map(all.map(s=>[s.code,s]));
  const main:Shown[]=siteChoices(all,s=>({value:s.code,name:s.name,code:s.code})).map(c=>{const s=byCode.get(c.value) as SiteRow;return {...s,label:c.label,group:s.offered?s.region||'Offices':'Other'};});
@@ -34,7 +36,7 @@ export default function TransferFlowMaster({grant}:{grant:string}){
  const draftOf=(s:SiteRow):Draft=>drafts[s.code]||lineOf(s);
  const edit=(s:SiteRow,change:Partial<Draft>)=>setDrafts(old=>({...old,[s.code]:{...(old[s.code]||lineOf(s)),...change}}));
  const undo=(code:string)=>setDrafts(old=>{const next={...old};delete next[code];return next;});
- const save=(s:Shown)=>action(async()=>{await api(grant,'transfer-flows','POST',{scope:'site',code:s.code,...draftOf(s)});undo(s.code);},`${s.label}: approvers saved.`);
+ const save=(s:Shown)=>action(async()=>{const r=await api<{moved?:number}>(grant,'transfer-flows','POST',{scope:'site',code:s.code,...draftOf(s)});undo(s.code);return movedNote(r?.moved);},`${s.label}: approvers saved.`);
  const shown=sites.filter(s=>(filter==='all'||stateOf(s)===filter)&&matchesSmartSearch(find,s.label));
  const groups=[...new Set(shown.map(s=>s.group))];
  const pill=(s:SiteRow)=>{const p=PILL[stateOf(s)];return <span className={`am-pill ${p.tone}`}>{p.label}</span>;};
@@ -57,9 +59,9 @@ export default function TransferFlowMaster({grant}:{grant:string}){
  return <>
   <section className="data-card" aria-label="Employee transfer approval">
    <div className="am-bar"><h2>Employee Transfer – Approval flow, site wise</h2>
-    {data&&<label className="am-switch"><input type="checkbox" checked={data.enabled} disabled={busy||!data.canWrite} onChange={e=>{const on=e.target.checked;void action(async()=>{await api(grant,'transfer-flows','POST',{scope:'switch',enabled:on});},on?'Transfer routing is on.':'Transfer routing is off: transfers stay as drafts.');}}/> Transfer routing is {data.enabled?'on':'off'}</label>}</div>
+    {data&&<label className="am-switch"><input type="checkbox" checked={data.enabled} disabled={busy||!data.canWrite} onChange={e=>{const on=e.target.checked;void action(async()=>{const r=await api<{moved?:number}>(grant,'transfer-flows','POST',{scope:'switch',enabled:on});return movedNote(r?.moved);},on?'Transfer routing is on.':'Transfer routing is off: transfers stay as drafts.');}}/> Transfer routing is {data.enabled?'on':'off'}</label>}</div>
    <ol className="am-route" aria-label="Transfer approval route"><li>Site HR</li><li>PM</li><li>Office HR</li><li>Regional HR</li><li>Director – final, any one</li></ol>
-   <p className="help-text">Each location has its own five steps. A transfer follows the line of the employee's <b>current (from)</b> location; the receiving location does not approve. Any one listed approver completes a step, and nobody approves a transfer they raised. A transfer already waiting keeps the route it was submitted with.{data&&!data.canWrite&&' Editing needs a head office login (every site).'}</p>
+   <p className="help-text">Each location has its own five steps. A transfer follows the line of the employee's <b>current (from)</b> location; the receiving location does not approve. Any one listed approver completes a step, and nobody approves a transfer they raised. A transfer already waiting follows the line as it is saved now, for the step it waits at and the steps after it; steps already approved stay as recorded.{data&&!data.canWrite&&' Editing needs a head office login (every site).'}</p>
    {error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
   </section>
   {data&&<>

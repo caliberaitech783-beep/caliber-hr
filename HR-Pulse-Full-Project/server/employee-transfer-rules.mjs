@@ -86,3 +86,27 @@ export function requesterTransferSteps(steps, requester) {
     return {...s, approvers: others};
   });
 }
+
+/* Owner, 29 Dec 2026 ("Yes, replace rule 9. Waiting steps follow the site's current line; approved steps stay as
+   recorded"), after TR0019 waited for an Office HR of before although Sasti OB's line had since been saved with another:
+   the step a transfer waits at, and every step after it, take their approvers from the from location's line as it
+   stands now. The steps before `stage` (already approved) are returned as they were saved.
+   - The person who raised the transfer is left out, as at submission.
+   - A step the line has nobody for now (not set, or only the person who raised it) keeps the approvers it was saved with,
+     so a waiting transfer never ends at a step nobody can pass.
+   - A step is matched by its label; a label the five steps do not have is left alone. */
+export function followCurrentLine(saved, stage, route, requester) {
+  const actor = norm(requester), from = Math.max(0, Number(stage) || 0);
+  let changed = false;
+  const steps = (Array.isArray(saved) ? saved : []).map((step, i) => {
+    if (i < from) return step;
+    const key = TRANSFER_STEPS.find(s => s.label === step?.label)?.key;
+    if (!key) return step;
+    const now = transferUsers(route?.[key]).filter(user => user !== actor);
+    const was = transferUsers(step.approvers);
+    if (!now.length || (now.length === was.length && now.every(user => was.includes(user)))) return step;
+    changed = true;
+    return {...step, approvers: now};
+  });
+  return {steps, changed};
+}

@@ -8,3 +8,4 @@ export function transferRegion(code:string):''|'NCL'|'WCL';
 export function transferLine(code:string,saved:unknown,known?:Record<string,unknown>):{route:TransferRoute;from:Record<TransferKey,string>;source:'saved'|'suggested';ready:boolean};
 export function transferSteps(route:Partial<Record<TransferKey,unknown>>,siteName?:string):TransferStep[];
 export function requesterTransferSteps(steps:TransferStep[],requester:string):TransferStep[];
+export function followCurrentLine(saved:TransferStep[],stage:number,route:Partial<Record<TransferKey,unknown>>,requester:string):{steps:TransferStep[];changed:boolean};
