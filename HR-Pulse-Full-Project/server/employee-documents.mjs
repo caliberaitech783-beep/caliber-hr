@@ -53,11 +53,16 @@ export function createEmployeeDocuments(pool){
   if(!code||!documentType||documentType.length>100)fail('Employee code and document type are required');
   const row=await employee(profile,code,!!input);
   if(input){const document=validateDocument(input),id=randomUUID(),data={...document,employeeId:row.id,employeeCode:code,documentType};await pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'employeeDocuments',$2,$3,$4,'ACTIVE',$5,$5)",[id,id,document.name,data,profile.actor]);await pool.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPLOAD','employeeDocuments',$2,$3)",[profile.actor,id,{employeeCode:code,documentType}]);return {id};}
-  const found=(await pool.query("SELECT data FROM hr_records WHERE kind='employeeDocuments' AND data->>'employeeId'=$1 AND data->>'documentType'=$2 AND status='ACTIVE' ORDER BY updated_at DESC LIMIT 1",[row.id,documentType])).rows[0];
-  if(found)return found.data;
+  /* Owner, 29 Dec 2026 ("Build as recommended ... audit line"): every opening of an employee's document is written in
+     the Audit Trail: who, whose document, which one, the file's name. Never the file. An opening that is refused or
+     finds no file writes none. The line is written before the file is handed over; if it cannot be written, no file is. */
+  const opened=(id,name)=>pool.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'VIEW_DOCUMENT','employeeDocuments',$2,$3)",[profile.actor,id,{employeeCode:code,employeeName:row.name||'',documentType,name:name||''}]);
+  const found=(await pool.query("SELECT id,data FROM hr_records WHERE kind='employeeDocuments' AND data->>'employeeId'=$1 AND data->>'documentType'=$2 AND status='ACTIVE' ORDER BY updated_at DESC LIMIT 1",[row.id,documentType])).rows[0];
+  if(found){await opened(found.id,found.data?.name);return found.data;}
   const legacy=legacyDocument(row,documentType);if(!legacy)fail('Document not found',404);
   const id=randomUUID(),data={...legacy,employeeId:row.id,employeeCode:code,documentType};
   await pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'employeeDocuments',$2,$3,$4,'ACTIVE',$5,$5)",[id,id,legacy.name,data,profile.actor]);
+  await opened(id,legacy.name);
   return data;
  }};
 }

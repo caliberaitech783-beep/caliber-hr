@@ -7,14 +7,15 @@ import {createEmployeeDocuments} from './employee-documents.mjs';
 const SITE='00000000-0000-4000-8000-000000000001',OTHER='00000000-0000-4000-8000-000000000002',EMP='00000000-0000-4000-8000-000000000010';
 const params=text=>new URLSearchParams(text);
 function pool({approvals=[],documents=[]}={}){
- const inserted=[];
- return {inserted,async query(sql,values=[]){
+ const inserted=[],audit=[];
+ return {inserted,audit,async query(sql,values=[]){
   if(/FROM hr_approvals/.test(sql))return {rows:approvals};
   if(/kind='employees' AND code=/.test(sql))return {rows:values[0]==='CMLL23091'?[{id:EMP,code:'CMLL23091',name:'Sheshman',data:{siteId:SITE}}]:[]};
   if(/kind='sites'/.test(sql))return {rows:[{id:SITE,code:'ncl-jayant'},{id:OTHER,code:'wcl-majri'}].filter(site=>values[0].includes(site.code)).map(({id})=>({id}))};
+  if(/^INSERT INTO hr_audit/.test(sql)){audit.push({action:/'([A-Z_]+)','employeeDocuments'/.exec(sql)?.[1],actor:values[0],recordId:values[1],detail:values[2]});return {rows:[]};}
   if(/^INSERT INTO hr_records/.test(sql)){inserted.push(values);return {rows:[]};}
   if(/AS type,data->>'name' AS name/.test(sql))return {rows:documents.map(d=>({type:d.documentType,name:d.name}))};
-  if(/kind='employeeDocuments'/.test(sql)){const found=documents.find(d=>d.documentType===values[1]);return {rows:found?[{data:found}]:[]};}
+  if(/kind='employeeDocuments'/.test(sql)){const found=documents.find(d=>d.documentType===values[1]);return {rows:found?[{id:'00000000-0000-4000-8000-0000000000d1',data:found}]:[]};}
   return {rows:[]};
  }};
 }
@@ -48,4 +49,24 @@ test('being on the approval never lets a login attach a document',async()=>{
  await assert.rejects(createEmployeeDocuments(db).employeeDocuments(login('pm',['Approval Management'],'NCL-JAYANT'),params(''),
   {employeeCode:'CMLL23091',documentType:'PAN',name:'pan.jpg',mime:'image/jpeg',content:'/9j/'}),{status:403});
  assert.equal(db.inserted.length,0);
+});
+
+/* Owner, 29 Dec 2026: every opening of a document is a line of the Audit Trail; the list, a refusal and a missing file are not. */
+test('opening a document writes who opened whose document, and never the file',async()=>{
+ const db=pool({documents:[cheque]}),docs=createEmployeeDocuments(db),hr=login('sitehr',['Employee Master'],'NCL-JAYANT');
+ await docs.employeeDocuments(hr,params('employeeCode=CMLL23091&list=1'),undefined);
+ assert.equal(db.audit.length,0,'the list hands over no file');
+ await docs.employeeDocuments(hr,params('employeeCode=CMLL23091&documentType='+encodeURIComponent(cheque.documentType)),undefined);
+ assert.deepEqual(db.audit,[{action:'VIEW_DOCUMENT',actor:'sitehr',recordId:'00000000-0000-4000-8000-0000000000d1',
+  detail:{employeeCode:'CMLL23091',employeeName:'Sheshman',documentType:cheque.documentType,name:'WhatsApp Image.jpeg'}}]);
+ assert.doesNotMatch(JSON.stringify(db.audit),/9j/,'the file is never in the line');
+ await assert.rejects(docs.employeeDocuments(hr,params('employeeCode=CMLL23091&documentType=PAN'),undefined),{status:404});
+ await assert.rejects(docs.employeeDocuments(login('othersite',['Employee Master'],'WCL-MAJRI'),params('employeeCode=CMLL23091&documentType='+encodeURIComponent(cheque.documentType)),undefined),{status:403});
+ assert.equal(db.audit.length,1,'a missing file and a refused login write no line');
+});
+
+test('no file is handed over when the Audit Trail line cannot be written',async()=>{
+ const db=pool({documents:[cheque]}),query=db.query;
+ db.query=async(sql,values)=>{if(/^INSERT INTO hr_audit/.test(sql))throw new Error('audit down');return query(sql,values);};
+ await assert.rejects(createEmployeeDocuments(db).employeeDocuments(login('sitehr',['Employee Master'],'NCL-JAYANT'),params('employeeCode=CMLL23091&documentType='+encodeURIComponent(cheque.documentType)),undefined),/audit down/);
 });
