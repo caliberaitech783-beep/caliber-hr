@@ -451,3 +451,5 @@ html:has(:is(.asset-workspace, .master-configuration)) { scrollbar-gutter: stabl
 .working-now-list th,.working-now-list td{border:1px solid #e4ddea;padding:6px 10px}
 /* The Payroll Dashboard under the taller row of views and the Working now line: the frame keeps to the window. */
 .working-now + .pulse-ii-frame-card .pulse-ii-frame{height:calc(100vh - 330px)}
+.approval-table.transfer-approval-table th:nth-child(2){width:18%;min-width:160px}
+.approval-table.transfer-approval-table td:nth-child(2){white-space:normal;overflow-wrap:anywhere}

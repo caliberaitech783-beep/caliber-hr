@@ -235,6 +235,12 @@ function approvalSite(row:Approval){
   const label=site.includes('·')?site.replace(/^[^·]*·/,'').trim():office?.['Site *']||office?.Site||(/^[a-f0-9-]{36}$/i.test(site)?'':site);
   return siteDisplayName(label||'—');
 }
+// A transfer's record name is its reason. Older approval snapshots can hold the name only in the employee reference.
+function transferEmployeeName(row:Approval){
+  const saved=String(row.data?.employeeName??'').trim();
+  const reference=String(row.data?.employeeId??'');
+  return saved||reference.split('·').slice(1).join('·').trim()||'Name unavailable';
+}
 const approvalDesignation=(row:Approval,transfer:boolean)=>transfer?String(row.data?.toDesignation||'—'):row.designation||(row.data?.officeData as Record<string,string>|undefined)?.['Designation *']||(row.data?.designationTitle as string|undefined)||'—';
 
 function ReviewFields({data}:{data:Record<string,unknown>}){
@@ -286,7 +292,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
 
   const employeeApprovals=kind==='employees';
   const transferApprovals=kind==='employeeTransfers';
-  const{sorted:sortedApprovals,sort,onSort}=useTableSort(rows,(row,key)=>key==='record'?row.code:key==='site'?approvalSite(row):key==='submitter'?row.requested_by:key==='submitted'?row.created_at||'':key==='module'?approvalModule(row.kind):key==='status'?row.state:key==='stage'?approvalStage(row):approvalDesignation(row,transferApprovals));
+  const{sorted:sortedApprovals,sort,onSort}=useTableSort(rows,(row,key)=>key==='record'?row.code:key==='site'?approvalSite(row):key==='submitter'?row.requested_by:key==='submitted'?row.created_at||'':key==='employeeName'?transferEmployeeName(row):key==='module'?approvalModule(row.kind):key==='status'?row.state:key==='stage'?approvalStage(row):approvalDesignation(row,transferApprovals));
   const lineKind:ListKind|''=kind==='leaveRequests'||kind==='outDutyRequests'||kind==='gatePasses'?kind:'';
   return <section className={employeeApprovals?'data-card employee-approvals':'data-card'}>
     <div className="data-heading">
@@ -296,12 +302,13 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
     <ErrorBox message={error}/>
     {loading?<p role="status">Loading approvals…</p>:rows.length&&lineKind?<ApprovalList kind={lineKind} rows={rows} actor={actor} grant={grant} notice={notice} done={async()=>{await load();}} onReview={row=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}/>:rows.length?(
       <div className="table-scroll" role="region" aria-label={completed?'Completed employee forms':'Approval requests'} tabIndex={0}>
-        <table className={completed?'approval-table completed-approval-table':'approval-table'}>
+        <table className={completed?'approval-table completed-approval-table':transferApprovals?'approval-table transfer-approval-table':'approval-table'}>
           <thead><tr>
             <SortableHeader scope="col" label="Record" sortKey="record" sort={sort} onSort={onSort}/>
             {employeeApprovals&&<SortableHeader scope="col" label="Site Name" sortKey="site" sort={sort} onSort={onSort}/>}
             {employeeApprovals&&<><SortableHeader scope="col" label="Submitted By" sortKey="submitter" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Submission Date and Time (IST)" sortKey="submitted" sort={sort} onSort={onSort}/></>}
-            <SortableHeader scope="col" label="Module" sortKey="module" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Status" sortKey="status" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Stage / approver" sortKey="stage" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={transferApprovals?'To designation':'Designation'} sortKey="designation" sort={sort} onSort={onSort}/><th scope="col">Action</th>
+            {transferApprovals?<SortableHeader scope="col" label="Employee Name" sortKey="employeeName" sort={sort} onSort={onSort}/>:<SortableHeader scope="col" label="Module" sortKey="module" sort={sort} onSort={onSort}/>}
+            <SortableHeader scope="col" label="Status" sortKey="status" sort={sort} onSort={onSort}/><SortableHeader scope="col" label="Stage / approver" sortKey="stage" sort={sort} onSort={onSort}/><SortableHeader scope="col" label={transferApprovals?'To designation':'Designation'} sortKey="designation" sort={sort} onSort={onSort}/><th scope="col">Action</th>
             {completed&&<><th scope="col">Appointment Letter</th><th scope="col">Confirmation Letter</th></>}
           </tr></thead>
           <tbody>{sortedApprovals.map(row=>{
@@ -311,7 +318,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
               <td className="approval-record"><strong>{row.code}</strong><span>{row.name}</span></td>
               {employeeApprovals&&<td>{approvalSite(row)}</td>}
               {employeeApprovals&&<><td>{row.requested_by}</td><td>{submissionDate(row.created_at)}</td></>}
-              <td>{approvalModule(row.kind)}</td>
+              <td>{transferApprovals?<strong>{transferEmployeeName(row)}</strong>:approvalModule(row.kind)}</td>
               <td><Status value={row.state}/></td>
               <td>{!row.trial_number&&<><strong className="approval-stage-count">{Math.min(row.stage+1,steps.length)} / {steps.length}</strong><br/></>}{approvalStage(row)}</td>
               <td className="approval-designation">{approvalDesignation(row,transferApprovals)}</td>
@@ -328,7 +335,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
     ):<div className="empty">{completed?'No completed employee forms yet.':'No approval requests assigned or submitted yet.'}</div>}
     {selected&&<div className="modal-backdrop"><section className={selected.kind==='employees'?'modal approval-review employee-approval-review':'modal approval-review'} role="dialog" aria-modal="true" aria-labelledby="approval-title">
       <div className="modal-heading">
-        <div><h2 id="approval-title">{selected.code} · {selected.name}</h2><p className="approval-requester">Requested by {selected.requested_by}</p></div>
+        <div><h2 id="approval-title">{selected.kind==='employeeTransfers' ? transferEmployeeName(selected)+' · ' : ''}{selected.code} · {selected.name}</h2><p className="approval-requester">Requested by {selected.requested_by}</p></div>
         <button aria-label="Close review" disabled={busy} onClick={()=>setSelected(null)}><X/></button>
       </div>
       <div className="approval-review-body">

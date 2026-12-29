@@ -72,3 +72,26 @@ it('says so when the approval it is given is no longer in the list',async()=>{
  expect(notice).toHaveBeenCalledWith(expect.stringMatching(/no longer waiting/));
  expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('shows the transfer employee by name in the sortable list and review heading, keeping the reason separate',async()=>{
+ const base={kind:'employeeTransfers',name:'Manpower shortage',state:'PENDING',stage:0,approvers:['reviewer'],requested_by:'maker',history:[]};
+ const transfers=[
+  {...base,id:'1',code:'TR01/CMLL101',data:{employeeName:'Zoya Patel',registerId:'reg1',toDesignation:'Helper'}},
+  {...base,id:'2',code:'TR02/CMLL102',data:{employeeId:'CMLL102 · Ajay Kumar',toDesignation:'Operator'}},
+  {...base,id:'3',code:'TR03/CMLL103',data:{employeeId:'internal-id'}}
+ ];
+ vi.stubGlobal('fetch',async()=>Response.json(transfers));
+ render(<Approvals grant="test" actor="reviewer" kind="employeeTransfers" notice={()=>{}}/>);
+ const heading=await screen.findByRole('columnheader',{name:/Employee Name/i});
+ expect(screen.getByRole('cell',{name:'Zoya Patel'})).toBeVisible();
+ expect(screen.getByRole('cell',{name:'Name unavailable'})).toBeVisible();
+ expect(screen.getAllByText('Manpower shortage')).toHaveLength(3);
+ fireEvent.click(heading.querySelector('button')!);
+ expect(screen.getAllByRole('row')[1]).toHaveTextContent('Ajay Kumar');
+ fireEvent.click(screen.getAllByRole('button',{name:'Review'})[0]);
+ expect(screen.getByRole('dialog',{name:/Ajay Kumar.*TR02.*Manpower shortage/})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Approve'})).toBeEnabled();
+ expect(screen.getByRole('button',{name:'Reject'})).toBeDisabled();
+ fireEvent.change(screen.getByRole('textbox'),{target:{value:'Check the destination'}});
+ expect(screen.getByRole('button',{name:'Reject'})).toBeEnabled();
+});
