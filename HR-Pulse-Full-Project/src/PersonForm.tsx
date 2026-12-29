@@ -77,6 +77,8 @@ const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap
 
 /* draft / onDraft: the boxes typed and not sent yet. The card is read again when a licence is saved from it, which
    draws this form anew; the panel keeps the typed boxes and hands them back, so they are not lost (25 Dec 2026). */
+/* The tab's short name on the one-line strip; the full name is its label and tooltip. */
+const SHORT:Record<string,string>={'Contact and address':'Contact','Identity and statutory':'Identity','Bank details':'Bank','VTC and IME':'VTC / IME','Nominee and reference':'Nominee'};
 export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [dups,setDups]=useState<Record<string,Dup>>({}),[onlyMissing,setOnlyMissing]=useState(false),blockAt=useRef<Record<string,HTMLElement|null>>({});
@@ -215,14 +217,18 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
         <b>Mandatory filled {total-missing.length} / {total}</b>
         <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP. The scans are needed before Send OTP.</span>
       </div>
-      <nav className="dash-pform-strip" aria-label="Sections of the form">
+      {/* Asked 29 Dec 2026 ("make this all single tabs in a single line"): one line of short tabs, so the boxes get the room.
+          A <div>, never a <nav>: the app stretches every button inside a nav to the full width, which made eight lines of it. */}
+      <div className="dash-pform-strip" role="group" aria-label="Sections of the form">
         {BLOCKS.map(block=>{
           const fields=block.fields.filter(one=>one.length===3).map(one=>one[0] as Field);
           const bad=fields.filter(field=>wrong[field]||dupOf(field)?.stop).length,blank=fields.filter(field=>need(field)&&!filled(field,typed[field]||'')).length;
-          return <button type="button" key={block.title} className={bad?'bad':blank?'miss':'ok'} onClick={()=>blockAt.current[block.title]?.scrollIntoView?.({behavior:'smooth',block:'start'})}>{block.title}{bad?` · ${bad} to correct`:blank?` · ${blank} missing`:' ✓'}</button>;})}
-        {lic&&<button type="button" className={lic.expired?'bad':licMissing.length?'miss':'ok'} onClick={()=>blockAt.current.licence?.scrollIntoView?.({behavior:'smooth',block:'start'})}>Driving licence{lic.expired?' · expired':licMissing.length?` · ${licMissing.length} missing`:' ✓'}</button>}
+          const full=block.title+(bad?` · ${bad} to correct`:blank?` · ${blank} missing`:' ✓');
+          return <button type="button" key={block.title} className={bad?'bad':blank?'miss':'ok'} aria-label={full} title={full} onClick={()=>blockAt.current[block.title]?.scrollIntoView?.({behavior:'smooth',block:'start'})}>{SHORT[block.title]||block.title}<b>{bad||blank||'✓'}</b></button>;})}
+        {lic&&(()=>{const full='Driving licence'+(lic.expired?' · expired':licMissing.length?` · ${licMissing.length} missing`:' ✓');
+          return <button type="button" className={lic.expired?'bad':licMissing.length?'miss':'ok'} aria-label={full} title={full} onClick={()=>blockAt.current.licence?.scrollIntoView?.({behavior:'smooth',block:'start'})}>Licence<b>{lic.expired?'expired':licMissing.length||'✓'}</b></button>;})()}
         <label><input type="checkbox" checked={onlyMissing} onChange={event=>setOnlyMissing(event.target.checked)}/>Show only missing</label>
-      </nav>
+      </div>
       {Object.entries(hints).map(([name,words])=><datalist key={name} id={'dash-pform-'+name}>{words.map(word=><option key={word} value={word}/>)}</datalist>)}
       <PersonScans grant={grant} person={person} name={view.person.name} typed={typed} canFill={open&&!view.person.gone} gone={view.person.gone} onCount={setScans}
         onFill={fields=>setTyped(current=>current?{...current,...fields}:current)} onLicence={onLicence}/>

@@ -255,7 +255,7 @@ it('a number another employee already holds stops the change; a shared mobile on
   expect(account.closest('label')!.textContent).toContain('already on CMLL70001 OTHER ONE');
   expect(calls.find(call=>call.body?.action==='check')!.body!.fields).toEqual({accountNo:'40555666777'});
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
-  expect(within(form).getByRole('navigation',{name:'Sections of the form'}).textContent).toContain('Bank details · 1 to correct');
+  expect(within(within(form).getByRole('group',{name:'Sections of the form'})).getByRole('button',{name:'Bank details · 1 to correct'}).className).toBe('bad');
   // Another account: the answer for the old number no longer counts.
   fireEvent.change(account,{target:{value:'40555666778'}});
   expect(account.className).toBe('');expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false);
@@ -269,11 +269,13 @@ it('the strip says what each block still lacks, and Show only missing leaves the
   server({more:{dob:'1990-06-14',fatherName:'RAM SAMPLE',marital:'Married',identMark:'Mole on chin',caste:'OBC'}});panel();
   const form=await screen.findByRole('region',{name:'Employee form'});
   await within(form).findByLabelText(/^Father's name/);
-  const strip=within(form).getByRole('navigation',{name:'Sections of the form'});
+  const strip=within(form).getByRole('group',{name:'Sections of the form'});
+  // One line of short tabs, never a <nav>: the app stretches a nav's buttons to the full width (29 Dec 2026).
+  expect(strip.tagName).toBe('DIV');expect(within(strip).getByRole('button',{name:'Personal ✓'}).textContent).toBe('Personal✓');
   expect(within(strip).getByRole('button',{name:'Personal ✓'}).className).toBe('ok');
   expect(within(strip).getByRole('button',{name:/^Bank details · 4 missing$/}).className).toBe('miss');
   fireEvent.click(within(strip).getByLabelText('Show only missing'));
-  expect(within(form).queryByLabelText(/^Father's name/)).toBeNull();expect(within(form).queryByText('Personal')).toBeNull();
+  expect(within(form).queryByLabelText(/^Father's name/)).toBeNull();expect(within(form).queryByRole('heading',{name:'Personal'})).toBeNull();
   expect(within(form).queryByLabelText(/^PAN/)).toBeNull();expect(within(form).getByLabelText(/^Bank name/)).toBeTruthy();
   // A box that is filled stays while it is a change of this form.
   fireEvent.change(within(form).getByLabelText(/^Bank name/),{target:{value:'State Bank'}});
