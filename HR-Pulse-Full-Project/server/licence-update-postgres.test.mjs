@@ -209,8 +209,21 @@ export async function licenceUpdateScenario(pool){
   clock+=61_000;
   const nForm=await pform(naresh);
   assert.deepEqual([nForm.rhr,nForm.waiting,nForm.values.uan],[['Virat Singh'],null,'']);
+  /* 29 Dec 2026 (person-scans.mjs): Send OTP waits for the Aadhaar card scan and, for a driver or operator, the driving licence scan.
+     Without them the change is kept and no OTP goes out; once they are uploaded it is sent from the waiting list. */
+  const PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const scansOf=async person=>service.personScans(editor,new URLSearchParams({person}));
+  const uploadScans=async person=>{const now=await scansOf(person);
+    for(const kind of ['AADHAAR',...(now.licence?['DL_FRONT','DL_BACK']:[])])await service.personScanSave(editor,{person,kind,file:{name:kind.toLowerCase()+'.png',data:PNG}});
+    assert.deepEqual((await scansOf(person)).missing,[],'the scans are on record');};
+  assert.ok((await scansOf(naresh)).missing.includes('Aadhaar card scan'));
   const keptN=await psave(editor,{person:naresh,line:nForm.line,form:nForm.form,send:true,fields:{uan:'100200300400',refType:'Walk-in',refName:'Self'}});
-  assert.ok(keptN.waiting&&keptN.batch?.id,'kept, and its OTP asked');
+  assert.ok(keptN.waiting&&!keptN.batch,'kept, and no OTP while the scans are missing');
+  assert.match(keptN.notSent,/CMPL104 Naresh Uike: Aadhaar card scan/);
+  await assert.rejects(psave(editor,{action:'send',ids:[keptN.id]}),{status:409});
+  await uploadScans(naresh);await uploadScans(id(103));
+  keptN.batch=(await psave(editor,{action:'send',ids:[keptN.id]})).batches[0];
+  assert.ok(keptN.batch?.id,'the scans uploaded: its OTP asked');
   clock+=1_000;
   const kForm=await pform(id(103)),keptK=await psave(editor,{person:id(103),line:kForm.line,form:kForm.form,fields:{uan:'100200300401'}});
   assert.ok(keptK.waiting&&!keptK.batch,'kept only');
@@ -243,7 +256,7 @@ export async function licenceUpdateScenario(pool){
   assert.equal((await service.personForm(editor,new URLSearchParams({waiting:'1'}))).rows.length,0);
   await assert.rejects(service.personForm(majriHr,new URLSearchParams({waiting:'1'})),/Edit on Employee Master/);
   const formAudit=(await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='personForm' GROUP BY 1")).rows;
-  assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1});
+  assert.deepEqual(Object.fromEntries(formAudit.map(row=>[row.action,row.n])),{PERSON_FORM_KEPT:2,PERSON_FORM_OTP_REQUEST:2,PERSON_FORM_SAVED:1,PERSON_FORM_OTP_ACCEPTED:1,PERSON_FORM_REMOVED:1,PERSON_SCAN_UPLOADED:6});
   /* A junior's change (owner, 22–23 Dec 2026): the Site HR's OTP first, the Site HR can send it back with a reason, then the RHR's OTP saves it. */
   const junior={...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},stageOf=async rid=>(await pool.query('SELECT stage,status,note FROM hr_person_form_requests WHERE id=$1',[rid])).rows[0];
   clock+=61_000;
