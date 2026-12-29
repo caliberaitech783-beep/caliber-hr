@@ -10,6 +10,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import type {HeldAsset} from './EmployeeMasterAssets';
+import EmployeeDocumentViewer,{DOCUMENTS_BLOCK} from './EmployeeDocumentViewer';
 import './employee-view.css';
 
 export type ViewItem={key:string;label:string;value:string;/** how many different values the line holds for it */multi?:number};
@@ -31,6 +32,8 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
   const [error,setError]=useState('');
   const [assets,setAssets]=useState<HeldAsset[]>();
   const [assetsError,setAssetsError]=useState('');
+  /* Document Checklist (owner, 29 Dec 2026): a filled document opens with the details to check it against. */
+  const [viewing,setViewing]=useState<number>();
   const closeButton=useRef<HTMLButtonElement>(null);
   const block=blocks[open]??blocks[0];
 
@@ -57,7 +60,7 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
   useEffect(()=>{
     closeButton.current?.focus({preventScroll:true});
     // Escape closes the window, unless Smart Print or a menu of its own is open on top of it.
-    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!document.querySelector('.smart-print-backdrop,.sp-menu-popover'))close.current();};
+    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!document.querySelector('.smart-print-backdrop,.sp-menu-popover,.edv-veil'))close.current();};
     document.addEventListener('keydown',key);
     return ()=>document.removeEventListener('keydown',key);
   },[]);
@@ -79,6 +82,8 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
   const items=block?.items??[];
   const filled=items.filter(item=>item.value).length;
   const listed=items.filter(item=>show==='all'||(show==='filled')===Boolean(item.value));
+  const documents=(blocks.find(entry=>entry.name===DOCUMENTS_BLOCK)?.items??[]).filter(item=>item.value).map(item=>({label:item.label,file:item.value}));
+  const codes=[...new Set([employee.employeeId,details?.joined?.code].filter((code):code is string=>!!code))];
   const origin=employee.source==='joining'||details?.source==='joining'
     ?'Joined through HR Pulse: these are the joining form’s details.'
     :details?.joined?`Joined through HR Pulse (joining form ${details.joined.code}, ${details.joined.status}), listed with its Excel line: the joining form’s details, the Excel line’s where the form has none.`
@@ -131,12 +136,15 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
             </table>:<p className="ev-none">No company asset is with this employee.</p>)}
           </> : <>
             {listed.length ? <dl>{listed.map(item=><div key={item.key}><dt>{item.label}</dt>
-              <dd className={item.value?'':'blank'}>{item.value||'— not filled'}
+              <dd className={item.value?'':'blank'}>{item.value&&block.name===DOCUMENTS_BLOCK
+                ?<button type="button" className="ev-doc" aria-label={`View ${item.label}`} onClick={()=>setViewing(documents.findIndex(entry=>entry.label===item.label))}>{item.value}<b>View</b></button>
+                :item.value||'— not filled'}
                 {item.multi&&<span className="ev-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{item.multi} values</span>}</dd></div>)}</dl>
               : <p className="ev-none">{!items.length?'Nothing on record in this block.':show==='blank'?'Nothing is missing in this block.':'Nothing is filled in this block.'}</p>}
           </>}
         </div>}
       </div>
     </div>
+    {viewing!==undefined&&viewing>=0&&documents.length>0&&<EmployeeDocumentViewer codes={codes} name={employee.name} grant={grant} documents={documents} start={viewing} blocks={blocks} onClose={()=>setViewing(undefined)}/>}
   </div>;
 }
