@@ -145,7 +145,7 @@ test('fresh database migration and 10,000-employee register stay within the API 
     await pool.query(`ALTER TABLE hr_employee_master_register ADD COLUMN IF NOT EXISTS version integer DEFAULT 1,
       ADD COLUMN import_key text UNIQUE,ADD COLUMN created_by text;
       CREATE TABLE hr_audit(actor text,action text,kind text,detail jsonb)`);
-    const importer=createWorkingHoursImport(pool);
+    const importer=createWorkingHoursImport(pool,{approve:async()=>({})});
     const input={siteCode:'SITE-A',rows:[
       {employeeId:'CMPL01000',name:'Excel name spelling',hours:12,details:{department:'Must not overwrite'}},
       {employeeId:'CMLL50001',name:'New Excel Employee',hours:8,details:{department:'Workshop',designation:'Mechanic'}},

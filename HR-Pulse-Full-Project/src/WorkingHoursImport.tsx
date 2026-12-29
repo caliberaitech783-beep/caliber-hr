@@ -1,3 +1,4 @@
+import DirectorApproval,{type ExcelApproval,type ExcelProof} from './DirectorApproval';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api} from './api';
 import {readWorkingHoursSheets, type WorkingHoursEntry, type WorkingHoursProblem} from '../server/working-hours-sheet.mjs';
@@ -8,7 +9,7 @@ import './smart-print.css';
 /* Preview the Employee ID-matched hour updates and new employees before saving. */
 type HeldLine = {employeeId:string;name:string;sheet:string;row:number;hours:string;detail:string};
 type HeldKey = 'notFound'|'twoLines'|'twoHours';
-type Result = {
+type Result = ExcelApproval & {
   added?:number;duplicates?:number;addedList?:{employeeId:string;name:string;site:string;hours:string}[];siteOptions?:{code:string;label:string}[];
   applied:boolean;rows:number;people:number;updated:number;same:number;registerLines:number;joinedEmployees:number;
   held:Record<HeldKey,number>;lists:Record<HeldKey,HeldLine[]>;listLimit:number;
@@ -53,7 +54,7 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
     if (!element || !preview) return;
     if (typeof element.showModal==='function' && !element.open) element.showModal(); else element.open = true;
   },[preview]);
-  const send = (entries:WorkingHoursEntry[],apply:boolean,siteCode:string) => api<Result>(grant,'employee-master-working-hours','POST',{apply,siteCode,rows:entries});
+  const send = (entries:WorkingHoursEntry[],apply:boolean,siteCode:string,proof:ExcelProof={},file="") => api<Result>(grant,'employee-master-working-hours','POST',{apply,siteCode,rows:entries,...proof,...(file?{file}:{})});
 
   async function choose(file:File) {
     setBusy(true); setError(''); setPreview(undefined);
@@ -63,18 +64,19 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
       if (!sheets.entries.length) throw new Error('No Employee ID with working hours was found in this file.');
       const selectedSite=siteCode||(sites.length===1?sites[0].code:'');
       setSearch('');setFilters([]);setUnticked(new Set());
-      setPreview({siteCode:selectedSite,file:file.name,...sheets,all:sheets.entries,result:await send(sheets.entries,false,selectedSite)});
+      setPreview({siteCode:selectedSite,file:file.name,...sheets,all:sheets.entries,result:await send(sheets.entries,false,selectedSite,{},file.name)});
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to read the working hours file.');
     } finally { setBusy(false); }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the file handed over, once
   useEffect(()=>{if(pick)void choose(pick);},[pick]);
-  async function update() {
+  async function update(proof:ExcelProof) {
     if (!preview || busy) return;
     setBusy(true); setError('');
     try {
-      const result = await send(preview.entries,true,preview.siteCode);
+      const result = await send(preview.entries,!proof.requestOtp,preview.siteCode,proof,preview.file);
+      if(proof.requestOtp)return result;
       close();
       const leftOut=new Set(preview.all.map(entry=>idKey(entry.employeeId))).size-new Set(preview.entries.map(entry=>idKey(entry.employeeId))).size;
       onDone(`Working Hours updated for ${count(result.updated)} employee${result.updated===1?'':'s'}. ${count(result.added||0)} new employee${result.added===1?'':'s'} added. ${count(result.same)} already had the same hours. Existing employees not in the file were kept unchanged.`+(leftOut?` ${count(leftOut)} Employee ID${leftOut===1?' was':'s were'} left out by the filters.`:''));
@@ -85,7 +87,7 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
   async function changeSite(next:string){
     if(!preview||busy)return;
     setBusy(true);setError('');
-    try {setPreview({...preview,siteCode:next,result:await send(preview.entries,false,next)});}
+    try {setPreview({...preview,siteCode:next,result:await send(preview.entries,false,next,{},preview.file)});}
     catch(error){setError(error instanceof Error?error.message:'Unable to preview this site.');}
     finally{setBusy(false);}
   }
@@ -93,7 +95,7 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
   async function check(){
     if(!preview||busy)return;
     setBusy(true);setError('');
-    try {setPreview({...preview,entries:chosenEntries,result:await send(chosenEntries,false,preview.siteCode)});}
+    try {setPreview({...preview,entries:chosenEntries,result:await send(chosenEntries,false,preview.siteCode,{},preview.file)});}
     catch(error){setError(error instanceof Error?error.message:'Unable to check the chosen lines.');}
     finally{setBusy(false);}
   }
@@ -130,7 +132,7 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
         <div className="stp-row">
           <button type="button" disabled={busy} onClick={()=>tick(shown,true)}>Tick all shown</button>
           <button type="button" disabled={busy} onClick={()=>tick(shown,false)}>Untick all shown</button>
-          <button type="button" className="primary" disabled={busy||!stale||!chosenEntries.length} onClick={()=>void check()}>Check chosen lines</button>
+          <button type="button" className="primary" disabled={busy||(!stale&&!error)||!chosenEntries.length} onClick={()=>void check()}>Check chosen lines</button>
         </div>
         <div className="stp-preview stp-preview-scroll"><table>
           <thead><tr><th><span className="sr-only">Apply</span></th>{lineColumns.map(column=><th key={column.key}>{column.label}</th>)}</tr></thead>
@@ -185,9 +187,7 @@ export default function WorkingHoursImport({grant,disabled,onDone,siteCode='',si
       {error && <p role="alert" className="error">{error}</p>}
       <div className="form-actions">
         <button type="button" disabled={busy} onClick={close}>Cancel</button>
-        <button type="button" className="primary" disabled={busy||stale||!(result.updated+(result.added||0))} onClick={()=>void update()}>
-          {busy?'Updating…':`Apply ${count(result.updated)} update${result.updated===1?'':'s'} and ${count(result.added||0)} addition${result.added===1?'':'s'}`}
-        </button>
+        <DirectorApproval preview={preview} busy={busy} stale={stale} submit={update}/>
       </div>
     </dialog>}
   </>;

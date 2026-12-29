@@ -285,3 +285,9 @@ dialog.em-del{width:min(960px,calc(100vw - 32px));max-height:min(88vh,820px)}
 .lc-drop button,.lc-foot button{padding:7px 14px;border:1px solid #cfc5e2;border-radius:10px;background:#fff;color:#522e90;font-weight:600;cursor:pointer}
 .lc-foot{display:flex;justify-content:flex-end;gap:8px}
 .lc-foot .lc-save{display:inline-flex;align-items:center;gap:6px;background:#522e90;border-color:#522e90;color:#fff}.lc-foot .lc-save:disabled{opacity:.6}.lc-foot svg{width:15px;height:15px}
+
+.em-edit:disabled,.ev-head button:disabled{opacity:.5;cursor:not-allowed}
+.excel-approval{flex:1 1 320px;padding:14px;border:1px solid #9360ce55;border-radius:12px;background:#9761c80c;text-align:left;white-space:normal}
+.excel-approval p{margin:6px 0 10px}
+.excel-approval button{margin:6px 8px 0 0}
+.excel-approval input{max-width:12em;letter-spacing:.22em}

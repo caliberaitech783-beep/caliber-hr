@@ -27,7 +27,7 @@ const serve=(file?:(type:string)=>unknown)=>vi.mocked(api).mockImplementation(as
   return {name:'Aarif Mohammad',sources:[],source:'joining'} as never;
 });
 const open=async()=>{
-  render(<EmployeeView employee={person} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onEdit={()=>{}} onAssets={()=>{}}/>);
+  render(<EmployeeView employee={person} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onAssets={()=>{}}/>);
   fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
 };
 beforeEach(()=>{vi.mocked(api).mockReset();files.length=0;URL.createObjectURL=vi.fn(()=>'blob:doc');URL.revokeObjectURL=vi.fn();});
@@ -139,7 +139,7 @@ it('an employee with two codes is asked for both at the same time, and the first
     if(text.includes('CMLL22832'))throw Error('Document not found');
     return {name:'from-joining-form.jpeg',mime:'image/jpeg',content:btoa('x')} as never;
   });
-  render(<EmployeeView employee={{...person,source:undefined}} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onEdit={()=>{}} onAssets={()=>{}}/>);
+  render(<EmployeeView employee={{...person,source:undefined}} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onAssets={()=>{}}/>);
   await screen.findByText(/Joined through HR Pulse \(joining form CMPL22832/);
   fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
   fireEvent.click(screen.getByRole('button',{name:'View Aadhaar (masked display)'}));
@@ -175,7 +175,7 @@ const withScans=(documents:unknown[],file?:(kind:string)=>unknown)=>vi.mocked(ap
   return {name:'Sample Driver',sources:[]} as never;
 });
 const openExcel=async(blocks=lines,who=excel)=>{
-  render(<EmployeeView employee={who} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onEdit={()=>{}} onAssets={()=>{}}/>);
+  render(<EmployeeView employee={who} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onAssets={()=>{}}/>);
   fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
 };
 

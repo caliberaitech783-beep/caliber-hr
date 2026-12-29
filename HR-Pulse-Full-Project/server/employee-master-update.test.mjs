@@ -92,7 +92,7 @@ test('the preview matches by Employee ID, holds what it cannot place and writes 
 
 test('apply writes the changed fields only, one audit line per line with before and after, in one transaction', async()=>{
   const {pool,statements} = database();
-  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI',apply:true,file:'Majri.xlsx'});
+  const result = await createEmployeeMasterUpdate(pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI',apply:true,file:'Majri.xlsx'});
   assert.equal(result.applied,true);
   assert(statements.some(({sql})=>sql.startsWith('LOCK TABLE')));
   const update = statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
@@ -180,7 +180,7 @@ test('Import Salary Details changes salary fields only, never the name, and adds
     {employeeId:'CMLL106',site:'Majri OB',sheet:'Salary Details',row:5,values:{name:'JOINED MAN',salaryScheme:'HPC'}},
     {employeeId:'CMLL107',site:'Majri OB',sheet:'Salary Details',row:6,values:{name:'NEW MAN',salaryScheme:'HPC'}},
   ];
-  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:salaryRows,siteCode:'WCL-MAJRI',apply:true,file:'salary.xlsx'});
+  const result = await createEmployeeMasterUpdate(pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(admin,{section:'salary',rows:salaryRows,siteCode:'WCL-MAJRI',apply:true,file:'salary.xlsx'});
   assert.deepEqual([result.updated,result.added,result.held.otherName,result.held.joined,result.held.notFound],[2,0,1,1,1]);
   assert.match(result.lists.notFound[0].detail,/Not in Employee Master/);
   const update = statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
@@ -205,7 +205,7 @@ test('a contract sheet\'s "Non-HPC Salary" is read as NON-HPC', () => {
 // Owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once".
 test('one file updates Joining & Personal, Job & Posting, Salary and Bank Details together', async()=>{
   const {pool,statements} = database();
-  const result = await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,file:'all.xlsx',rows:[
+  const result = await createEmployeeMasterUpdate(pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,file:'all.xlsx',rows:[
     {employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR',designation:'FITTER',salaryScheme:'HPC',skill:'B',accountNo:'40721809015',ifscCode:'sbin0000504',
       'source:DATEOFBIRTH':'01-01-1990','source:AADHAARNO':'1234 5678 9012','source:PANNO':'wrong'}},
     {employeeId:'CMLL107',sheet:'S',row:3,values:{name:'NEW MAN',accountNo:'123','source:GENDER':'Male'}},
@@ -225,7 +225,7 @@ test('what a download sends back unchanged changes nothing, and a bank file chan
   const current = {accountNo:'99',ifscCode:'SBIN0000504',skill:'Workman','source:AADHAARNO':'XXXX 9012','source:PANNO':'N/A'};
   assert.deepEqual(lineChanges(current,{...current},hours),{changes:[],ignored:[]});
   const {pool,statements} = database();
-  await createEmployeeMasterUpdate(pool).updateEmployeeMasterFromExcel(admin,{section:'bank',apply:true,rows:[{employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR',bankName:'SBI','source:PAYMENTMODE':'BANK'}}]});
+  await createEmployeeMasterUpdate(pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(admin,{section:'bank',apply:true,rows:[{employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR',bankName:'SBI','source:PAYMENTMODE':'BANK'}}]});
   const patch = JSON.parse(statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register')).params[0])[0];
   assert.deepEqual(patch.patch,{bankName:'SBI',sourceOverrides:{PAYMENTMODE:'BANK'}});
   assert.equal(patch.detail.source,'Import Bank Details from Excel');
@@ -264,7 +264,7 @@ test('a heading no column reads is pointed by hand: to a column, or kept as a co
 
 test('a column kept as its own is saved as an Edit and as a workbook value of the line, so the column is listed', async()=>{
   const {pool,statements} = database();
-  const service = createEmployeeMasterUpdate(pool), extra = [{key:'GATEPASSNO',label:'GATE PASS NO'}];
+  const service = createEmployeeMasterUpdate(pool,{approve:async()=>({})}), extra = [{key:'GATEPASSNO',label:'GATE PASS NO'}];
   const row = {employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR','source:GATEPASSNO':'GP-1'}};
   const result = await service.updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,full:true,file:'gate.xlsx',extra,rows:[row]});
   assert.deepEqual(result.updatedList[0].changes,[{field:'source:GATEPASSNO',label:'GATE PASS NO',from:'',to:'GP-1'}]);
@@ -328,4 +328,50 @@ test('the check lists the mandatory boxes each employee of the file will still b
     const got = await none.updateEmployeeMasterFromExcel(admin,{rows,siteCode:'WCL-MAJRI'});
     assert.equal(got.mandatory,undefined);assert.equal(got.mandatoryList,undefined);
   }
+});
+
+test('Director approval binds the checked rows, uploader and actual changes, then permits one import',async()=>{
+  const {pool,statements}=database(),db=await pool.connect(),query=db.query;
+  const messages=[];
+  let batch,expired=false,connected=false;
+  db.query=async(sql,args)=>{
+    if(sql.includes('FROM hr_telegram_accounts'))return {rows:connected?args[0].map(actor=>({actor})):[]};
+    if(sql.includes('INSERT INTO hr_telegram_outbox'))messages.push(args);
+    if(sql.includes('INSERT INTO hr_excel_approvals')){
+      batch={id:args[1],plan_hash:args[2],otp_hash:args[3],wrong:0};
+      return {rows:[{expires_at:new Date(Date.now()+900000)}]};
+    }
+    if(sql.includes('FROM hr_excel_approvals')&&sql.includes('FOR UPDATE')){
+      assert.match(sql,/wrong<5 AND expires_at>clock_timestamp/);
+      return {rows:!expired&&batch.otp_hash&&batch.wrong<5&&batch.id===args[1]?[batch]:[]};
+    }
+    if(sql.includes('SET wrong=wrong+1'))return {rows:[{wrong:++batch.wrong}]};
+    if(sql.includes('SET otp_hash=NULL'))batch.otp_hash=null;
+    return query(sql,args);
+  };
+  const {updateEmployeeMasterFromExcel:run}=createEmployeeMasterUpdate(pool);
+  const file={rows:rows.slice(0,1),file:'changes.xlsx'};
+  const {planHash}=await run(admin,file);
+  const ask={...file,planHash,requestOtp:true};
+  await assert.rejects(run(admin,{...file,apply:true}),/Director OTP/);
+  await assert.rejects(run(admin,ask),/No Director/);
+  connected=true;
+  const {approvalId}=await run(admin,ask);
+  assert.deepEqual(messages.map(m=>m[1]).sort(),['manishchadda','mohitchadda','rohitkarade']);
+  assert.ok(messages.every(m=>m[3]==='mt'&&m[2].includes('hr-test')&&m[2].includes('Designation')));
+  const otp=messages[0][2].match(/OTP (\d{6})/)[1];
+  const verify={...file,planHash,approvalId,otp,apply:true};
+  await assert.rejects(run(admin,{...verify,rows:rows.slice(0,2)}),/Check the selected/);
+  await assert.rejects(run({...admin,actor:'other'},verify),/Check the selected/);
+  expired=true;
+  await assert.rejects(run(admin,verify),/expired/);
+  expired=false;
+  await assert.rejects(run(admin,{...verify,otp:'000000'}),/4 attempts/);
+  assert.equal(statements.some(s=>s.sql.includes('UPDATE hr_employee_master_register')),false);
+  assert.equal((await run(admin,verify)).updated,1);
+  await assert.rejects(run(admin,verify),/expired/);
+  const replacement=await run(admin,ask);
+  for(let i=0;i<5;i++)await assert.rejects(run(admin,{...verify,approvalId:replacement.approvalId,otp:'000000'}),/Director OTP/);
+  assert.equal(batch.wrong,5);
+  await assert.rejects(run(admin,{...verify,approvalId:replacement.approvalId,otp:messages.at(-1)[2].match(/OTP (\d{6})/)[1]}),/expired/);
 });

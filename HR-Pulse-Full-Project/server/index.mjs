@@ -149,8 +149,16 @@ const releaseFile = await readFile(new URL('./release.json',import.meta.url),'ut
   if(error.code!=='ENOENT')throw error;
   return '{}';
 });
+// Restrict the one-time Telegram test to this production release window. No public trigger.
+const otpDelivery = {};
+if(process.env.WEBSITE_SITE_NAME==='hr-api-cmll-783' && JSON.parse(releaseFile).commit &&
+   Date.now()>=Date.parse('2026-12-29T13:25:00Z') && Date.now()<Date.parse('2026-12-29T16:00:00Z')){
+  otpDelivery.status='checking';
+  void import('./otp-delivery-check.mjs').then(m=>m.checkOtpDelivery(pool,otpDelivery))
+    .catch(()=>{otpDelivery.status='error';});
+}
 const server = createApi({ query: sql => pool.query(sql), service, authenticate,
-  startupChecks:{recordCopy:recordCopy.status,auditTrail:auditTrailCheck,employeeDocuments:documentIndexCheck,employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
+  startupChecks:{...(otpDelivery.status?{otpDelivery}:{}),recordCopy:recordCopy.status,auditTrail:auditTrailCheck,employeeDocuments:documentIndexCheck,employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 void applyMajriNonHpcSalaryMigration(pool).then(migration=>{

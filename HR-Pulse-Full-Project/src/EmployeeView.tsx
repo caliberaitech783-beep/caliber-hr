@@ -23,13 +23,13 @@ type Show='all'|'filled'|'blank';
 type Scan={kind:string;documentType:string;title:string;name:string;by:string;at:string;joiningNewer:boolean};
 const same=(a:string,b:string)=>a.toLowerCase().replace(/[^a-z0-9]/g,'')===b.toLowerCase().replace(/[^a-z0-9]/g,'');
 const day=(iso:string)=>{const at=new Date(iso);return Number.isNaN(at.getTime())?'':at.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};
-type Props={employee:Person;blocks:ViewBlock[];tone:string;accent?:string;grant:string;onClose:()=>void;onEdit:()=>void;onAssets:()=>void};
+type Props={employee:Person;blocks:ViewBlock[];tone:string;accent?:string;grant:string;onClose:()=>void;onAssets:()=>void};
 
 const COLUMNS=[{key:'block',label:'Block'},{key:'detail',label:'Detail'},{key:'entry',label:'Entry'}];
 const initials=(name:string)=>name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 const assetLine=(asset:HeldAsset)=>[asset.makeModel||asset.name,asset.serial,asset.issuedOn&&`since ${asset.issuedOn}`].filter(Boolean).join(' · ');
 
-export default function EmployeeView({employee,blocks:given,tone,accent,grant,onClose,onEdit,onAssets}:Props){
+export default function EmployeeView({employee,blocks:given,tone,accent,grant,onClose,onAssets}:Props){
   const [open,setOpen]=useState(0);
   const [show,setShow]=useState<Show>('all');
   const [details,setDetails]=useState<Details>();
@@ -132,12 +132,12 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
             {employee.status&&<span className={`em-status tone-${tone}`}><i aria-hidden="true"/>{employee.status}</span>}</p>
         </div>
         <div className="ev-actions">
-          <button type="button" onClick={onEdit}>Edit</button>
+          <button type="button" disabled title="Use HR Analytics with RHR OTP">Edit</button>
           <button type="button" className="ev-close" ref={closeButton} onClick={onClose}>Close details</button>
         </div>
       </div>
       <div className="ev-bar">
-        <span>{error ? 'Record origin unavailable.' : origin} View is read only; press Edit to change a detail.</span>
+        <span>{error ? 'Record origin unavailable.' : origin} Use HR Analytics with RHR OTP for individual corrections.</span>
         <SmartPrintToolbar title={`Employee details – ${employee.name}`} subtitle={[employee.employeeId,employee.site].filter(Boolean).join(' · ')}
           list="employee-master-view" columns={COLUMNS} read={printRows} accent={accent}/>
       </div>
@@ -174,7 +174,7 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
                 ?documents.filter(entry=>entry.label===item.label).map(entry=><button type="button" className="ev-doc" key={entry.scan||'form'} title={entry.note}
                     aria-label={`View ${entry.title||item.label}`} onClick={()=>setViewing(documents.indexOf(entry))}>{entry.scan&&entry.title?<i>{entry.title.replace(/^.*\((.*)\)$/,'$1')}</i>:null}{entry.file}{entry.scan&&<em>Form scan</em>}<b>View</b></button>)
                 :item.value||'— not filled'}
-                {item.multi&&<span className="ev-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{item.multi} values</span>}</dd></div>)}</dl>
+                {item.multi&&<span className="ev-multi" title="This line holds more than one value for this detail. Review the values before requesting a correction.">{item.multi} values</span>}</dd></div>)}</dl>
               : <p className="ev-none">{!items.length?'Nothing on record in this block.':show==='blank'?'Nothing is missing in this block.':'Nothing is filled in this block.'}</p>}
           </>}
         </div>}

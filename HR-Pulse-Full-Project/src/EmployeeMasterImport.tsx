@@ -1,3 +1,4 @@
+import DirectorApproval,{type ExcelApproval,type ExcelProof} from './DirectorApproval';
 import {useMemo, useRef, useState, useEffect} from 'react';
 import {Upload} from 'lucide-react';
 import {api} from './api';
@@ -15,7 +16,7 @@ import {readWorkingHoursWorkbook} from './WorkingHoursImport';
 type Change = {field:string;label:string;from:string;to:string};
 type Held = {employeeId:string;name:string;sheet:string;row:number;detail:string};
 type HeldKey = 'twoValues'|'twoLines'|'otherSite'|'otherName'|'joined'|'notFound';
-type Result = {
+type Result = ExcelApproval & {
   applied:boolean;rows:number;people:number;updated:number;added:number;same:number;
   updatedList:{employeeId:string;name:string;site:string;sheet:string;row:number;changes:Change[]}[];
   addedList:{employeeId:string;name:string;site:string;department:string;designation:string}[];
@@ -135,13 +136,26 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
   }
   const updates = preview?.updatedList.filter(line=>!offUpdates.has(idKey(line.employeeId))).length ?? 0;
   const additions = preview?.addedList.filter(line=>onNew.has(idKey(line.employeeId))).length ?? 0;
-  async function save() {
+  const selection=useMemo(()=>({result:{updated:updates,added:additions}}),[updates,additions,preview,offUpdates,onNew]);
+  async function save(proof:ExcelProof) {
     if (!read||!preview) return;
     const chosen = new Set([...preview.updatedList.map(line=>idKey(line.employeeId)).filter(id=>!offUpdates.has(id)),...onNew]);
     const rows = read.entries.filter(entry=>chosen.has(idKey(entry.employeeId)));
     if (!rows.length) { setError('Tick at least one line to save.'); return; }
-    setBusy('Saving…');setError('');
-    try { setFinal(await send({apply:true,full:true,siteCode:site,file:file!.name,rows,extra:read.extra}));setStep(3); }
+    setBusy(proof.requestOtp?'Requesting OTP…':'Saving…');setError('');
+    const body={full:true,siteCode:site,file:file!.name,rows,extra:read.extra};
+    try {
+      if(proof.requestOtp){
+        const checked=await send({...body,apply:false});
+        const selected=(list:{employeeId:string}[])=>list.filter(line=>chosen.has(idKey(line.employeeId)));
+        if(JSON.stringify(checked.updatedList)!==JSON.stringify(selected(preview.updatedList))||
+           JSON.stringify(checked.addedList)!==JSON.stringify(selected(preview.addedList)))
+          throw new Error('The selected changes are out of date. Press Back, then Next to check them again.');
+        const sent=await send({...body,apply:false,requestOtp:true,planHash:checked.planHash});
+        return {...sent,planHash:checked.planHash};
+      }
+      setFinal(await send({...body,...proof,apply:true}));setStep(3);
+    }
     catch (error) { setError(error instanceof Error?error.message:'Employee Master could not be updated.'); }
     finally { setBusy(''); }
   }
@@ -276,8 +290,8 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
         {step>0&&step<3 ? <button type="button" disabled={Boolean(busy)} onClick={()=>{setError('');setStep(step-1);}}>Back</button> : <span/>}
         {step===0 && <button type="button" className="primary" disabled={Boolean(busy)||!file} onClick={()=>file?.hourWise?hourWise():setStep(1)}>Next</button>}
         {step===1 && <button type="button" className="primary" disabled={Boolean(busy)||!read?.entries.length} onClick={()=>void check()}>{busy||'Next'}</button>}
-        {step===2 && <span className="em-imp-save"><small>New people are added only when ticked.</small>
-          <button type="button" className="primary" disabled={Boolean(busy)||!(updates+additions)} onClick={()=>void save()}>{busy||`Save ${plural(updates,'update')}${additions?` and add ${plural(additions,'new employee')}`:''}`}</button></span>}
+        {step===2 && (updates ? <DirectorApproval preview={selection} busy={Boolean(busy)} stale={false} submit={save}/> :
+          <button type="button" className="primary" disabled={Boolean(busy)||!additions} onClick={()=>void save({})}>{busy||`Add ${plural(additions,'new employee')}`}</button>)}
         {step===3 && <button type="button" className="primary" onClick={close}>Close</button>}
       </div>
     </dialog>}

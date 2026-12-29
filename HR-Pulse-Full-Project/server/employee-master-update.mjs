@@ -1,3 +1,4 @@
+import {excelApproval} from './excel-approval.mjs';
 // Update Employee Master from Excel (owner, 1 Dec 2026: "I need to update the employee master according to this
 // sheet", Majri OB's 336 contract employees; "Yes, build option 1"). Rows are matched by Employee ID
 // (CMPL123 = CMLL123 = 123). An existing line takes the file's work details; a blank or unreadable cell never
@@ -169,7 +170,7 @@ async function importHeadings(pool, profile, headings) {
   return {canPoint,headings:saved};
 }
 
-export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null}={}) {
+export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null,approve=excelApproval}={}) {
   return {
     async updateEmployeeMasterFromExcel(profile, input) {
       if (input?.headings!==undefined) return importHeadings(pool,profile,input.headings);
@@ -297,6 +298,10 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
         const notInFile = site ? register.filter(item=>item.site_code===site.code&&!sent.has(employeeNumber(item.employee_id)))
           .map(item=>({employeeId:item.employee_id||'',name:item.name,status:text(item.data?.status)})) : [];
 
+        const approval=await approve(db,profile,input,{kind:'employee-master:'+section,updates:updates.length,added:additions,
+          sites:updates.map(u=>u.site),columns:updates.flatMap(u=>u.changes.map(c=>c.label)),
+          changes:updates.map(({id,employeeId,site,changes,joined})=>({id,employeeId,site,changes,joined}))});
+        if (input.requestOtp) return approval;
         if (apply) {
           // The Excel line takes what the joining form did not (JOINED_WRITES went to the form above).
           const own = update => update.joined ? update.changes.filter(change=>!JOINED_WRITES[change.field]) : update.changes;
@@ -339,7 +344,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
 
         const fieldCounts = {};
         for (const update of updates) for (const change of update.changes) fieldCounts[change.field]=(fieldCounts[change.field]||0)+1;
-        return {applied:apply,rows:rows.length,people:byNumber.size,duplicates:rows.length-byNumber.size,updated:updates.length,added:additions.length,same:unchanged,
+        return {...approval,applied:apply,rows:rows.length,people:byNumber.size,duplicates:rows.length-byNumber.size,updated:updates.length,added:additions.length,same:unchanged,
           fieldCounts,updatedList:updates.slice(0,limit).map(({id:_,overrides:__,fresh:___,joined,...update})=>({...update,...(joined?{joiningForm:true}:{})})),
           addedList:additions.slice(0,limit).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,department:item.data.department,designation:item.data.designation})),
           held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,limit)])),

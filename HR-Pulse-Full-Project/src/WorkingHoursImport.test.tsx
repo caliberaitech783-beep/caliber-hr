@@ -31,6 +31,7 @@ it('shows what the hour-wise Excel will change, then updates Working Hours only 
     if (url.endsWith('/employee-master-working-hours')) {
       const input = JSON.parse(String(options?.body));
       posts.push(input);
+      if(input.requestOtp)return Response.json({approvalId:'batch',sentTo:['Manish Chadda'],expires:new Date(Date.now()+900000).toISOString()});
       return Response.json(answer(input.apply));
     }
     return Response.json({rows:[{id:'employee-1',name:'FIRST MAN',employeeId:'CMLL1408',site:'Majri OB',workingHours:'12 hours'}],total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:true});
@@ -42,7 +43,7 @@ it('shows what the hour-wise Excel will change, then updates Working Hours only 
   fireEvent.change(screen.getByLabelText('Update Working Hours from Excel'),{target:{files:[hourWiseFile()]}});
   const dialog = await screen.findByRole('dialog',{name:'Update Working Hours'},{timeout:10000});
   // Only the Employee ID, the name and the hours left the browser, and nothing was saved yet.
-  expect(posts).toEqual([{apply:false,siteCode:'WCL-MAJRI',rows:[
+  expect(posts).toEqual([{apply:false,file:'ALL SITES HOUR WISE FILE.xlsx',siteCode:'WCL-MAJRI',rows:[
     {sheet:'MAJRI OB',row:2,employeeId:'CMPL1408',name:'FIRST MAN',hours:'12 hours'},
     {sheet:'MAJRI OB',row:3,employeeId:'CMPL1203',name:'SECOND MAN',hours:'8 hours'},
     {sheet:'GOURI POUNI OB',row:2,employeeId:'CMLL20287',name:'THIRD MAN',hours:'11 hours'}]}]);
@@ -53,10 +54,14 @@ it('shows what the hour-wise Excel will change, then updates Working Hours only 
   expect(dialog).toHaveTextContent('Updated by Employee ID, name written differently: 1');
   expect(dialog).toHaveTextContent('Employee Master: SECAND MAN');
   expect(dialog).not.toHaveTextContent('A different name on this Employee ID');
-  fireEvent.click(within(dialog).getByRole('button',{name:'Apply 2 updates and 0 additions'}));
-  await waitFor(()=>expect(posts).toHaveLength(2));
-  expect(posts[1].apply).toBe(true);
-  expect(posts[1].rows).toEqual(posts[0].rows);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Send Director OTP'}));
+  const code=await within(dialog).findByLabelText('Director OTP');
+  expect(posts.at(-1)).toMatchObject({apply:false,requestOtp:true});
+  fireEvent.change(code,{target:{value:'123456'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Verify & apply'}));
+  await waitFor(()=>expect(posts).toHaveLength(3));
+  expect(posts[2].apply).toBe(true);
+  expect(posts[2].rows).toEqual(posts[0].rows);
   expect(await screen.findByText(/Working Hours updated for 2 employees\. 0 new employees added\. 0 already had the same hours\./)).toBeInTheDocument();
 },20000);
 
@@ -64,6 +69,7 @@ it('previews additions after choosing a site and enables apply when no existing 
   const posts:{apply:boolean;siteCode:string;rows:unknown[]}[]=[],done=vi.fn();
   vi.stubGlobal('fetch',vi.fn(async(_url:string,options?:RequestInit)=>{
     const input=JSON.parse(String(options?.body));posts.push(input);
+      if(input.requestOtp)return Response.json({approvalId:'batch',sentTo:['Manish Chadda'],expires:new Date(Date.now()+900000).toISOString()});
     return Response.json({applied:input.apply,rows:3,people:3,updated:0,same:2,added:input.siteCode?1:0,duplicates:0,
       held:{notFound:input.siteCode?0:1,twoLines:0,twoHours:0},lists:{notFound:[],twoLines:[],twoHours:[]},listLimit:300,
       siteOptions:[{code:'WCL-MAJRI',label:'Majri OB'},{code:'WCL-SASTI',label:'Sasti OB'}],
@@ -89,6 +95,7 @@ it('imports working hours with filter: only the chosen Employee IDs are checked 
     if (url.endsWith('/employee-master-working-hours')) {
       const input = JSON.parse(String(options?.body));
       posts.push(input);
+      if(input.requestOtp)return Response.json({approvalId:'batch',sentTo:['Manish Chadda'],expires:new Date(Date.now()+900000).toISOString()});
       return Response.json({applied:input.apply,rows:input.rows.length,people:input.rows.length,updated:input.rows.length,same:0,registerLines:1,joinedEmployees:0,
         held:{notFound:0,twoLines:0,twoHours:0},listLimit:300,lists:{notFound:[],twoLines:[],twoHours:[]}});
     }
@@ -111,17 +118,21 @@ it('imports working hours with filter: only the chosen Employee IDs are checked 
   // Search the Majri sheet: its two IDs are chosen, and CMLL1408 on the Gouri sheet comes with CMPL1408.
   fireEvent.change(within(dialog).getByRole('searchbox'),{target:{value:'majri'}});
   expect(within(dialog).getByText(/2 Employee IDs chosen · 2 of 4 lines shown/)).toBeInTheDocument();
-  expect(within(dialog).getByRole('button',{name:/^Apply \d+ updates?/})).toBeDisabled();
+  expect(within(dialog).getByRole('button',{name:/Send Director OTP/})).toBeDisabled();
   fireEvent.click(within(dialog).getByRole('checkbox',{name:'Apply CMPL1203 SECOND MAN'}));
   fireEvent.click(within(dialog).getByRole('button',{name:'Check chosen lines'}));
   await waitFor(()=>expect(posts).toHaveLength(2));
   expect(posts[1]).toMatchObject({apply:false});
   expect(posts[1].rows.map(row=>`${row.sheet} ${row.employeeId}`)).toEqual(['MAJRI OB CMPL1408','GOURI POUNI OB CMLL1408']);
 
-  fireEvent.click(await within(dialog).findByRole('button',{name:'Apply 2 updates and 0 additions'}));
-  await waitFor(()=>expect(posts).toHaveLength(3));
-  expect(posts[2].apply).toBe(true);
-  expect(posts[2].rows).toEqual(posts[1].rows);
+  fireEvent.click(await within(dialog).findByRole('button',{name:'Send Director OTP'}));
+  const code=await within(dialog).findByLabelText('Director OTP');
+  expect(posts.at(-1)).toMatchObject({apply:false,requestOtp:true});
+  fireEvent.change(code,{target:{value:'123456'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Verify & apply'}));
+  await waitFor(()=>expect(posts).toHaveLength(4));
+  expect(posts[3].apply).toBe(true);
+  expect(posts[3].rows).toEqual(posts[1].rows);
   await waitFor(()=>expect(done).toHaveBeenCalledWith(expect.stringContaining('2 Employee IDs were left out by the filters.')));
 },20000);
 

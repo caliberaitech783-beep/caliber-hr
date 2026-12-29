@@ -44,7 +44,8 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
     const body = JSON.parse(String(options?.body));
     posts.push(body);
     if (body.headings) return Response.json({canPoint:true,headings:[]});
-    return Response.json(answer(body.apply,body.rows));
+    if(body.requestOtp)return Response.json({approvalId:'test',sentTo:['Director'],expires:new Date(Date.now()+900000).toISOString()});
+    return Response.json({...answer(body.apply,body.rows),planHash:'checked'});
   }));
   const files: Blob[] = [];
   vi.spyOn(URL,'createObjectURL').mockImplementation(blob=>{files.push(blob as Blob);return 'blob:x';});
@@ -96,7 +97,7 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
   expect(box.getByRole('checkbox',{name:'Update CMLL101 Asha Verma'})).toBeChecked();
   expect(box.getByText('Designation: HELPER → Tyre Helper')).toBeVisible();
   expect(box.getByText('Aadhaar No. *: (blank) → 452188301234')).toBeVisible();
-  expect(box.getByRole('button',{name:'Save 1 update'})).toBeEnabled();
+  expect(box.getByRole('button',{name:'Send Director OTP'})).toBeEnabled();
   fireEvent.click(tiles.getByRole('button',{name:/Held/}));
   expect(box.getByText('Another name on this Employee ID in Employee Master: Employee Master: MAHESH PATIL')).toBeVisible();
   expect(box.getByText('No Employee ID on this row')).toBeVisible();
@@ -104,12 +105,16 @@ it('one window, four steps: columns, an unknown heading pointed by hand, new peo
   const add = box.getByRole('checkbox',{name:'Add CMLL102 Ravi Meshram'});
   expect(add).not.toBeChecked();
   fireEvent.click(add);
-  fireEvent.click(box.getByRole('button',{name:'Save 1 update and add 1 new employee'}));
+  fireEvent.click(box.getByRole('button',{name:'Send Director OTP'}));
 
+  const code=await box.findByLabelText('Director OTP');
+  expect(posts[4]).toMatchObject({apply:false,requestOtp:true,planHash:'checked'});
+  fireEvent.change(code,{target:{value:'123456'}});
+  fireEvent.click(box.getByRole('button',{name:'Verify & apply'}));
   // Only the ticked Employee IDs are saved; the held line is not sent.
-  await waitFor(()=>expect(posts).toHaveLength(4));
-  expect(posts[3]).toMatchObject({apply:true,siteCode:'WCL-MAJRI',extra:[]});
-  expect((posts[3].rows as {employeeId:string}[]).map(row=>row.employeeId)).toEqual(['CMLL101','CMLL102']);
+  await waitFor(()=>expect(posts).toHaveLength(6));
+  expect(posts[5]).toMatchObject({apply:true,approvalId:'test',otp:'123456',planHash:'checked',siteCode:'WCL-MAJRI',extra:[]});
+  expect((posts[5].rows as {employeeId:string}[]).map(row=>row.employeeId)).toEqual(['CMLL101','CMLL102']);
 
   // Step 4: what was saved, and the held lines as an Excel with the reason.
   const saved = within(await box.findByRole('group',{name:'What was saved'}));
@@ -135,7 +140,8 @@ it('a site login sees an unknown heading as not read; a remembered heading is re
     const body = JSON.parse(String(options?.body));
     posts.push(body);
     if (body.headings) return Response.json({canPoint:false,headings:[{key:'GATEPASSNO',heading:'GATE PASS NO',target:'other'},{key:'WORKERTYPE',heading:'Worker type',target:'category'}]});
-    return Response.json(answer(body.apply,body.rows));
+    if(body.requestOtp)return Response.json({approvalId:'test',sentTo:['Director'],expires:new Date(Date.now()+900000).toISOString()});
+    return Response.json({...answer(body.apply,body.rows),planHash:'checked'});
   }));
   render(<EmployeeMasterImport grant={'a'.repeat(43)} sites={sites} onDone={vi.fn()} onHourWise={vi.fn()}/>);
   fireEvent.click(screen.getByRole('button',{name:'Import'}));

@@ -69,7 +69,7 @@ const figures = result => ({rows:result.rows,people:result.people,updated:result
 
 test('the preview says what would change and writes nothing', async()=>{
   const {pool,statements} = database({register,joined});
-  const result = await createWorkingHoursImport(pool).importEmployeeWorkingHours(admin,{rows});
+  const result = await createWorkingHoursImport(pool,{approve:async()=>({})}).importEmployeeWorkingHours(admin,{rows});
   assert.equal(result.applied,false);
   assert.deepEqual(figures(result),expected);
   assert.equal(result.lists.notFound[0].employeeId,'CMPL999');
@@ -89,11 +89,11 @@ test('new IDs are added once at the selected site while existing IDs change hour
     {employeeId:'CMPL00999',name:'New Person',hours:8,details:{department:'Workshop',designation:'Mechanic',aadhaar:'must-not-store'}},
     {employeeId:'CMLL999',name:'New Person',hours:'8 hrs'},
   ]};
-  const preview=await createWorkingHoursImport(pool).importEmployeeWorkingHours(admin,input);
+  const preview=await createWorkingHoursImport(pool,{approve:async()=>({})}).importEmployeeWorkingHours(admin,input);
   assert.equal(preview.added,1);assert.equal(preview.updated,1);assert.equal(preview.duplicates,1);
   assert(!statements.some(({sql})=>/^\s*(INSERT|UPDATE|DELETE)/.test(sql)));
   statements.length=0;
-  const result=await createWorkingHoursImport(pool).importEmployeeWorkingHours(admin,{...input,apply:true});
+  const result=await createWorkingHoursImport(pool,{approve:async()=>({})}).importEmployeeWorkingHours(admin,{...input,apply:true});
   assert.equal(result.added,1);
   const insert=statements.find(({sql})=>sql.startsWith('INSERT INTO hr_employee_master_register'));
   const [person]=JSON.parse(insert.params[0]);
@@ -128,7 +128,7 @@ test('numeric hours under an explicit heading are supported without reading priv
 
 test('the update writes Working Hours only: no line is added, removed or moved and no other field is touched', async()=>{
   const {pool,statements} = database({register,joined});
-  const result = await createWorkingHoursImport(pool).importEmployeeWorkingHours(admin,{rows,apply:true});
+  const result = await createWorkingHoursImport(pool,{approve:async()=>({})}).importEmployeeWorkingHours(admin,{rows,apply:true});
   assert.equal(result.applied,true);
   assert.deepEqual(figures(result),expected);
   const writes = statements.filter(({sql})=>/^\s*(UPDATE|INSERT|DELETE)/i.test(sql));
@@ -165,4 +165,13 @@ test('one register line takes Working Hours on Edit, and nothing but 8 to 12 hou
   await service.updateEmployeeMasterRegister(admin,id,{version:1,changes:{workingHours:'12 hrs'}});
   assert.deepEqual(writes,[{workingHours:'12 hours'}]);
   await assert.rejects(service.updateEmployeeMasterRegister(admin,id,{version:1,changes:{workingHours:'7'}}),/8, 9, 10, 11 or 12 hours/);
+});
+
+test('hour-wise files cannot bypass Director approval',async()=>{
+  const {pool}=database({register,joined});
+  const {importEmployeeWorkingHours:run}=createWorkingHoursImport(pool);
+  const input={rows:[{employeeId:register[0].employee_id,hours:register[0].hours==='8 hours'?12:8}]};
+  const {planHash,updated}=await run(admin,input);
+  assert.ok(updated);
+  await assert.rejects(run(admin,{...input,apply:true,planHash}),/Director OTP/);
 });

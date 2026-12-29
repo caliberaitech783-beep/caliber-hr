@@ -74,6 +74,12 @@ ON CONFLICT(kind,code) DO NOTHING;
 UPDATE hr_records SET name='Dudhichua OB East',updated_at=now() WHERE kind='sites' AND code='NCL-DUDE' AND name<>'Dudhichua OB East';
 UPDATE hr_records SET name='Dudhichua OB West',updated_at=now() WHERE kind='sites' AND code='NCL-DUDW' AND name<>'Dudhichua OB West';
 
+-- One current Director approval per uploader. Consumption commits with the employee changes.
+CREATE TABLE IF NOT EXISTS hr_excel_approvals(
+ actor text PRIMARY KEY, id uuid NOT NULL UNIQUE, plan_hash text NOT NULL, otp_hash text,
+ requested_at timestamptz NOT NULL, expires_at timestamptz NOT NULL, wrong integer NOT NULL DEFAULT 0
+);
+
 INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
 SELECT source.id::uuid,'sites',source.code,source.name,
  jsonb_build_object('code',source.code,'name',source.name,'companyId',company.id::text,'clientId','','regionId',region.id::text,'state',source.state,'district','','address','','siteType',source.site_type),

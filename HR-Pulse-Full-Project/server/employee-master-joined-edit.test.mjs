@@ -145,7 +145,7 @@ function updatePool({joined=form(),refuse=null}={}) {
     if (refuse) throw Object.assign(new Error(refuse),{status:400});
     joinedWrites.push({id,version,office});
   };
-  return {statements,joinedWrites,service:createEmployeeMasterUpdate({connect:async()=>db,query:async()=>({rows:[]})},{writeJoined})};
+  return {statements,joinedWrites,service:createEmployeeMasterUpdate({connect:async()=>db,query:async()=>({rows:[]})},{writeJoined,approve:async()=>({})})};
 }
 const file = [{employeeId:'CMPL18535',site:'Dudhichua OB East',sheet:'S',row:2,values:{
   name:'BANSH KUMAR PATEL',designation:'TIPPER DRIVER',weeklyOff:'Monday',salaryScheme:'NON-HPC',email:'bansh@example.com',category:'DRIVER'}}];

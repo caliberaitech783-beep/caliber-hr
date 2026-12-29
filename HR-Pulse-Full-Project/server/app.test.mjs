@@ -223,3 +223,13 @@ test('Probation Evaluation answers through the API: sign-in first, then the regi
   assert.deepEqual(seen,[['vinod','CMLL1001'],['vinod','save']]);
  });
 });
+
+test('Employee Master refuses direct edit and the former bank upload even for an old client',async()=>{
+  await withSignedInApi({},async url=>{
+    for (const [path,method] of [['employee-master-register/10000000-0000-4000-8000-000000000001','PATCH'],['employee-master-bank-details','POST']]) {
+      const response=await fetch(url+'/api/'+path,{method,headers:{...grant,'Content-Type':'application/json'},body:'{}'});
+      assert.equal(response.status,403);
+      assert.match((await response.json()).error,/OTP/);
+    }
+  });
+});

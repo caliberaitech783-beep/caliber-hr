@@ -306,11 +306,11 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(documents&&['GET','POST'].includes(req.method))result=await service.holidayDocuments(profile,url.searchParams,req.method==='POST'?await body(req):undefined);
       else if(employeeDocuments&&['GET','POST'].includes(req.method))result=await service.employeeDocuments(profile,url.searchParams,req.method==='POST'?await body(req):undefined);
       else if(employeeMasterRegister&&req.method==='GET')result=employeeMasterRegister[1]
-        ?await service.employeeMasterRegisterDetails(profile,employeeMasterRegister[1],url.searchParams.get('edit')==='1')
+        ?await service.employeeMasterRegisterDetails(profile,employeeMasterRegister[1],false)
         :await service.employeeMasterRegister(profile,url.searchParams,token);
-      else if(employeeMasterRegister?.[1]&&req.method==='PATCH')result=await service.updateEmployeeMasterRegister(profile,employeeMasterRegister[1],await body(req,64_000));
+      else if(employeeMasterRegister?.[1]&&req.method==='PATCH')return send(403,{error:'Direct editing is disabled. Use HR Analytics with RHR OTP.'});
       else if(employeeMasterRegister&&!employeeMasterRegister[1]&&req.method==='POST')result=await service.importEmployeeMasterRegister(profile,(await body(req,36_000_000)).rows);
-      else if(employeeBankDetails&&req.method==='POST')result=await service.importEmployeeBankDetails(profile,(await body(req,12_000_000)).rows);
+      else if(employeeBankDetails&&req.method==='POST')return send(403,{error:'Use Employee Master > Import > Update existing employees with Director OTP.'});
       else if(messMaster&&req.method==='GET')result=await service.messMaster(profile);
       else if(messMaster&&req.method==='POST')result=await service.saveMessMaster(profile,await body(req,200_000));
       else if(salaryHeads&&req.method==='GET')result=await service.salaryHeads(profile,url.searchParams);

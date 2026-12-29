@@ -1,3 +1,4 @@
+import {excelApproval} from './excel-approval.mjs';
 // Match Excel rows by Employee ID. Update existing hours only; add unknown IDs
 // with Excel work details and an explicitly selected, permitted site.
 import {randomUUID,createHash} from 'node:crypto';
@@ -31,7 +32,7 @@ async function access(db, profile) {
   return siteIds(db, profile);
 }
 
-export function createWorkingHoursImport(pool) {
+export function createWorkingHoursImport(pool,{approve=excelApproval}={}) {
   return {
     // Preview never writes. Apply updates hours and inserts new IDs in one transaction.
     async importEmployeeWorkingHours(profile, input) {
@@ -49,7 +50,7 @@ export function createWorkingHoursImport(pool) {
         const lock = apply ? ' FOR UPDATE' : '';
         const register = (await db.query(`SELECT id,name,site_name AS site,data->>'employeeId' AS employee_id,COALESCE(data->>'workingHours','') AS hours
           FROM hr_employee_master_register WHERE ($1::uuid[] IS NULL OR site_id=ANY($1)) AND ${isEmployeeEntry}${lock}`,[scope])).rows;
-        const joined = (await db.query(`SELECT e.id,e.name,e.code AS employee_id,COALESCE(e.data->'officeData'->>$2,'') AS hours
+        const joined = (await db.query(`SELECT e.id,e.name,e.code AS employee_id,(SELECT name FROM hr_records site WHERE site.id::text=e.data->>'siteId' AND site.kind='sites') AS site,COALESCE(e.data->'officeData'->>$2,'') AS hours
           FROM hr_records e WHERE e.kind='employees' AND e.status IN ('ACTIVE','APPROVED','INACTIVE')
           AND ($1::text[] IS NULL OR e.data->>'siteId'=ANY($1::text[]))${lock}`,[scope?scope.map(String):null,WORKING_HOURS_FIELD])).rows;
         const index = list => { const map = new Map(); for (const line of list) { const number = employeeNumber(line.employee_id); if (number) (map.get(number) || map.set(number,[]).get(number)).push(line); } return map; };
@@ -84,10 +85,14 @@ export function createWorkingHoursImport(pool) {
           const other = row.name && targets.find(target=>text(target.name) && !samePerson(target.name,row.name));
           if (other) nameDiffers.push(line(row,`Employee Master: ${other.name}`));
           let changed = false;
-          for (const target of inRegister) if (workingHoursNumber(target.hours) !== workingHoursNumber(row.hours)) { registerWrites.push({id:target.id,hours:row.hours}); changed = true; }
-          for (const target of inJoined) if (workingHoursNumber(target.hours) !== workingHoursNumber(row.hours)) { joinedWrites.push({id:target.id,hours:row.hours}); changed = true; }
+          for (const target of inRegister) if (workingHoursNumber(target.hours) !== workingHoursNumber(row.hours)) { registerWrites.push({id:target.id,hours:row.hours,from:target.hours,site:target.site,employeeId:target.employee_id}); changed = true; }
+          for (const target of inJoined) if (workingHoursNumber(target.hours) !== workingHoursNumber(row.hours)) { joinedWrites.push({id:target.id,hours:row.hours,from:target.hours,site:target.site,employeeId:target.employee_id}); changed = true; }
           if (changed) updated++; else same++;
         }
+        const changes=[...registerWrites,...joinedWrites];
+        const approval=await approve(db,profile,input,{kind:'working-hours',updates:updated,added:additions,
+          sites:changes.map(c=>c.site),columns:['Working hours'],changes});
+        if (input.requestOtp) return approval;
         if (apply) {
           for(let offset=0;offset<additions.length;offset+=500){
             await db.query(`INSERT INTO hr_employee_master_register(id,import_key,site_id,site_code,site_name,name,data,created_by)
@@ -97,24 +102,24 @@ export function createWorkingHoursImport(pool) {
           }
           for (let offset = 0; offset < registerWrites.length; offset += 1000) {
             await db.query(`UPDATE hr_employee_master_register r SET data=r.data||jsonb_build_object('workingHours',e.hours),version=r.version+1
-              FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,hours text) WHERE r.id=e.id`,[JSON.stringify(registerWrites.slice(offset,offset+1000))]);
+              FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,hours text) WHERE r.id=e.id`,[JSON.stringify(registerWrites.slice(offset,offset+1000).map(({id,hours})=>({id,hours})))]);
           }
           for (let offset = 0; offset < joinedWrites.length; offset += 1000) {
             await db.query(`UPDATE hr_records r SET data=jsonb_set(
                 CASE WHEN jsonb_typeof(r.data->'officeData')='object' THEN r.data ELSE jsonb_set(r.data,'{officeData}','{}'::jsonb) END,
                 ARRAY['officeData',$2::text],to_jsonb(e.hours)),version=r.version+1,updated_by=$3,updated_at=now()
               FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,hours text) WHERE r.id=e.id AND r.kind='employees'`,
-              [JSON.stringify(joinedWrites.slice(offset,offset+1000)),WORKING_HOURS_FIELD,profile.actor]);
+              [JSON.stringify(joinedWrites.slice(offset,offset+1000).map(({id,hours})=>({id,hours}))),WORKING_HOURS_FIELD,profile.actor]);
           }
           if (registerWrites.length || joinedWrites.length || additions.length) {
             await db.query("INSERT INTO hr_audit (actor,action,kind,detail) VALUES ($1,'WORKING_HOURS_IMPORT','employeeMasterRegister',$2)",
-              [profile.actor,{fields:['workingHours'],people:updated,registerLines:registerWrites.length,joinedEmployees:joinedWrites.length,
+              [profile.actor,{fields:['workingHours'],changes,people:updated,registerLines:registerWrites.length,joinedEmployees:joinedWrites.length,
                 same,added:additions.length,siteCode:site?.code||'',notFound:held.notFound.length,twoLines:held.twoLines.length,twoHours:held.twoHours.length,nameDiffers:nameDiffers.length}]);
           }
           await db.query('COMMIT');
         } else await db.query('ROLLBACK');
         const counts = Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length]));
-        return {applied:apply,added:additions.length,addedList:additions.slice(0,LIST_LIMIT).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,hours:item.data.workingHours})),duplicates:rows.length-byNumber.size,siteOptions:siteOptions.map(item=>({code:item.code,label:item.name})),rows:rows.length,people,updated,same,registerLines:registerWrites.length,joinedEmployees:joinedWrites.length,
+        return {...approval,applied:apply,added:additions.length,addedList:additions.slice(0,LIST_LIMIT).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,hours:item.data.workingHours})),duplicates:rows.length-byNumber.size,siteOptions:siteOptions.map(item=>({code:item.code,label:item.name})),rows:rows.length,people,updated,same,registerLines:registerWrites.length,joinedEmployees:joinedWrites.length,
           held:counts,lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,LIST_LIMIT)])),
           nameDiffers:nameDiffers.length,nameDiffersList:nameDiffers.slice(0,LIST_LIMIT),listLimit:LIST_LIMIT};
       } catch (error) {

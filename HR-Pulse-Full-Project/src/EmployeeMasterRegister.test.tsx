@@ -36,65 +36,6 @@ it('pins Employee ID and row actions while Serial No and Name scroll',async()=>{
   }
 });
 
-it('shows every displayed source column in Edit, saves overrides, and refreshes the register',async()=>{
-  let name = 'Before edit';
-  const fetchMock = vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') {
-      const input = JSON.parse(String(options.body));
-      expect(url).toMatch(/\/employee-master-register\/employee-1$/);
-      expect(input).toEqual({version:4,changes:{aFormNo:'AF-009',name:'After edit'},sourceChanges:{NOMINEENAME:'New Nominee'}});
-      name = input.changes.name;
-      return Response.json({saved:true});
-    }
-    const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name,version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL001',aFormNo:'AF-001',bankName:'SBI'},sourceColumns:[{key:'NOMINEENAME',label:'Nominee Name'}],sourceValues:{NOMINEENAME:'Old Nominee'}});
-    return Response.json({rows:[{id:'employee-1',name,employeeId:'CMLL001',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
-  });
-  vi.stubGlobal('fetch',fetchMock);
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Before edit'}));
-  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  const input = await within(dialog).findByLabelText('Name');
-  expect(input).toHaveValue('Before edit');
-  const aFormNo=within(dialog).getByLabelText('A-Form No');
-  expect(aFormNo).toHaveValue('AF-001');
-  expect(within(dialog).getByLabelText('Bank Name')).toHaveValue('SBI');
-  const nominee=within(dialog).getByLabelText('Nominee Name');
-  expect(nominee).toHaveValue('Old Nominee');
-  fireEvent.change(aFormNo,{target:{value:'AF-009'}});
-  fireEvent.change(input,{target:{value:'After edit'}});
-  fireEvent.change(nominee,{target:{value:'New Nominee'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  expect(await screen.findByText('Employee details saved.')).toBeVisible();
-  expect(await screen.findByRole('button',{name:'Edit details for After edit'})).toBeVisible();
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
-// Owner, 23 Nov 2026: an employee is created, edited and deleted only in HR Pulse. Edit › Remove this line is gone
-// (21 Dec 2026): an employee is deleted by the RHR with the owners' OTP (EmployeeDelete.test.tsx).
-it('saves the leaving date, and Edit has no Remove, even when an older server says the login may remove',async()=>{
-  const sent:unknown[] = [];
-  const sites = [{code:'WCL-SASTI',label:'Sasti OB'}];
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') {
-      sent.push(JSON.parse(String(options.body)));
-      return Response.json({saved:true});
-    }
-    if (url.endsWith('?edit=1')) return Response.json({name:'Sample left',version:4,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL002',status:'LEFT'},canRemove:true});
-    return Response.json({rows:[{id:'employee-2',name:'Sample left',employeeId:'CMLL002',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Sample left'}));
-  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  const date = await within(dialog).findByLabelText('Leaving date (when Status is LEFT)');
-  expect(within(dialog).queryByRole('button',{name:'Remove this line'})).toBeNull();
-  expect(within(dialog).queryByLabelText('Why it is removed')).toBeNull();
-  fireEvent.change(date,{target:{value:'2026-11-20'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  expect(await screen.findByText('Employee details saved.')).toBeVisible();
-  expect(sent).toEqual([{version:4,changes:{leavingDate:'2026-11-20'}}]);
-});
-
 it('shows populated Employee Master fields and exports every source column for the full filtered report',async()=>{
   const first = {id:'1',employeeId:'CMLL001',aFormNo:'AF-001',name:'First employee',site:'Sasti OB',bankName:'SBI',ifscCode:'SBIN0001234',accountNo:'00123',branch:'Sasti',sourceValues:{PAYMENTMODE:'BANK',NOMINEENAME:'Parent One'}};
   const last = {id:'51',employeeId:'CMLL051',aFormNo:'AF-051',name:'Later & employee',site:'Sasti OB',bankName:'BOI',ifscCode:'BKID0000001',accountNo:'00456',branch:'Nagpur'};
@@ -261,7 +202,7 @@ it('puts a merged column on its tab with the "2 values" mark, omits unmapped hea
   expect(sections.queryByRole('button',{name:/Other imported columns/})).toBeNull();
 });
 
-it('gives an Edit action to employees who joined through HR Pulse',async()=>{
+it('disables Edit for imported and joined employees',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
     if (url.includes('/employee-master-register/joined-1')) return Response.json({name:'New Joiner',source:'joining',sources:[],fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver'}});
     return Response.json({rows:[
@@ -270,8 +211,8 @@ it('gives an Edit action to employees who joined through HR Pulse',async()=>{
     ],total:2,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:false});
   }));
   render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  expect(await screen.findByRole('button',{name:'Edit details for Imported One'})).toBeInTheDocument();
-  expect(screen.getByRole('button',{name:'Edit details for New Joiner'})).toBeInTheDocument();
+  expect(await screen.findByRole('button',{name:'Edit details for Imported One'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Edit details for New Joiner'})).toBeDisabled();
   expect(screen.queryByText('Joining form')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'View details for New Joiner'}));
   expect(await screen.findByText(/Joined through HR Pulse: these are the joining form’s details\./)).toBeInTheDocument();
@@ -319,102 +260,7 @@ it('View shows the details block wise, as the tabs of the list hold them',async(
   expect(asked.some(url=>url.includes('/asset-management/person'))).toBe(false);
   fireEvent.click(blocks.getByRole('button',{name:/Assets/}));
   expect(await view.findByRole('cell',{name:'AST-0412'})).toBeVisible();
-  // Edit opens the Edit window of the same person.
-  fireEvent.click(view.getByRole('button',{name:'Edit'}));
-  expect(screen.queryByRole('dialog',{name:'Sample Driver'})).toBeNull();
-  await waitFor(()=>expect(asked.some(url=>url.endsWith('/employee-master-register/line-1?edit=1'))).toBe(true));
-});
-
-// Owner, 18 Dec 2026 (CMLL22675: Edit only said "This employee joined through HR Pulse…"): "give this edit option
-// enabled in employee master", then "still unable to edit site office make everything editable in employee master".
-// The dialog opens and saves on the joining form; only the Employee ID (and the Non-HPC fixed salary box) is greyed.
-it('edits everything of an employee who joined through HR Pulse and has no Excel line',async()=>{
-  let saved:unknown;
-  const sites=[{code:'WCL-MAJRI',label:'Majri OB'},{code:'CMLL-CO',label:'Nagpur Corporate Office'}];
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') { saved=JSON.parse(String(options.body)); return Response.json({saved:true,joiningForm:['Designation *']}); }
-    if (url.endsWith('?edit=1')) return Response.json({name:'New Joiner',version:7,siteCode:'WCL-MAJRI',sites,source:'joining',canRemove:false,
-      fields:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',status:'ACTIVE',salaryScheme:'HPC Rate (Govt daily wage)',skill:'1409'},sourceColumns:[],sourceValues:{},
-      joined:{code:'CMLL22501',status:'ACTIVE',version:7},
-      locked:{employeeId:'The Employee ID is the joining form\'s Employee Code, which cannot be changed.',fixedSalary:'The Non-HPC fixed salary of a joined employee is its Monthly Gross Salary: change that.'}});
-    return Response.json({rows:[{id:'joined-1',name:'New Joiner',employeeId:'CMLL22501',site:'Majri OB',designation:'Tipper Driver',source:'joining'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for New Joiner'}));
-  expect(await screen.findByRole('note',{name:'Joined through HR Pulse'})).toHaveTextContent('Only the Employee ID cannot be changed');
-  expect(screen.getByLabelText(/^Employee ID/)).toBeDisabled();
-  expect(screen.getByLabelText(/^Non-HPC Fixed Salary/)).toBeDisabled();
-  for (const label of [/^Salary Scheme/,/^Skill/,/^Monthly Gross Salary/,/^Status/,/^Weekly Off/,/^Camp \/ Non-Camp/,/^Leaving date/,/^Site \/ Office/]) expect(screen.getByLabelText(label)).toBeEnabled();
-  expect(screen.queryByRole('region',{name:'Remove this line'})).toBeNull();
-  fireEvent.change(screen.getByLabelText(/^Designation/),{target:{value:'Dumper Operator'}});
-  fireEvent.change(screen.getByLabelText(/^Site \/ Office/),{target:{value:'CMLL-CO'}});
-  fireEvent.change(screen.getByLabelText(/^Weekly Off/),{target:{value:'Monday'}});
-  fireEvent.change(screen.getByLabelText(/^Status/),{target:{value:'LEFT'}});
-  fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
-  await waitFor(()=>expect(saved).toEqual({version:7,joinedVersion:7,changes:{designation:'Dumper Operator',status:'LEFT',siteCode:'CMLL-CO',weeklyOff:'Monday'}}));
-});
-
-// Owner, 2 Dec 2026: "add camp/non-camp column in employee master", so the Mess Master reaches the salary of a person
-// with no joining record.
-it('shows Camp / Non-Camp as a column and edits it from a choice',async()=>{
-  let saved:unknown;
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true}); }
-    const sites = [{code:'WCL-MAJRI',label:'Majri OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name:'Ram Kumar',version:2,siteCode:'WCL-MAJRI',sites,fields:{employeeId:'CMPL8812',accommodation:'NonCamp'},sourceColumns:[],sourceValues:{}});
-    return Response.json({rows:[{id:'employee-1',name:'Ram Kumar',employeeId:'CMPL8812',site:'Majri OB',accommodation:'Non-Camp'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Ram Kumar'}));
-  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  const camp = await within(dialog).findByLabelText('Camp / Non-Camp (mess deduction)');
-  expect(camp).toHaveValue('NonCamp');
-  // Owner, 4 Dec 2026: Majri is not a mess-plan site; its ₹102.5 is the Non-Camp HPC rule.
-  expect(within(dialog).queryByLabelText(/Mess Plan/)).toBeNull();
-  const hint = within(dialog).getByRole('status',{name:'Mess deduction'});
-  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:'HPC'}});
-  expect(hint).toHaveTextContent('Mess deduction: ₹102.5 per day (Majri OB · NonCamp · HPC)');
-  fireEvent.change(camp,{target:{value:''}});
-  expect(hint).toHaveTextContent('Choose Camp / Non-Camp: at Majri OB (HPC) Camp ₹205 per day, Non-Camp ₹102.5 per day.');
-  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:''}});
-  fireEvent.change(camp,{target:{value:'Camp'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  expect(await screen.findByText('Employee details saved.')).toBeVisible();
-  expect(saved).toMatchObject({version:2,changes:{accommodation:'Camp'}});
-  const sections = within(screen.getByLabelText('Employee Master detail sections'));
-  fireEvent.click(sections.getByRole('button',{name:/Salary Details/}));
-  expect(await screen.findByRole('columnheader',{name:'CAMP / NON-CAMP'})).toBeVisible();
-  expect(screen.getByText('Non-Camp')).toBeVisible();
-});
-
-// Owner, 2 Dec 2026: "add mess plan column in employee master" (Jayant, Dudhichua).
-it('shows Mess Plan as a column and edits it from the Mess Master plans',async()=>{
-  let saved:unknown;
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true}); }
-    const sites = [{code:'NCL-JAYANT',label:'Jayant OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name:'Shyam Lal',version:5,siteCode:'NCL-JAYANT',sites,fields:{employeeId:'CMPL9001',messPlan:'D113'},sourceColumns:[],sourceValues:{}});
-    return Response.json({rows:[{id:'employee-1',name:'Shyam Lal',employeeId:'CMPL9001',site:'Jayant OB',messPlan:'D113 · ₹113 per day'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Shyam Lal'}));
-  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  const plan = await within(dialog).findByLabelText('Mess Plan');
-  expect(plan).toHaveValue('D113');
-  // Jayant is a mess-plan site: no Camp / Non-Camp box while it is blank.
-  expect(within(dialog).queryByLabelText(/Camp \/ Non-Camp/)).toBeNull();
-  expect(within(dialog).getByRole('status',{name:'Mess deduction'})).toHaveTextContent('Set Salary Scheme to HPC or NON-HPC');
-  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:'HPC'}});
-  expect(within(dialog).getByRole('status',{name:'Mess deduction'})).toHaveTextContent('Mess deduction: ₹113 per day (Jayant OB East · mess plan D113)');
-  fireEvent.change(within(dialog).getByLabelText('Salary Scheme'),{target:{value:''}});
-  expect(within(plan).getByRole('option',{name:'M500 · ₹500 per month (fixed)'})).toBeInTheDocument();
-  fireEvent.change(plan,{target:{value:'M500'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  expect(await screen.findByText('Employee details saved.')).toBeVisible();
-  expect(saved).toMatchObject({version:5,changes:{messPlan:'M500'}});
-  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Salary Details/}));
-  expect(await screen.findByRole('columnheader',{name:'MESS PLAN'})).toBeVisible();
-  expect(screen.getByText('D113 · ₹113 per day')).toBeVisible();
+  expect(view.getByRole('button',{name:'Edit'})).toBeDisabled();
 });
 
 it('the redesign: status chips filter the page and the Export, Import opens its one window, and pages are numbered',async()=>{
@@ -487,36 +333,6 @@ it('the redesign: status chips filter the page and the Export, Import opens its 
   expect(fetchMock.mock.calls.map(([url])=>new URL(String(url))).at(-1)!.searchParams.has('status')).toBe(false);
 },15000);
 
-// Owner, 17 Dec 2026, Bansh Kumar Patel (CMPL18535 in the list, CMLL18535 in View and Edit), "Option 1": a line listed with
-// a joined employee shows the joining form's details in Edit, greys what only the form's own screens change, and says the
-// joining form's details are saved on the joining form (the server checks its version too).
-it('Edit of a line listed with a joined employee greys the joining form\'s own fields and sends its version',async()=>{
-  let saved:Record<string,unknown>|undefined;
-  const sites=[{code:'NCL-DUDE',label:'Dudhichua OB East'}];
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') { saved = JSON.parse(String(options.body)); return Response.json({saved:true,joiningForm:['Designation *']}); }
-    if (url.endsWith('?edit=1')) return Response.json({name:'Bansh Kumar Patel',version:3,siteCode:'NCL-DUDE',sites,
-      fields:{employeeId:'CMLL18535',designation:'Water tanker driver',status:'ACTIVE',salaryScheme:'HPC'},sourceColumns:[],sourceValues:{},
-      joined:{code:'CMLL18535',status:'ACTIVE',version:4},
-      locked:{employeeId:'The Employee ID is the joining form\'s Employee Code, which cannot be changed.',status:'Status of a joined employee changes through the exit, not here.',
-        salaryScheme:'Change the salary under Update Existing Employee › Salary Details.',siteCode:'A site move of a joined employee is an Employee Transfer.'}});
-    return Response.json({rows:[{id:'employee-1',name:'Bansh Kumar Patel',employeeId:'CMLL18535',site:'Dudhichua OB East'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Bansh Kumar Patel'}));
-  const dialog = screen.getByRole('dialog',{name:'Edit employee details'});
-  expect(await within(dialog).findByRole('note',{name:'Joined through HR Pulse'})).toHaveTextContent('joining form CMLL18535, ACTIVE');
-  expect(within(dialog).getByLabelText(/^Employee ID/)).toBeDisabled();
-  expect(within(dialog).getByLabelText(/^Employee ID/)).toHaveValue('CMLL18535');
-  expect(within(dialog).getByLabelText(/^Status/)).toBeDisabled();
-  expect(within(dialog).getByLabelText(/^Salary Scheme/)).toBeDisabled();
-  expect(within(dialog).getByLabelText('Site / Office')).toBeDisabled();
-  const designation = within(dialog).getByLabelText('Designation (joining form)');
-  expect(designation).toBeEnabled();
-  fireEvent.change(designation,{target:{value:'Tipper driver'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  await waitFor(()=>expect(saved).toEqual({version:3,joinedVersion:4,changes:{designation:'Tipper driver'}}));
-});
 
 /* 26 Dec 2026: "add employee status column in Employee Master also". */
 it('shows the automatic Employee Status beside Status on Joining & Personal Details, and says when it was not read',async()=>{
@@ -550,69 +366,4 @@ it('has Leave and Inactive chips of the Employee Status beside the Status chips;
   expect(screen.getByText(/Employee Status Leave/)).toBeInTheDocument();
   fireEvent.click(within(chips).getByRole('button',{name:'All'}));
   await waitFor(()=>expect(asked.at(-1)).not.toContain('employeeStatus'));
-});
-
-/* 26 Dec 2026: "add the same mandatory rule on Employee Master Edit also". Starred and listed only; Save is never stopped by it. */
-it('Edit stars the mandatory boxes of the Column Status file and names the blank ones, without stopping Save',async()=>{
-  const patched:unknown[]=[];
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') {patched.push(JSON.parse(String(options.body)));return Response.json({saved:true});}
-    const sites=[{code:'WCL-SASTI',label:'Sasti OB'}];
-    if (url.endsWith('?edit=1')) return Response.json({name:'Blank Person',version:2,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL009',designation:'',contact:'9876543210',bankName:''},
-      sourceColumns:[{key:'UAN',label:'UAN'},{key:'RESIDENT',label:'Resident'},{key:'PANNO',label:'PAN No.'}],sourceValues:{UAN:'',RESIDENT:'LOCAL',PANNO:''},
-      mandatory:[{label:'Designation',keys:['designation'],also:[]},{label:'Mobile number',keys:['contact','source:MOBILE'],also:[]},{label:'UAN',keys:['source:UAN'],also:[]},
-        {label:'Bank name',keys:['bankName'],also:[]},{label:'Local / Non-local',keys:['source:LOCALNONLOCAL'],also:['source:RESIDENT']},{label:'District',keys:['source:DIST'],also:[]}]});
-    return Response.json({rows:[{id:'e9',name:'Blank Person',employeeId:'CMLL009',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Blank Person'}));
-  const dialog=screen.getByRole('dialog',{name:'Edit employee details'});
-  const blank=()=>within(dialog).getByRole('status',{name:'Mandatory boxes still blank'}).textContent;
-  await within(dialog).findByLabelText(/^Designation/);
-  // Blank: Designation, UAN and Bank name. Mobile is filled; Local / Non-local is read from Resident; District has no box here.
-  expect(blank()).toContain('Mandatory boxes still blank (3): Designation, UAN, Bank name');
-  const starOf=(label:RegExp)=>within(dialog).getByLabelText(label).closest('label')!.querySelector('.req');
-  expect(starOf(/^Designation/)).toBeTruthy();expect(starOf(/^UAN/)).toBeTruthy();expect(starOf(/^Contact/)).toBeTruthy();
-  expect(starOf(/^PAN No\./)).toBeNull();expect(starOf(/^Resident/)).toBeNull();
-  fireEvent.change(within(dialog).getByLabelText(/^Designation/),{target:{value:'Helper'}});
-  expect(blank()).toContain('(2): UAN, Bank name');
-  // Save goes through with mandatory boxes still blank.
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  await waitFor(()=>expect(patched).toEqual([{version:2,changes:{designation:'Helper'}}]));
-});
-
-/* 26 Dec 2026: "make Category in Edit ask for one of the four skills". */
-it('Edit asks Category of an Excel line as one of the four skills; a joined employee is judged by the Skill box',async()=>{
-  const patched:unknown[]=[];let joined=false;
-  vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>{
-    if (options?.method==='PATCH') {patched.push(JSON.parse(String(options.body)));return Response.json({saved:true});}
-    const sites=[{code:'WCL-SASTI',label:'Sasti OB'}],mandatory=[{label:'Category',skill:true,keys:['category'],also:[]}];
-    if (url.endsWith('?edit=1')) return Response.json(joined
-      ?{name:'Form Person',version:1,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL010',category:'Driver',skill:''},mandatory,joined:{code:'CMLL010',status:'ACTIVE',version:3}}
-      :{name:'Line Person',version:2,siteCode:'WCL-SASTI',sites,fields:{employeeId:'CMLL009',category:'Contract'},mandatory});
-    return Response.json({rows:[{id:'e9',name:joined?'Form Person':'Line Person',employeeId:'CMLL009',site:'Sasti OB'}],total:1,pageSize:50,sites,canImport:false});
-  }));
-  const {unmount}=render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Line Person'}));
-  let dialog=screen.getByRole('dialog',{name:'Edit employee details'});
-  const blank=()=>within(dialog).queryByRole('status',{name:'Mandatory boxes still blank'})?.textContent??'';
-  const box=await within(dialog).findByLabelText(/^Category \(skill\)/) as HTMLSelectElement;
-  // "Contract" is on record but is no skill: shown, asked again, and Category is still blank.
-  expect([...box.options].map(option=>option.textContent)).toEqual(['Not set','Contract – not one of the four: choose it here','Highly Skilled','Skilled','Semi-skilled','Unskilled']);
-  expect(box.value).toBe('Contract');expect(blank()).toContain('(1): Category');
-  fireEvent.change(box,{target:{value:'Skilled'}});
-  expect(blank()).toBe('');
-  fireEvent.click(within(dialog).getByRole('button',{name:'Save changes'}));
-  await waitFor(()=>expect(patched).toEqual([{version:2,changes:{category:'Skilled'}}]));
-  unmount();
-  // A joined employee: the Category box is the form's Employee Category and stays a typed box; the skill is the Skill box.
-  joined=true;
-  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
-  fireEvent.click(await screen.findByRole('button',{name:'Edit details for Form Person'}));
-  dialog=screen.getByRole('dialog',{name:'Edit employee details'});
-  const typed=await within(dialog).findByLabelText(/^Category/) as HTMLInputElement;
-  expect(typed.tagName).toBe('INPUT');expect(typed.value).toBe('Driver');
-  expect(blank()).toContain('(1): Category');
-  fireEvent.change(within(dialog).getByLabelText(/^Skill/),{target:{value:'C'}});
-  expect(blank()).toBe('');
 });

@@ -77,7 +77,7 @@ test('Update from Excel saves the Joining Date, replaces an earlier Edit of it a
   assert.deepEqual(preview.updatedList[0].changes.map(c=>[c.field,c.from,c.to]),[['joiningDate','01-05-2019','09-11-2026']]);
   assert.equal(statements.some(({sql})=>/^\s*(UPDATE|INSERT)/i.test(sql)),false,'the preview writes nothing');
   const applied=database(register);
-  await createEmployeeMasterUpdate(applied.pool).updateEmployeeMasterFromExcel(admin,{rows,apply:true,file:'Joining.xlsx'});
+  await createEmployeeMasterUpdate(applied.pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(admin,{rows,apply:true,file:'Joining.xlsx'});
   const updates=applied.statements.filter(({sql})=>sql.includes('UPDATE hr_employee_master_register'));
   assert.equal(updates.length,2);
   const [patch]=JSON.parse(updates[0].params[0]);

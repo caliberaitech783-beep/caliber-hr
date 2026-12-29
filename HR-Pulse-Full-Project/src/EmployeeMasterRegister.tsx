@@ -7,14 +7,9 @@ import {COLUMN_FILTER_EVENT,setColumnSource} from './smartPrint/columnFilter';
 import WorkingHoursImport from './WorkingHoursImport';
 import EmployeeMasterImport from './EmployeeMasterImport';
 import EmployeeMasterExport,{type ExportScope,type ExportTab} from './EmployeeMasterExport';
-import {workingHoursOptions} from '../server/working-hours.mjs';
-import {DEFAULT_MESS_SITES,MESS_PLANS} from './salaryCalc';
-import {messFor,messSiteMatch,messSiteName} from '../server/mess-rule.mjs';
-import {categorySkill,salarySchemeCode} from '../server/salary-classification.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 import {STATUTORY_TAB} from '../server/employee-master-columns.mjs';
-import {skillOf,SKILL_TYPES} from '../server/person-form-fields.mjs';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
@@ -59,36 +54,6 @@ type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSa
   sourceMulti?:Record<string,number>};
 /** A workbook column; tab: the tab of a merged column (server/employee-master-columns.mjs). */
 type SourceColumn = {key:string;label:string;tab?:string};
-type RegisterColumn = typeof columns[number];
-type EditableColumn = Exclude<RegisterColumn,readonly ['region'|'site',string,number]>;
-const editableColumns = columns.filter((column):column is EditableColumn=>column[0]!=='region'&&column[0]!=='site');
-const employeeEditColumns = [editableColumns[0],aFormColumn,...editableColumns.slice(1),
-  ['salaryScheme','Salary Scheme'],['skill','Skill'],['monthlyGrossSalary','Monthly Gross Salary'],['fixedSalary','Non-HPC Fixed Salary'],
-  ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch']] as const;
-type EditField = typeof employeeEditColumns[number][0] | 'siteCode' | 'leavingDate' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff';
-type EditValues = Record<string,string> & Record<EditField,string>;
-type EmployeeEditSnapshot = {
-  name:string;
-  version:number;
-  siteCode:string;
-  fields:Partial<EditValues>;
-  sourceColumns?:{key:string;label:string}[];
-  sourceValues?:Record<string,string>;
-  sites:{code:string;label:string}[];
-  /** The joined employee this line is listed with (owner, 17 Dec 2026, "Option 1"): the joining form's details are saved there. */
-  joined?:{code:string;status:string;version:number};
-  /** Fields only the joining form's own screens change: field → why. */
-  locked?:Record<string,string>;
-  /** A joined employee with no Excel line (owner, 18 Dec 2026): the joining form is the only record. */
-  source?:'joining';
-  /** The mandatory boxes of the Column Status file with the boxes of this window that hold each (26 Dec 2026). Starred and listed only. */
-  mandatory?:{label:string;keys:string[];also:string[];
-    /** Category: filled only by one of the four skills (26 Dec 2026: "make Category in Edit ask for one of the four skills"). */
-    skill?:boolean}[];
-};
-const EDIT_STAR=<b className="req" title="Mandatory in the Employee Master column status file. Listed while blank; it does not stop Save."> *</b>;
-/* What Edit saves on the joining form of a line listed with a joined employee (JOINED_WRITES, server/employee-master-register.mjs). */
-const joinedWrites = new Set(['name','department','designation','category','reportingTo','contact','email','workingHours','aFormNo','bankName','ifscCode','branch','accountNo']);
 type Register = {
   rows:EmployeeRow[];sourceColumns?:SourceColumn[];
   total:number;pageSize:number;sites:{code:string;label:string}[];canImport:boolean;
@@ -107,190 +72,6 @@ const headerKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 const BANK_TAB='Bank Details';
 const DOCUMENTS_TAB='Document Checklist';
 export const employeeMasterTabs=[...employeeUpdateSections.flatMap(section=>section.name===BANK_TAB?[section.name,STATUTORY_TAB]:[section.name]),ASSETS_SECTION];
-
-function useRegisterDialog() {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const element = dialog.current!;
-    if (typeof element.showModal === 'function') element.showModal();
-    else element.open = true;
-    return ()=>{if (typeof element.close === 'function') element.close();};
-  },[]);
-  return dialog;
-}
-
-/* Mess in Edit employee details (owner, 4 Dec 2026, on a Majri line: "why it is showing mess plan (jayant, dudhichua) …
-   i am not getting mess plan 102.5"). A Mess Plan is used only at a mess-plan site (Jayant, Dudhichua); every other site
-   takes its rule by Camp / Non-Camp and the salary scheme (Majri Non-Camp HPC = ₹102.5 a day). The dialog offers the box
-   the line's site uses and says what the salary-details feed will deduct, with the server's own rule (messFor). */
-const rateText=(rate:number|null,per:string)=>rate?`₹${rate} per ${per==='month'?'month (fixed)':'day'}`:'no deduction';
-/* The Mess Master site of the line's site, also under another name of the same mine ("DUDHICHUA OB"; server messSiteMatch). */
-export function messSiteOf(siteLabel:string){const name=messSiteMatch(messSiteName(siteLabel),DEFAULT_MESS_SITES.map(site=>site.site));return DEFAULT_MESS_SITES.find(site=>site.site===name)||null;}
-export function messHint(siteLabel:string,values:{salaryScheme?:string;category?:string;accommodation?:string;messPlan?:string}){
-  const site=messSiteOf(siteLabel);
-  if(!site)return `${siteLabel||'This site'} is not on the Mess Master: no mess deduction.`;
-  const scheme=salarySchemeCode(values.salaryScheme)||(!values.salaryScheme?.trim()&&categorySkill(values.category)?'HPC':'');
-  if(!scheme)return `Set Salary Scheme to HPC or NON-HPC: ${site.site} deducts mess only for those.`;
-  if(site.plans&&!values.messPlan)return `Choose a Mess Plan: ${site.site} deducts mess by plan.`;
-  const duty=scheme==='HPC'?'HPC':'Fixed';
-  if(!site.plans&&!values.accommodation){
-    const rates=(['Camp','NonCamp'] as const).map(category=>{const rule=site.rules.find(r=>r.duty===duty&&r.category===category)||(duty==='Fixed'?site.rules.find(r=>r.duty==='Fixed'):undefined);
-      return `${category==='Camp'?'Camp':'Non-Camp'} ${rule?rateText(rule.rate,rule.per):'no deduction'}`;});
-    return `Choose Camp / Non-Camp: at ${site.site} (${scheme==='HPC'?'HPC':'NON-HPC'}) ${rates.join(', ')}.`;
-  }
-  const mess=messFor({'Salary Type':scheme==='HPC'?'HPC':'NON','Site / Project':site.site,'Accommodation Category':values.accommodation,'Mess Plan':values.messPlan},{sites:DEFAULT_MESS_SITES,plans:MESS_PLANS});
-  if(!mess)return `This Mess Plan is no longer on the Mess Master: no mess deduction.`;
-  return mess.messUnit==='none'?`No mess deduction (${mess.messRule}).`:`Mess deduction: ${rateText(mess.messAmount,mess.messUnit)} (${mess.messRule}).`;
-}
-
-function EmployeeEditDialog({employee,grant,onClose,onSaved}:{
-  employee:Employee;grant:string;onClose:()=>void;onSaved:()=>void;
-}) {
-  const dialog = useRegisterDialog();
-  const [snapshot,setSnapshot] = useState<EmployeeEditSnapshot>();
-  const [values,setValues] = useState<EditValues>();
-  const [original,setOriginal] = useState<EditValues>();
-  const [error,setError] = useState('');
-  const [saving,setSaving] = useState(false);
-  const path = `employee-master-register/${employee.id}`;
-
-  useEffect(()=>{
-    let active = true;
-    api<EmployeeEditSnapshot>(grant,`${path}?edit=1`).then(result=>{
-      if (!active) return;
-      if (!Number.isInteger(result.version) || !Array.isArray(result.sites) || !result.fields) {
-        throw new Error('Editing is temporarily unavailable. Try again shortly.');
-      }
-      const initial = Object.fromEntries(employeeEditColumns.map(([key])=>[key,String(result.fields[key] ?? '')])) as EditValues;
-      initial.name = result.name;
-      initial.siteCode = result.siteCode;
-      initial.leavingDate = result.fields.leavingDate ?? '';
-      initial.workingHours = result.fields.workingHours ?? '';
-      initial.accommodation = result.fields.accommodation ?? '';
-      initial.messPlan = result.fields.messPlan ?? '';
-      initial.weeklyOff = result.fields.weeklyOff ?? '';
-      for(const {key} of result.sourceColumns??[])initial[`source:${key}`]=result.sourceValues?.[key]??'';
-      setOriginal(initial);
-      setValues(initial);
-      setSnapshot(result);
-    }).catch(error=>{if (active) setError(error.message);});
-    return ()=>{active=false;};
-  },[grant,path]);
-
-  const changed=Object.entries(values??{}).filter(([key,value])=>value!==original?.[key]).map(([key,value])=>[key,value.trim()]);
-  const changes=Object.fromEntries(changed.filter(([key])=>!key.startsWith('source:')));
-  const sourceChanges=Object.fromEntries(changed.filter(([key])=>key.startsWith('source:')).map(([key,value])=>[key.slice(7),value]));
-  const changeCount=Object.keys(changes).length+Object.keys(sourceChanges).length;
-  // The Column Status file: a star on each mandatory box of this window, and the ones still blank named above the form. Never a stop.
-  const starred=new Set((snapshot?.mandatory??[]).flatMap(one=>one.keys)),star=(key:string)=>starred.has(key)?EDIT_STAR:null;
-  /* Category is the skill. An Excel line keeps it in Category (what Pulse-II reads the skill from): a list of the four. A joined employee's
-     Category box is the form's Employee Category (Staff, Driver…), so there the skill is the Skill box. */
-  const viaForm=Boolean(snapshot?.joined)||snapshot?.source==='joining';
-  const hasSkill=()=>viaForm?Boolean(skillOf(values?.skill??'')||/^[A-D]$/i.test(String(values?.skill??'').trim())):Boolean(skillOf(values?.category??''));
-  const stillBlank=(snapshot?.mandatory??[]).filter(one=>{if(one.skill)return !hasSkill();const here=[...one.keys,...one.also].filter(key=>values&&key in values);
-    return here.length>0&&here.every(key=>!String(values?.[key]??'').trim());}).map(one=>one.label);
-  const siteLabel=snapshot?.sites.find(site=>site.code===values?.siteCode)?.label??employee.site;
-  const planSite=!!messSiteOf(siteLabel)?.plans;
-  async function save(event:FormEvent) {
-    event.preventDefault();
-    if (!snapshot || saving || !changeCount) return;
-    setSaving(true);
-    setError('');
-    try {
-      await api(grant,path,'PATCH',{version:snapshot.version,...(snapshot.joined?{joinedVersion:snapshot.joined.version}:{}),changes,...(Object.keys(sourceChanges).length?{sourceChanges}:{})});
-      onSaved();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Unable to save employee details.');
-      setSaving(false);
-    }
-  }
-
-  return <dialog ref={dialog} className="modal hr-register-details" aria-labelledby="hr-register-edit-title"
-    onCancel={event=>{event.preventDefault();if (!saving) onClose();}}>
-    <div className="modal-heading">
-      <h2 id="hr-register-edit-title">Edit employee details</h2>
-      <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
-    </div>
-    <p>{employee.name}</p>
-    {snapshot?.joined && <p className="hint" role="note" aria-label="Joined through HR Pulse">
-      Joined through HR Pulse (joining form {snapshot.joined.code}, {snapshot.joined.status}). What you change here is saved on the joining
-      form, as Update Existing Employee saves it. A new Site / Office moves the employee at once and is kept as an approved
-      Employee Transfer; Status is ACTIVE or LEFT. Only the Employee ID cannot be changed.
-      {snapshot.source==='joining'&&' This employee has no Excel line, so there are no workbook columns here.'}
-    </p>}
-    {error && <p role="alert" className="error">{error}</p>}
-    {!snapshot && !error && <p role="status">Loading employee details…</p>}
-    {snapshot && values && stillBlank.length>0 && <p className="hint em-edit-blank" role="status" aria-label="Mandatory boxes still blank">
-      <b>Mandatory boxes still blank ({stillBlank.length}):</b> {stillBlank.join(', ')}. They do not stop Save.</p>}
-    {snapshot && values && <form onSubmit={save} aria-label="Employee details form">
-      <div className="record-form">
-        {employeeEditColumns.map(([key,label])=>key==='category'&&!viaForm?<label key={key}>Category (skill){star(key)}
-          <select value={values.category} disabled={saving} onChange={event=>setValues({...values,category:event.target.value})}>
-            <option value="">Not set</option>
-            {values.category&&!(SKILL_TYPES as readonly string[]).includes(values.category)&&<option value={values.category}>
-              {skillOf(values.category)?`${skillOf(values.category)} (written "${values.category}")`:`${values.category} – not one of the four: choose it here`}</option>}
-            {SKILL_TYPES.map(option=><option key={option} value={option}>{option}</option>)}
-          </select>
-        </label>:<label key={key} title={snapshot.locked?.[key]}>{label}{key==='skill'&&viaForm?EDIT_STAR:key==='category'&&viaForm?null:star(key)}{snapshot.joined&&joinedWrites.has(key)?' (joining form)':''}
-          <input value={values[key]} maxLength={1000} required={key==='name'} disabled={saving||!!snapshot.locked?.[key]}
-            onChange={event=>setValues({...values,[key]:event.target.value})}/>
-          {snapshot.locked?.[key]&&<small className="hint">{snapshot.locked[key]}</small>}
-        </label>)}
-        <label>Working Hours{star('workingHours')}{snapshot.joined?' (joining form)':''}
-          <select value={values.workingHours} disabled={saving} onChange={event=>setValues({...values,workingHours:event.target.value})}>
-            <option value="">Not set</option>
-            {!workingHoursOptions().includes(values.workingHours) && values.workingHours && <option value={values.workingHours}>{values.workingHours}</option>}
-            {workingHoursOptions().map(option=><option key={option} value={option}>{option}</option>)}
-          </select>
-        </label>
-        <label>Weekly Off (C-off is earned for working it)
-          <select value={values.weeklyOff} disabled={saving||!!snapshot.locked?.weeklyOff} title={snapshot.locked?.weeklyOff} onChange={event=>setValues({...values,weeklyOff:event.target.value})}>
-            <option value="">Not set (offices: Sunday)</option>
-            {WEEK_DAYS.map(day=><option key={day} value={day}>{day}</option>)}
-          </select>
-        </label>
-        {(!planSite||values.accommodation)&&<label>Camp / Non-Camp (mess deduction){planSite&&' – not used at this site'}
-          <select value={values.accommodation} disabled={saving||!!snapshot.locked?.accommodation} title={snapshot.locked?.accommodation} onChange={event=>setValues({...values,accommodation:event.target.value})}>
-            <option value="">Not set (no mess)</option>
-            <option value="Camp">Camp (Non-local)</option>
-            <option value="NonCamp">Non-Camp (Local)</option>
-          </select>
-        </label>}
-        {(planSite||values.messPlan)&&<label>Mess Plan{!planSite&&' – not used at this site'}
-          <select value={values.messPlan} disabled={saving||!!snapshot.locked?.messPlan} title={snapshot.locked?.messPlan} onChange={event=>setValues({...values,messPlan:event.target.value})}>
-            <option value="">Not set (no mess)</option>
-            {values.messPlan && !MESS_PLANS.some(plan=>plan.id===values.messPlan) && <option value={values.messPlan}>{values.messPlan}</option>}
-            {MESS_PLANS.map(plan=><option key={plan.id} value={plan.id}>{plan.id} · {plan.label}</option>)}
-          </select>
-        </label>}
-        <p className="hint" role="status" aria-label="Mess deduction">{messHint(siteLabel,values)}</p>
-        <label>Leaving date (when Status is LEFT)
-          <input type="date" value={values.leavingDate} disabled={saving||!!snapshot.locked?.leavingDate} title={snapshot.locked?.leavingDate} onChange={event=>setValues({...values,leavingDate:event.target.value})}/>
-        </label>
-        <label>Site / Office
-          <select value={values.siteCode} disabled={saving||!!snapshot.locked?.siteCode} title={snapshot.locked?.siteCode} onChange={event=>setValues({...values,siteCode:event.target.value})}>
-            {!snapshot.sites.some(site=>site.code===snapshot.siteCode) &&
-              <option value={snapshot.siteCode}>{employee.site||'Not set'}</option>}
-            {siteChoices(snapshot.sites,site=>({value:site.code,name:site.label,code:site.code}),values.siteCode).filter(choice=>choice.value!==snapshot.siteCode||snapshot.sites.some(site=>site.code===snapshot.siteCode)).map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
-          </select>
-        </label>
-      </div>
-      {!!snapshot.sourceColumns?.length&&<details open className="hr-register-source-edit">
-        <summary>All additional Employee Master columns ({snapshot.sourceColumns.length})</summary>
-        <p>The imported value is preserved for audit. Saving here makes the corrected value current in Employee Master and its Excel download.</p>
-        <div className="record-form">{snapshot.sourceColumns.map(({key,label})=><label key={key}>{label}{star('source:'+key)}
-          <input value={values[`source:${key}`]??''} maxLength={6000} disabled={saving}
-            onChange={event=>setValues({...values,[`source:${key}`]:event.target.value})}/>
-        </label>)}</div>
-      </details>}
-      <div className="form-actions">
-        <button type="submit" className="primary" disabled={saving||!values.name.trim()||!changeCount}>
-          {saving?'Saving…':'Save changes'}
-        </button>
-      </div>
-    </form>}
-  </dialog>;
-}
 
 
 /* The register's look (owner, 16 Dec 2026: "rebuild this employee master nicely"; shown the clickable preview, "Yes,
@@ -346,7 +127,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   if(!filtering)serverPage.current=page;
   const askPage = serverPage.current;
   const [revision,setRevision] = useState(0);
-  const [selected,setSelected] = useState<{employee:Employee;mode:'view'|'edit'}>();
+  const [selected,setSelected] = useState<Employee>();
   const dialogButton = useRef<HTMLButtonElement>(null);
   const [loading,setLoading] = useState(true);
   /* The one Import and the one Export (owner, 23 Dec 2026, Import-Export preview): a file the Import read as the sites'
@@ -669,17 +450,14 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
               : key==='employeeStatus'&&row.employeeStatus
               ? <td key={key}><span className={`em-status tone-${employeeStatusTone(row.employeeStatus)}`} title="Automatic: absent 31 days or more in a row is Leave, 90 days or more is Inactive. Shown only."><i aria-hidden="true"/>{row.employeeStatus}</span></td>
               : <td key={key} className={(key==='employeeId'?'em-pin em-pin-id em-id':'')+columnKind(key)}>{shownValue(row[key])}</td>)}
-            {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{row.sourceMulti[key]} values</span>}</td>)}
+            {sourceColumns?.map(({key})=><td key={key}>{shownValue(row.sourceValues?.[key])}{row.sourceMulti?.[key]&&<span className="em-multi" title="This line holds more than one value for this detail. Review the values before requesting a correction.">{row.sourceMulti[key]} values</span>}</td>)}
             {consentShown&&(consentMarks?.drivers.has(row.id)?<ConsentCell grant={grant} person={row.id} name={row.name} consent={consentMarks.consents[row.id]} onSaved={consent=>setConsent(row.id,consent)}/>:<td className="lc-cell"><span className="lc-none">Not a driver or operator</span></td>)}
             <td className="row-actions em-pin em-pin-end">
               {row.source!=='trial'&&<button type="button" aria-label={`View details for ${row.name}`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
-                setSelected({employee:row,mode:'view'});
+                setSelected(row);
               }}>View</button>}
-              <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} onClick={event=>{
-                dialogButton.current = event.currentTarget;
-                setSelected({employee:row,mode:'edit'});
-              }}>Edit</button>
+              <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} disabled title="Use HR Analytics with RHR OTP">Edit</button>
               {tickable&&row.source!=='trial'&&<button type="button" className="em-delete" aria-label={`Delete ${row.name} permanently`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
                 setDeleting({ids:[row.id]});
@@ -701,15 +479,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     </div>
     {exportOpen && data && <EmployeeMasterExport title="Employee Master" accent={EMPLOYEE_MASTER_ACCENT} identity={exportIdentity} tabs={exportTabs} openTab={employeeSection} scopes={exportScopes}
       value={(row,key)=>cellValue(row as EmployeeRow,key)} onClose={()=>setExportOpen(false)}/>}
-    {selected?.mode==='view' && <EmployeeView key={selected.employee.id} employee={selected.employee} blocks={viewBlocks(selected.employee)}
-      tone={statusTone(selected.employee.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
-      onEdit={()=>setSelected({employee:selected.employee,mode:'edit'})} onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}}/>}
-    {selected?.mode==='edit' && <EmployeeEditDialog key={selected.employee.id} employee={selected.employee} grant={grant} onClose={closeDetails}
-      onSaved={()=>{
-        closeDetails();
-        setMessage('Employee details saved.');
-        setRevision(value=>value+1);
-      }}/>}
+    {selected && <EmployeeView key={selected.id} employee={selected} blocks={viewBlocks(selected)}
+      tone={statusTone(selected.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
+      onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}}/>}
     {deleting && <EmployeeDelete key={deleting.batch?.id||deleting.ids.join(',')} grant={grant} ids={deleting.ids} batch={deleting.batch}
       onClose={()=>{setDeleting(undefined);setRevision(value=>value+1);}}
       onDone={(text,deleted)=>{
