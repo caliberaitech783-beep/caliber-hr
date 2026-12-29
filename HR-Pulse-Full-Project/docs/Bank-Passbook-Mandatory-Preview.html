@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Bank passbook mandatory on the joining form and the employee form</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:14px;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 16px;font-size:13px}
+.pick{display:flex;gap:8px;padding:12px 16px;background:#fff;border-bottom:1px solid #e3dcf2;flex-wrap:wrap;align-items:center}
+.pick span{color:#5a5470;margin-right:6px}
+button{font:inherit;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600}
+button.fill,.pick button.on{background:#5b3fa0;color:#fff}
+button:disabled{border-color:#c9c3d6;color:#9a94ab;background:#f3f1f7;cursor:not-allowed}
+button:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.wrap{padding:18px 22px;max-width:1120px;margin:0 auto}
+.hide{display:none}
+.crumb{color:#5b3fa0;font-weight:600;margin-bottom:10px}
+.crumb span{color:#6b6480;font-weight:400}
+.card{background:#fff;border:1px solid #e3dcf2;border-radius:14px;padding:18px 20px;margin-bottom:18px}
+.card h2{margin:0 0 12px;font-size:17px}
+i.new{font-style:normal;background:#5b3fa0;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;margin-left:6px;font-weight:600}
+.req{color:#d92d20;font-weight:700}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;color:#6b6480;font-size:12px}
+.steps b{background:#5b3fa0;color:#fff;border-radius:20px;padding:3px 10px}
+.steps span{background:#f0ecf8;border-radius:20px;padding:3px 10px}
+.tablebox{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:720px}
+th{text-align:left;background:#f0ecf8;padding:9px 10px;font-size:13px}
+td{padding:9px 10px;border-top:1px solid #eee9f6;vertical-align:middle}
+tr.focus td{background:#fff9ee}
+tr.focus.done td{background:#f1fbf5}
+.was{display:block;font-size:12px;color:#6b6480;margin-top:2px}
+.was s{color:#9a94ab}
+.file{display:flex;gap:8px;align-items:center;border:1px solid #d5cfe3;border-radius:9px;padding:5px 8px;background:#fff;min-width:230px}
+.file small{color:#5a5470}
+.foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #e3dcf2}
+.stop{color:#b42318;font-size:13px;font-weight:600}
+.go{color:#17663a;font-size:13px;font-weight:600}
+.head{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.avatar{width:54px;height:54px;border-radius:14px;background:#5b3fa0;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px}
+.head h1{margin:0;font-size:21px}
+.head p{margin:2px 0 4px;color:#5a5470}
+.pill{display:inline-block;background:#e3f6e8;color:#17663a;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:600}
+.sum{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:12px 14px;color:#5a5470;line-height:1.5}
+.sum b{color:#1f1535;display:block;margin-bottom:4px}
+.sum em{font-style:normal;color:#b45309;font-weight:600}
+h3{font-size:12px;letter-spacing:.09em;color:#5a5470;margin:20px 0 8px}
+.scans{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.scan{border:1.5px solid #f0a530;background:#fff9ee;border-radius:12px;padding:14px}
+.scan.done{border-color:#3aa76d;background:#f1fbf5}
+.scan h4{margin:0 0 4px;font-size:15px}
+.scan h4 small{font-weight:400;font-size:12px;color:#5a5470}
+.scan p{margin:0 0 10px;color:#8a5a00;font-size:13px;line-height:1.45}
+.scan.done p{color:#17663a}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.thumb{height:70px;border-radius:8px;border:1px dashed #7fbf9c;background:repeating-linear-gradient(45deg,#e4f5ea,#e4f5ea 8px,#d6eedf 8px,#d6eedf 16px);display:flex;align-items:center;justify-content:center;font-size:12px;color:#17663a;font-weight:600;margin-bottom:10px}
+.note{font-size:13px;color:#5a5470;margin:10px 0 0;line-height:1.5}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}
+label{display:block;font-weight:600;margin-bottom:5px}
+input[type=text]{width:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535}
+.hint{font-size:12px;margin-top:4px;color:#6b6480}
+ol.points{margin:0;padding-left:20px;line-height:1.55}
+ol.points li{margin-bottom:8px}
+ol.points b{color:#1f1535}
+.know{background:#fdf1f0;border:1px solid #f1c4bf;border-radius:10px;padding:12px 14px;margin-top:12px;line-height:1.5}
+@media(max-width:860px){.scans,.grid{grid-template-columns:1fr}.wrap{padding:14px 12px}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> Nothing here is live and nothing is saved. The people and every value are samples. Press the buttons to see each screen before and after the passbook is uploaded.</div>
+<div class="pick"><span>Show:</span>
+  <button id="t1" class="on" onclick="tab(1)">Screen 1 · Joining form</button>
+  <button id="t2" onclick="tab(2)">Screen 2 · Employee form (HR Analytics)</button>
+  <button id="t3" onclick="tab(3)">The eight points</button>
+</div>
+
+<div class="wrap" id="s1">
+  <div class="crumb">Employee Management <span>› Add Temp. Employee › Document Checklist</span></div>
+  <div class="card">
+    <div class="steps"><span>1 Upload Aadhaar Card</span><span>2 Joining &amp; Personal</span><span>3 Educational</span><span>4 Family</span><span>5 Previous Work</span><span>6 Assets</span><b>7 Document Checklist</b></div>
+    <h2>Document Checklist</h2>
+    <div class="tablebox"><table>
+      <thead><tr><th>S.No.</th><th>Document Name</th><th>Upload</th><th>Preview</th><th>Remove</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>Candidate photo <span class="req">*</span></td><td><div class="file"><button disabled>Choose File</button><small>photo.jpg</small></div></td><td><button>Preview</button></td><td><button>Remove</button></td></tr>
+        <tr><td>2</td><td>Aadhaar (masked display) <span class="req">*</span></td><td><div class="file"><button disabled>Choose File</button><small>aadhaar.pdf</small></div></td><td><button>Preview</button></td><td><button>Remove</button></td></tr>
+        <tr><td>5</td><td>PAN</td><td><div class="file"><button disabled>Choose File</button><small>No file chosen</small></div></td><td><button disabled>Preview</button></td><td><button disabled>Remove</button></td></tr>
+        <tr class="focus" id="row8"><td>8</td><td>Bank passbook / cancelled cheque <span class="req">*</span> <i class="new">NOW MANDATORY</i><span class="was">Today: <s>Bank proof / cancelled cheque</s>, optional</span></td><td><div class="file"><button onclick="joinFile(true)">Choose File</button><small id="jName">No file chosen</small></div></td><td><button id="jPrev" disabled>Preview</button></td><td><button id="jRem" disabled onclick="joinFile(false)">Remove</button></td></tr>
+        <tr><td>9</td><td>UAN / PF details</td><td><div class="file"><button disabled>Choose File</button><small>No file chosen</small></div></td><td><button disabled>Preview</button></td><td><button disabled>Remove</button></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">The other lines of the checklist are unchanged and left out here. Bulk Upload still sorts a file named or read as a passbook into line 8.</p>
+    <div class="foot">
+      <button>Save draft</button>
+      <button class="fill" onclick="submitJoin()">Submit Employee</button>
+      <span class="stop" id="jWhy">Submit Employee stops: upload the Bank passbook / cancelled cheque. Save draft is never stopped.</span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap hide" id="s2">
+  <div class="crumb">HR Analytics <span>› Overview › SAMPLE DRIVER</span></div>
+  <div class="head">
+    <div class="avatar">SD</div>
+    <div><h1>SAMPLE DRIVER</h1><p>CMLL00000 · TIPPER DRIVER · Dhoptala OB 2nd</p><span class="pill">● Active</span></div>
+  </div>
+  <div class="card" style="border:1.5px solid #5b3fa0">
+    <h2>Employee form</h2>
+    <div class="sum"><b>Mandatory filled <span id="count">31</span> / 34 <span style="font-weight:400;color:#5a5470">(today 33; other staff 32 → 33)</span></b>Still missing: <em id="miss"></em>Nominee name, Reference name. Boxes with <span class="req">*</span> are mandatory.</div>
+
+    <h3>SCAN DOCUMENTS</h3>
+    <div class="scans">
+      <div class="scan done">
+        <h4>Aadhaar card scan <span class="req">*</span></h4>
+        <p>✔ On record. As it is today.</p>
+        <div class="thumb">Aadhaar card</div>
+        <div class="btns"><button>View</button><button>Scan again</button></div>
+      </div>
+      <div class="scan done">
+        <h4>Driving licence scan <span class="req">*</span> <small>driver or operator</small></h4>
+        <p>✔ On record. As it is today.</p>
+        <div class="thumb">Front · Back</div>
+        <div class="btns"><button>View</button><button>Scan again</button></div>
+      </div>
+      <div class="scan" id="pBox">
+        <h4>Bank passbook scan <span class="req">*</span> <i class="new">NEW</i> <small>everybody</small></h4>
+        <div id="pEmpty">
+          <p>Missing: upload the first page of the bank passbook, or a cancelled cheque. Send OTP waits for it.</p>
+          <p>The page that shows the name, account no. and IFSC. JPG, PNG or PDF up to 2 MB.</p>
+          <div class="btns"><button class="fill" onclick="pass(true)">Upload Bank Passbook</button></div>
+        </div>
+        <div id="pDone" class="hide">
+          <p>✔ Bank passbook on record. Check that it shows the account typed below.</p>
+          <div class="thumb">Passbook first page</div>
+          <div class="btns"><button>View</button><button onclick="pass(false)">Scan again</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="note">The picture is kept as soon as it is uploaded, with no OTP: it changes no box. In this first build it is <b>not read</b>; HR types the bank boxes below as now. A person whose joining form already holds the bank proof shows "✔ With the joining form" and is not asked again.</p>
+
+    <h3>BANK</h3>
+    <div class="grid">
+      <div><label>Bank name <span class="req">*</span></label><input type="text" value="SAMPLE BANK" readonly><div class="hint">Typed by HR, as today</div></div>
+      <div><label>IFSC code <span class="req">*</span></label><input type="text" value="SMPL0000000" readonly><div class="hint">Typed by HR, as today</div></div>
+      <div><label>Account no. <span class="req">*</span></label><input type="text" value="000000000000" readonly><div class="hint">Typed by HR, as today</div></div>
+      <div><label>Branch <span class="req">*</span></label><input type="text" value="SAMPLE BRANCH" readonly><div class="hint">Typed by HR, as today</div></div>
+    </div>
+
+    <div class="foot">
+      <button>Keep in waiting list</button>
+      <button class="fill" id="otp" disabled>Send OTP to RHR</button>
+      <span class="stop" id="why"></span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap hide" id="s3">
+  <div class="card">
+    <h2>The eight points, with the suggested answer for each</h2>
+    <ol class="points">
+      <li><b>Joining form, name and star.</b> Line 8 becomes "Bank passbook / cancelled cheque" with the red star; Submit Employee stops without it. A cancelled cheque stays accepted. Forms saved before keep the old name and are still read.</li>
+      <li><b>Who on the joining form.</b> Everybody, Corporate / HO and OB / COAL, and the Rejoining Form. A draft still saves without it.</li>
+      <li><b>Employee form, a third box.</b> "Bank passbook scan" beside the Aadhaar and driving licence boxes: upload, View, Scan again; JPG, PNG or PDF up to 2 MB.</li>
+      <li><b>What it stops.</b> Send OTP is off until the passbook is on record, on the form and from the waiting list, and the server refuses it too. Keep in waiting list is never stopped.</li>
+      <li><b>Who on the employee form.</b> Everybody, not only drivers and operators.</li>
+      <li><b>Already on record.</b> A person whose joining form holds the bank proof is not asked again.</li>
+      <li><b>People already under "Updated in software".</b> Nobody is sent back; the passbook is listed as missing and asked before their next Send OTP.</li>
+      <li><b>Reading the passbook.</b> Not in this build: the picture is only kept. Reading the account no. and IFSC from it can come later with its own check screen.</li>
+    </ol>
+    <div class="know"><b>Two things to know.</b><br>
+      Point 4: a change already kept in the waiting list is also refused its OTP until the passbook is uploaded.<br>
+      Point 2: a joining is stopped when the candidate has no bank account yet. The other way is "within N days of joining", as NCL has for police verification.</div>
+  </div>
+</div>
+
+<script>
+function show(id,on){document.getElementById(id).classList.toggle('hide',!on);}
+function tab(n){[1,2,3].forEach(function(i){show('s'+i,i===n);document.getElementById('t'+i).classList.toggle('on',i===n);});}
+var j=false,p=false;
+function joinFile(on){j=on;document.getElementById('jName').textContent=on?'passbook-first-page.jpg':'No file chosen';
+  document.getElementById('jPrev').disabled=!on;document.getElementById('jRem').disabled=!on;
+  document.getElementById('row8').classList.toggle('done',on);
+  var why=document.getElementById('jWhy');why.className=on?'go':'stop';
+  why.textContent=on?'Bank passbook uploaded. Submit Employee is allowed.':'Submit Employee stops: upload the Bank passbook / cancelled cheque. Save draft is never stopped.';}
+function submitJoin(){var why=document.getElementById('jWhy');
+  why.textContent=j?'Submitted (sample): the form goes to its approval route as today.':'Not submitted: line 8, Bank passbook / cancelled cheque, has no file. Upload it and press Submit Employee again.';}
+function pass(on){p=on;show('pEmpty',!on);show('pDone',on);document.getElementById('pBox').classList.toggle('done',on);refresh();}
+function refresh(){document.getElementById('miss').textContent=p?'':'Bank passbook scan, ';
+  document.getElementById('count').textContent=p?32:31;
+  document.getElementById('otp').disabled=!p;
+  var why=document.getElementById('why');why.className=p?'go':'stop';
+  why.textContent=p?'All three scans are on record. Send OTP is allowed.':'Send OTP is refused: Bank passbook scan is missing. Keep in waiting list still works.';}
+refresh();
+</script>
+</body>
+</html>

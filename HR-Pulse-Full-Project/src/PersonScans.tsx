@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Eye,RefreshCw,ScanLine} from 'lucide-react';
+import {Eye,RefreshCw,ScanLine,Upload} from 'lucide-react';
 import {api} from './api';
 import AadhaarUploader from './AadhaarUploader';
 import DrivingLicenceUploader from './DrivingLicenceUploader';
@@ -17,11 +17,14 @@ import './person-scans.css';
    - The Aadhaar scan fills the blank boxes only; where the card and the form differ both are shown and HR chooses. The
      name and the Employee ID are never changed by a scan.
    - The licence scan changes nothing by itself: its number and validity are handed to the Update licence box.
+   - The bank passbook scan (29 Dec 2026: "here also add upload passbook option. We also make that also mandate"; eight points and
+     docs/Bank-Passbook-Mandatory-Preview.html, "Build as shown"): a third box, for everybody, mandatory as the Aadhaar scan is. The
+     first page of the passbook or a cancelled cheque. It is only kept, never read: HR types the bank boxes as before.
    - The picture is kept at once, with no OTP; the boxes it fills are saved as any box is, after the OTPs. */
 
 type Entry={source:'UPLOAD'|'JOINING';name:string;by:string;at:string};
-type Kind='AADHAAR'|'DL_FRONT'|'DL_BACK';
-export type ScanStatus={aadhaar:Entry|null;licence:{front:Entry|null;back:Entry|null;joining:boolean}|null;missing:string[]};
+type Kind='AADHAAR'|'DL_FRONT'|'DL_BACK'|'PASSBOOK';
+export type ScanStatus={aadhaar:Entry|null;licence:{front:Entry|null;back:Entry|null;joining:boolean}|null;bank?:Entry|null;missing:string[]};
 export type ScanCount={missing:string[];total:number};
 type Differ={field:string;label:string;card:string;now:string};
 export type AadhaarRead={fill:Record<string,string>;differ:Differ[];read:string[];name:string};
@@ -66,7 +69,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
     }).catch(error=>{if(live)setProblem('The scans on record could not be read: '+(error as Error).message);});
     return()=>{live=false;};
   },[grant,person]);
-  useEffect(()=>{tell.current(status?{missing:status.missing,total:1+(status.licence?1:0)}:null);},[status]);
+  useEffect(()=>{tell.current(status?{missing:status.missing,total:2+(status.licence?1:0)}:null);},[status]);
   /* One upload at a time, so the answer shown is always the latest. The picture is made smaller as the reader makes it. */
   const upload=useCallback((kind:Kind,label:string,picked?:File)=>{
     if(!picked)return;
@@ -80,7 +83,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
     });
   },[grant,person]);
   const front=useCallback((picked?:File)=>upload('DL_FRONT','The front of the driving licence',picked),[upload]),back=useCallback((picked?:File)=>upload('DL_BACK','The back of the driving licence',picked),[upload]);
-  const idle=useCallback(()=>{},[]);
+  const idle=useCallback(()=>{},[]),bankInput=useRef<HTMLInputElement>(null);
   function fillDetails(details:AadhaarDetails){
     const out=aadhaarFill(details,values.current),filled=Object.keys(out.fill);
     setRead(out);
@@ -131,9 +134,20 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
           {onLicence&&!gone&&dl.licenceNumber&&<button type="button" onClick={toLicence}>Use in Update licence</button>}
         </div>}
       </section>}
+      <section className={'dash-scan'+(status.bank?' done':' miss')} aria-label="Bank passbook scan">
+        <b><ScanLine aria-hidden="true"/>Bank passbook scan{star} <small>everybody</small></b>
+        {status.bank?<p>On record: {kept(status.bank)}.</p>:<p className="warn">Missing: upload the first page of the bank passbook, or a cancelled cheque. Send OTP waits for it.</p>}
+        {!status.bank&&!gone&&<p>The page that shows the name, account no. and IFSC code. JPG, PNG or PDF.</p>}
+        <div className="dash-scan-acts">
+          {status.bank?.source==='UPLOAD'&&<button type="button" onClick={()=>void view('PASSBOOK')}><Eye aria-hidden="true"/>View</button>}
+          {!gone&&<button type="button" onClick={()=>bankInput.current?.click()}>{status.bank?<RefreshCw aria-hidden="true"/>:<Upload aria-hidden="true"/>}{status.bank?'Scan again':'Upload Bank Passbook'}</button>}
+        </div>
+        {!gone&&<input ref={bankInput} type="file" hidden aria-label="Bank passbook file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+          onChange={event=>{const picked=event.target.files?.[0];event.target.value='';upload('PASSBOOK','The bank passbook',picked);}}/>}
+      </section>
     </div>}
     {saving>0&&<p className="dash-note" aria-live="polite">Keeping the picture…</p>}
-    {status&&<p className="dash-note">The picture is kept as soon as it is uploaded and is sent to Google Gemini to be read, as on the joining form. The boxes it fills are saved only after the OTP.</p>}
+    {status&&<p className="dash-note">The picture is kept as soon as it is uploaded and is sent to Google Gemini to be read, as on the joining form. The boxes it fills are saved only after the OTP. The bank passbook is only kept, not read: type the bank boxes yourself.</p>}
     {problem&&<p className="error" role="alert">{problem}</p>}
   </div>;
 }
