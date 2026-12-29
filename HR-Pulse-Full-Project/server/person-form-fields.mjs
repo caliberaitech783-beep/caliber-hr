@@ -5,8 +5,8 @@
    automatic): "i need this fields to be mandate and optional as per the file … for working on this P-1"; shown
    docs/Employee-Form-Mandatory-Optional-Preview.html with twelve points and a suggested answer each, "Yes, build it".
    - Mandatory (MANDATORY_FIELDS, and the driving licence of a driver or operator): a blank one is orange, starred and
-     listed under "Still missing". It does not stop Keep in waiting list or Send OTP.
-   - PAN, VTC and Reference type are optional (they were mandatory from 21 Dec 2026).
+     listed under "Still missing". Waiting and OTP require complete details.
+   - PAN and VTC are optional.
    - Category is the skill (Highly Skilled, Skilled, Semi-skilled, Unskilled): on an Excel line it is the line's own
      Category, which Pulse-II reads the skill from; a word that is not one of the four is shown and asked again.
    - Accommodation Type (Self / Camp) and Local / Non-local take the place of the one Resident box. Neither changes
@@ -23,7 +23,8 @@ const plain = value => text(value).toLowerCase().replace(/[^a-z0-9+]/g, '');
 /** The word of a list that a value is, whatever its capitals and spacing. */
 export const listed = (list, value) => list.find(one => plain(one) === plain(value)) || '';
 
-export const REFERENCE_TYPES = Object.freeze(['Employee', 'Contractor', 'Local resident', 'Walk-in', 'Other']);
+export const JOINING_REFERENCE_TYPES = Object.freeze(['Regional HR Manager','Supervisor','Driver']);
+export const REFERENCE_TYPES = Object.freeze([...JOINING_REFERENCE_TYPES, 'Employee', 'Contractor', 'Local resident', 'Walk-in', 'Other']);
 export const RESIDENT_TYPES = Object.freeze(['CAMP', 'LOCAL', 'Non-local']);
 export const MARITAL_TYPES = Object.freeze(['Married', 'Unmarried']);
 export const SKILL_TYPES = Object.freeze(['Highly Skilled', 'Skilled', 'Semi-skilled', 'Unskilled']);
@@ -105,7 +106,9 @@ export const PERSON_FORM_FIELDS = Object.freeze({
 /* The mandatory boxes, in the file's order. Employee ID and Name are mandatory too and always on record; the driving
    licence (number and validity) is mandatory for a driver or operator and is entered in the Update licence box. */
 export const MANDATORY_FIELDS = Object.freeze(['fatherName', 'designation', 'joiningDate', 'dob', 'mobile', 'emergency', 'marital', 'address', 'district', 'state', 'pin', 'aadhaar', 'uan',
-  'bankName', 'accountNo', 'ifscCode', 'branch', 'nomineeName', 'nomineeRelation', 'identMark', 'refName', 'accommodation', 'local', 'workingHours', 'category', 'caste', 'department']);
+  'bankName', 'accountNo', 'ifscCode', 'branch', 'nomineeName', 'nomineeRelation', 'identMark', 'refType', 'refName', 'accommodation', 'local', 'workingHours', 'category', 'caste', 'department']);
+// Employee Master import and Edit retain their existing checklist.
+export const MASTER_FIELDS = Object.freeze(MANDATORY_FIELDS.filter(field => field !== 'refType'));
 /** Is the box on record? Category only as one of the four skills. */
 export const heldValue = (field, value) => field === 'category' ? Boolean(skillOf(value)) : Boolean(text(value));
 /* Told by their last 4 characters on Telegram, and never written in the audit. */
@@ -179,3 +182,7 @@ export const DUPLICATE_FIELDS = Object.freeze({aadhaar: 'stop', uan: 'stop', acc
 export const duplicateKey = (field, value) => field === 'mobile' ? phone(value) : text(value).replace(/[\s-]/g, '').toUpperCase();
 
 export const placeholder = value => /^(?:[-.—–\s]+|n[./ ]?a\.?|nil|null|none|unknown|not (?:set|available|applicable)|pending|0+)$/i.test(text(value)) || !text(value);
+
+// Joining stores the text entered under Others. Keep that text when reviewing an existing record.
+export const hasReferenceType = value => typeof value === 'string' && !placeholder(value) &&
+  !/^(?:others|select(?: reference type)?)$/i.test(value.trim()) && value.trim().length <= 80;

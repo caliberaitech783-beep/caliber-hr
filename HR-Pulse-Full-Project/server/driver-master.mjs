@@ -47,7 +47,7 @@ import {employeeNumber,groupOf,isoDate,monthOf,monthsBack,needsLicence,nextMonth
 import {siteDisplayName} from './site-names.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {PERSON_FORM_FIELDS} from './person-form.mjs';
-import {MANDATORY_FIELDS} from './person-form-fields.mjs';
+import {MANDATORY_FIELDS,MASTER_FIELDS,hasReferenceType} from './person-form-fields.mjs';
 import {statusWords} from './employee-status.mjs';
 
 export const DRIVER_REPORTS=['driver-master','left-added','update-progress','excel-moved'];
@@ -102,15 +102,14 @@ export async function loadSaves(read,from=UPDATED_FROM){
 export const WORKING_NOW_MS=15*60_000;
 /* Every box of the person form (person-form.mjs PERSON_FORM_FIELDS), as loadPeople reads it. VTC is asked only of the people who work in the mine. */
 /* 26 Dec 2026 ("Employee Master Data: Column Status", "Yes, build it"): the mandatory boxes are those of the file, in its order
-   (person-form-fields.mjs MANDATORY_FIELDS, by the same labels), and the driving licence of a driver or operator. PAN, VTC and
-   Reference type are optional now (they were asked from 21 Dec 2026). */
+   (person-form-fields.mjs MANDATORY_FIELDS, by the same labels), and the driving licence of a driver or operator. PAN and VTC remain optional. */
 const HELD={fatherName:p=>p.father,designation:p=>p.designation,joiningDate:p=>p.joined,dob:p=>p.dob,mobile:p=>p.mobile,emergency:p=>p.emergency,marital:p=>p.marital,address:p=>p.address,
   district:p=>p.district,state:p=>p.state,pin:p=>p.pin,aadhaar:p=>p.aadhaar,uan:p=>p.uan,bankName:p=>p.bankName,accountNo:p=>p.bank,ifscCode:p=>p.ifsc,branch:p=>p.branch,nomineeName:p=>p.nominee,
-  nomineeRelation:p=>p.nomineeRel,identMark:p=>p.identMark,refName:p=>p.ref,accommodation:p=>p.accommodation,local:p=>p.local,workingHours:p=>p.hours,category:p=>p.skill,caste:p=>p.caste,department:p=>p.department};
+  nomineeRelation:p=>p.nomineeRel,identMark:p=>p.identMark,refType:p=>hasReferenceType(p.refType),refName:p=>p.ref,accommodation:p=>p.accommodation,local:p=>p.local,workingHours:p=>p.hours,category:p=>p.skill,caste:p=>p.caste,department:p=>p.department};
 const REQUIRED=[...MANDATORY_FIELDS.map(field=>[PERSON_FORM_FIELDS[field].label,HELD[field]]),
   ['DL number',person=>!needsLicence(person)||person.dlNo],['DL valid upto',person=>!needsLicence(person)||person.dlTill]];
 /** The mandatory boxes of the file this person holds nothing for, by their keys (the Excel import's "Mandatory missing"); the licence is not one of them. */
-export const missingKeysOf=person=>MANDATORY_FIELDS.filter(field=>!HELD[field](person));
+export const missingKeysOf=person=>MASTER_FIELDS.filter(field=>!HELD[field](person));
 /** The boxes of the form that hold nothing for this person. */
 export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([label])=>label);
 /* 29 Dec 2026 (owner, with Serial No. 1 and Update progress on the screen: "the 100% completed form should appear in

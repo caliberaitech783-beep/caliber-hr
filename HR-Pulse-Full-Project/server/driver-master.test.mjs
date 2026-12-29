@@ -75,7 +75,7 @@ test('A: an Excel person moved by the form and the RHR\'s OTP is "Excel to MIS H
     // Excel import in HR holds the rest and says what each still needs; a box filled outside the form does not move anybody.
     const left=await one.list({k:'driverMaster',from:'excel'});
     assert.equal(left.title,'Excel import in HR');
-    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL6','Nothing missing: save the form once'],['CMLL7',"Father's name, Date of birth, Mobile number, Emergency contact number, Married / Unmarried, Village / Address, District, State, PIN code, Aadhaar number, UAN, Bank name, Account no., IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local / Non-local, Working hours, Category, Caste category, Department, DL number, DL valid upto"]]);
+    assert.deepEqual(left.rows.map(row=>[row.code,row.missing]),[['CMLL6','Nothing missing: save the form once'],['CMLL7',"Father's name, Date of birth, Mobile number, Emergency contact number, Married / Unmarried, Village / Address, District, State, PIN code, Aadhaar number, UAN, Bank name, Account no., IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference type, Reference name, Accommodation type, Local / Non-local, Working hours, Category, Caste category, Department, DL number, DL valid upto"]]);
     assert.deepEqual([list.rows.map(row=>row.licence),left.rows.map(row=>row.licence)],[[1,undefined,undefined,1],[undefined,1]]);
     assert.ok(!('from' in left.rows[0]));
     assert.deepEqual((await one.list({k:'driverMaster',place:'Majri OB'})).rows.map(row=>row.from).sort(),['Excel import in HR','Excel to MIS HR updated','Excel to MIS HR updated','MIS HR enrolled','MIS HR enrolled']);
@@ -161,10 +161,10 @@ test('Excel to MIS HR updated is read from the saves with the RHR\'s OTP from 22
   assert.equal(MOVED_FROM,'2026-12-21T18:30:00Z','22-12-2026, 00:00 India time');
   assert.deepEqual(MOVE_SOURCES,['HR Analytics person form (RHR OTP)','Update licence (RHR OTP)'],'never Employee Master › Edit, nor a form kept without the OTP');
   assert.match(UPDATED_SQL,/created_at>=\$2/);
-  // 26 Dec 2026: the mandatory boxes are the file's; PAN, VTC and Reference type are optional, the licence only for drivers and operators.
-  assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk',joined:'2020-01-01'}),"Father's name, Date of birth, Mobile number, Emergency contact number, Married / Unmarried, Village / Address, District, State, PIN code, Aadhaar number, UAN, Bank name, Account no., IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Accommodation type, Local / Non-local, Working hours, Category, Caste category, Department".split(', '));
-  const filled={father:1,joined:1,dob:1,mobile:1,emergency:1,marital:1,address:1,district:1,state:1,pin:1,aadhaar:1,uan:1,bankName:1,bank:1,ifsc:1,branch:1,nominee:1,nomineeRel:1,identMark:1,ref:1,accommodation:1,local:1,hours:1,skill:1,caste:1,department:1};
-  assert.deepEqual(missingOf({group:'Operators',designation:'PC Operator',...filled,dlNo:'X'}),['DL valid upto'],'no PAN, VTC or reference type asked');
+  // 26 Dec 2026: the mandatory boxes are the file's; PAN and VTC are optional, the licence only for drivers and operators.
+  assert.deepEqual(missingOf({group:'Other staff',designation:'Clerk',joined:'2020-01-01'}),"Father's name, Date of birth, Mobile number, Emergency contact number, Married / Unmarried, Village / Address, District, State, PIN code, Aadhaar number, UAN, Bank name, Account no., IFSC code, Branch, Nominee name, Nominee relation, Identification mark, Reference type, Reference name, Accommodation type, Local / Non-local, Working hours, Category, Caste category, Department".split(', '));
+  const filled={father:1,joined:1,dob:1,mobile:1,emergency:1,marital:1,address:1,district:1,state:1,pin:1,aadhaar:1,uan:1,bankName:1,bank:1,ifsc:1,branch:1,nominee:1,nomineeRel:1,identMark:1,refType:'Supervisor',ref:1,accommodation:1,local:1,hours:1,skill:1,caste:1,department:1};
+  assert.deepEqual(missingOf({group:'Operators',designation:'PC Operator',...filled,dlNo:'X'}),['DL valid upto'],'no PAN or VTC asked');
   assert.deepEqual(missingOf({group:'Helpers',designation:'Helper',...filled}),[],'a helper is asked neither a licence nor a VTC');
   assert.deepEqual(missingOf({group:'Drivers',designation:'Driver',...filled,dlNo:'X',dlTill:'2030-01-01',skill:''}),['Category'],'a category that is not one of the four skills is asked');
   assert.ok(SCREEN_SOURCES.includes('Update licence (first entry)'));
@@ -276,7 +276,7 @@ test('the saves of update progress are the screens\' audit lines, by line, login
    (the boxes, the licence, the scans of the form), else partly filled; the two add up to Excel to MIS HR updated. */
 /** Every mandatory box and the licence on record for this person; the answer puts the person back. */
 function fillAll(one){
-  const before={...one},filled={father:1,joined:'2020-01-01',dob:1,mobile:1,emergency:1,marital:1,address:1,district:1,state:1,pin:1,aadhaar:1,uan:1,bankName:1,bank:1,ifsc:1,branch:1,nominee:1,nomineeRel:1,identMark:1,ref:1,accommodation:1,local:1,hours:1,skill:1,caste:1,department:1,dlNo:'X',dlTill:'2030-01-01'};
+  const before={...one},filled={father:1,joined:'2020-01-01',dob:1,mobile:1,emergency:1,marital:1,address:1,district:1,state:1,pin:1,aadhaar:1,uan:1,bankName:1,bank:1,ifsc:1,branch:1,nominee:1,nomineeRel:1,identMark:1,refType:'Supervisor',ref:1,accommodation:1,local:1,hours:1,skill:1,caste:1,department:1,dlNo:'X',dlTill:'2030-01-01'};
   Object.assign(one,filled);
   return()=>{for(const key of Object.keys(filled))if(!(key in before))delete one[key];Object.assign(one,before);};
 }

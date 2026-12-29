@@ -9,8 +9,8 @@ afterEach(()=>vi.unstubAllGlobals());
 const grant='a'.repeat(43);
 const values={designation:'TIPPER DRIVER',department:'',category:'',workingHours:'',resident:'',uan:'',pan:'',bankName:'',ifscCode:'',branch:'',accountNo:'',vtcNo:'',vtcTill:'',refType:'',refName:''};
 
-/* As the server sends them (person-form-fields.mjs): the 27 mandatory boxes and the lists. */
-const MANDATORY=['fatherName','designation','joiningDate','dob','mobile','emergency','marital','address','district','state','pin','aadhaar','uan','bankName','accountNo','ifscCode','branch','nomineeName','nomineeRelation','identMark','refName','accommodation','local','workingHours','category','caste','department'];
+/* As the server sends them (person-form-fields.mjs): the 28 mandatory boxes and the lists. */
+const MANDATORY=['fatherName','designation','joiningDate','dob','mobile','emergency','marital','address','district','state','pin','aadhaar','uan','bankName','accountNo','ifscCode','branch','nomineeName','nomineeRelation','identMark','refType','refName','accommodation','local','workingHours','category','caste','department'];
 const LISTS={marital:['Married','Unmarried'],category:['Highly Skilled','Skilled','Semi-skilled','Unskilled'],accommodation:['Self','Camp'],local:['Local','Non-local'],caste:['General','OBC','SC','ST'],policeVerification:['Done','Applied','Not done'],cspRun:['Yes','No'],cspEligible:['Yes','No'],blood:['A+','O+']};
 function server({form=true,refuse='',licence=false,start='',absent=0,more={},taken={}}:{form?:boolean;refuse?:string;licence?:boolean;start?:string;absent?:number;more?:Record<string,string>;taken?:Record<string,{value:string;stop:boolean;message:string}>}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[];let licensed=false,saved=false,kept=start;
@@ -23,7 +23,7 @@ function server({form=true,refuse='',licence=false,start='',absent=0,more={},tak
       sections:[{title:'Identity and statutory',items:[{label:'Bank account',value:saved?'On record':'Missing',tone:saved?'good':'warn'}]}],...(form?{form:'p1'}:{})}});
     if(url.includes('person-form')&&url.includes('status=1'))return Response.json(absent>30?{status:'Leave',absent,lastPresent:'2026-11-10',note:absent+' days absent in a row, last at work on 10-11-2026.'}:{status:'Working',absent:0,lastPresent:'2026-12-20',note:'0 days absent in a row, last at work on 20-12-2026.'});
     if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:absent||more.fatherName?MANDATORY:["designation"],lists:LISTS,person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
-      values:saved?{...values,...more,...bank}:{...values,...more},line:3,form:null,referenceTypes:['Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
+      values:saved?{...values,...more,...bank}:{...values,...more},line:3,form:null,referenceTypes:['Regional HR Manager','Supervisor','Driver','Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
       waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',mayEdit:kept==='kept',batch:kept==='sent'?batch:null}:null,...(licence&&!licensed?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
     if(url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',designation:'TIPPER DRIVER',dlNo:'',dlTill:'',dlTillLabel:''},rhr:['Virat Singh'],pending:null,minutes:15,today:'2026-12-21',firstEntry:true});
     if(url.includes('licence-updates')&&body?.action==='request'&&(licensed=true))return Response.json({saved:true,first:true,code:'CMLL90011',name:'SAMPLE DRIVER',dlNo:'MH34 20240091234',dlTill:'2046-12-20',dlTillLabel:'20-12-2046'});
@@ -48,19 +48,20 @@ it('mandatory boxes are starred and listed, optional ones are not, and Age and E
   const calls=server({licence:true,absent:42,more:{dob:'1990-06-14',category:'Contract',joiningDate:'2023-04-01'}});panel();
   const form=await screen.findByRole('region',{name:'Employee form'});
   const father=await within(form).findByLabelText(/^Father's name/) as HTMLInputElement;
-  // 27 boxes, Employee ID, Name and the licence heading carry the star; PAN, VTC and Reference type do not.
-  expect(form.querySelectorAll('label b.req').length).toBe(29);
+  // 28 boxes, Employee ID, Name and the licence heading carry the star; PAN and VTC do not.
+  expect(form.querySelectorAll('label b.req').length).toBe(30);
+  expect(within(form).getByLabelText(/^Reference type/).closest('label')!.querySelector('b.req')).toBeTruthy();
   expect(father.closest('label')!.querySelector('b.req')).toBeTruthy();expect(father.className).toBe('miss');
-  for(const optional of [/^PAN/,/^VT certificate no\./,/^VTC valid upto/,/^Reference type/,/^Blood group/,/^WUIN/])expect(within(form).getByLabelText(optional).closest('label')!.querySelector('b.req')).toBeNull();
+  for(const optional of [/^PAN/,/^VT certificate no\./,/^VTC valid upto/,/^Blood group/,/^WUIN/])expect(within(form).getByLabelText(optional).closest('label')!.querySelector('b.req')).toBeNull();
   expect((within(form).getByLabelText(/^PAN/) as HTMLInputElement).className).toBe('');
   const need=within(form).getByRole('group',{name:'Mandatory boxes'});
-  // Of 31 (27 + Employee ID + Name + the two licence boxes): ID, name, designation, date of joining and date of birth are on record.
-  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 8 / 34'));expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number');expect(need.textContent).toContain('Licence validity');
+  // Of 32 (28 + Employee ID + Name + the two licence boxes): ID, name, designation, date of joining and date of birth are on record.
+  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 8 / 35'));expect(need.textContent).toContain('Father\'s name');expect(need.textContent).toContain('Licence number');expect(need.textContent).toContain('Licence validity');
   // A category that is not one of the four skills is shown and asked again.
   expect((within(form).getByLabelText(/^Category/) as HTMLSelectElement).value).toBe('Contract');expect(form.textContent).toContain('Choose the category from the list');
   fireEvent.change(father,{target:{value:'RAM SAMPLE'}});
   fireEvent.change(within(form).getByLabelText(/^Category/),{target:{value:'Skilled'}});
-  expect(need.textContent).toContain('Mandatory filled 10 / 34');expect((within(form).getByLabelText(/^Father's name/) as HTMLInputElement).className).toBe('');
+  expect(need.textContent).toContain('Mandatory filled 10 / 35');expect((within(form).getByLabelText(/^Father's name/) as HTMLInputElement).className).toBe('');
   expect((within(form).getByLabelText(/^Age/) as HTMLInputElement).value).toBe('36 years');
   // The date of joining on record is not changed here.
   expect((within(form).getByLabelText(/^Date of joining/) as HTMLInputElement).disabled).toBe(true);
@@ -297,4 +298,19 @@ it('the strip says what each block still lacks, and Show only missing leaves the
   expect(within(form).getByLabelText(/^Bank name/)).toBeTruthy();expect(within(strip).getByRole('button',{name:/^Bank details · 3 missing$/})).toBeTruthy();
   fireEvent.click(within(strip).getByLabelText('Show only missing'));
   expect(within(form).getByLabelText(/^Father's name/)).toBeTruthy();
+});
+
+it.each(['Regional HR Manager','Site manager'])('accepts the joining reference type %s and lists it as missing when cleared',async refType=>{
+  server({more:{fatherName:'Sample Parent',refName:'Sample Referrer',refType}});panel();
+  const type=await screen.findByLabelText(/^Reference type/) as HTMLSelectElement;
+  const mandatory=screen.getByRole('group',{name:'Mandatory boxes'});
+  expect(type.value).toBe(refType);
+  expect(type.className).toBe('');
+  expect(mandatory.textContent).not.toContain('Reference type');
+  fireEvent.change(type,{target:{value:''}});
+  expect(mandatory.textContent).toContain('Reference type');
+  expect(type.className).toBe('miss');
+  for(const name of ['Keep in waiting list','Send OTP to RHR'])expect((screen.getByRole('button',{name}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(type,{target:{value:'Supervisor'}});
+  expect(mandatory.textContent).not.toContain('Reference type');
 });

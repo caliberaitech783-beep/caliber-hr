@@ -1,3 +1,4 @@
+import {JOINING_REFERENCE_TYPES} from '../server/person-form-fields.mjs';
 import {gridBuffer,saveExcel,sheetsBuffer} from './excelFiles';
 import WorkDuration from './WorkDuration';
 import ImportPreview from './smartPrint/ImportPreview';
@@ -156,7 +157,7 @@ function printEmployeeSection(detailType:string,rows:RecordRow[]){
 type FieldProps={label:string;required?:boolean;placeholder?:string;type?:string;options?:string[];wide?:boolean;value?:string;disabled?:boolean;onChange?:(value:string)=>void;pattern?:string;minLength?:number;maxLength?:number;inputMode?:'numeric';suggestions?:string[];locked?:boolean;
  /** Mandatory in the Column Status file but never a stop: a red star, and listed under "Mandatory boxes still blank" (26 Dec 2026). */
  listed?:boolean};
-/* The Column Status file on the joining form (26 Dec 2026: "List only, PAN and Reference type optional, six boxes added"): these boxes
+/* The Column Status file on the joining form (26 Dec 2026: "List only, PAN optional, six boxes added"): these boxes
    are mandatory in the file, get the star and are listed while blank; they never stop Save & Continue or Submit. What stopped before still stops. */
 export const LISTED_MANDATORY=['Date of Birth','Caste / Category','UAN No.','District','State','Pincode','Accommodation Type','Local / Non-local'] as const;
 const LISTED_STAR=<b className="listed-star" title="Mandatory in the Employee Master column status file. Listed while blank; it does not stop Submit."> *</b>;
@@ -234,7 +235,7 @@ export function ReportingToField({department,site}:{department:string;site:strin
 export const REFERENCE_OTHER_FIELD='Reference Type (Others)';
 function ReferenceFields(){
  const[other,setOther]=useState(false),otherInput=useRef<HTMLInputElement>(null),mandatory=enforceJoiningMandatoryFields;
- return <><label className="joining-field reference-type-field" htmlFor="reference-type"><span>Reference Type</span><select id="reference-type" name="Reference Type" data-restore-change="1" onChange={event=>{const isOther=event.target.value==='Others';setOther(isOther);if(isOther&&event.isTrusted!==false)requestAnimationFrame(()=>otherInput.current?.focus());}}><option value="">Select</option>{['Regional HR Manager','Supervisor','Driver','Others'].map(option=><option key={option} value={option}>{option}</option>)}</select><input ref={otherInput} name={REFERENCE_OTHER_FIELD} aria-label="Write the other reference type" hidden={!other} required={mandatory&&other} autoComplete="off" maxLength={80} placeholder="Write the reference type"/></label><Field label="Reference Name" required/></>;
+ return <><label className="joining-field reference-type-field" htmlFor="reference-type"><span>Reference Type{mandatory&&<b> *</b>}</span><select required={mandatory} id="reference-type" name="Reference Type" data-restore-change="1" onChange={event=>{const isOther=event.target.value==='Others';setOther(isOther);if(isOther&&event.isTrusted!==false)requestAnimationFrame(()=>otherInput.current?.focus());}}><option value="">Select</option>{[...JOINING_REFERENCE_TYPES,'Others'].map(option=><option key={option} value={option}>{option}</option>)}</select><input ref={otherInput} name={REFERENCE_OTHER_FIELD} aria-label="Write the other reference type" hidden={!other} required={mandatory&&other} autoComplete="off" maxLength={80} placeholder="Write the reference type"/></label><Field label="Reference Name" required/></>;
 }
 
 /* Owner, 21 Nov 2026: the five education rows are fixed — 1 10th / Matriculation, 2 12th / Diploma, 3 Graduation, 4 Post Graduation, 5 Other — each with its certificate upload. Nothing here is mandatory (drivers, operators and labourers may have none). */
@@ -652,7 +653,7 @@ function JoiningForm({rejoin=false,employeeGroup,onSave,onTrialSaved,defaults,su
   for(const control of Array.from(formEl.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('[name]:disabled')))values[control.name]=control.value;
   if(formEl.elements.namedItem('Leave Available'))values['Leave Available']=values['Leave Available']==='Yes'?'Yes':'No';
   const otherReference=(values[REFERENCE_OTHER_FIELD]||'').trim();delete values[REFERENCE_OTHER_FIELD];
-  if(values['Reference Type']==='Others'&&otherReference)values['Reference Type']=otherReference;
+  if(values['Reference Type']==='Others')values['Reference Type']=otherReference;
   const submittedFiles=captureJoiningFiles(formEl);
   setSaving(true);setSaveError('');dirty.current=true;persist();
   try{

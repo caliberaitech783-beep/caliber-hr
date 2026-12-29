@@ -57,7 +57,7 @@ const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}` : '';
 
 import {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MARITAL_TYPES, SKILL_TYPES, ACCOMMODATION_TYPES, LOCAL_TYPES, CASTE_TYPES, POLICE_VERIFICATION_TYPES, YES_NO, BLOOD_GROUPS,
-  placeholder, heldValue, MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed, pairProblems, PAIRED_FIELDS, DUPLICATE_FIELDS, duplicateKey} from './person-form-fields.mjs';
+  hasReferenceType, placeholder, heldValue, MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed, pairProblems, PAIRED_FIELDS, DUPLICATE_FIELDS, duplicateKey} from './person-form-fields.mjs';
 export {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MANDATORY_FIELDS, cleanPersonField} from './person-form-fields.mjs';
 /* Working hours as the Working Hour Master names them ("12", "12 hrs" → "12 hours"); anything else as written. */
 const hoursShown = value => { const m = text(value).toLowerCase().match(/^0?(\d{1,2})(?:\.0+)?\s*(?:h|hr|hrs|hour|hours)?\.?$/); return m && Number(m[1]) >= 1 && Number(m[1]) <= 24 ? hoursLabel(Number(m[1])) : text(value); };
@@ -224,6 +224,10 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     }
     const pairs = pairProblems(values);
     for (const field of required) {
+      if (field === 'refType') {
+        if (!hasReferenceType(values[field])) issues.push(PERSON_FORM_FIELDS[field].label);
+        continue;
+      }
       if (placeholder(values[field]) || !heldValue(field, values[field]) || pairs[field]) issues.push(PERSON_FORM_FIELDS[field].label);
       else {
         try { cleanPersonField(field, values[field], indiaDay(), field === 'workingHours' ? await hours() : undefined); }

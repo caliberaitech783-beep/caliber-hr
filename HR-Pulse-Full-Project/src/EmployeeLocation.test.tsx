@@ -455,7 +455,7 @@ describe('Employee Master tabs',()=>{
   expect(email.checkValidity()).toBe(true);
   const pan=screen.getByLabelText(/PAN No\./) as HTMLInputElement;
   expect(pan.required).toBe(false); // optional since 26 Dec 2026 (the Column Status file)
-  expect((document.querySelector('select[name="Reference Type"]') as HTMLSelectElement).required).toBe(false);
+  expect((document.querySelector('select[name="Reference Type"]') as HTMLSelectElement).required).toBe(true);
   expect((screen.getByLabelText(/Reference Name/) as HTMLInputElement).required).toBe(true);
   /* 26 Dec 2026: the file's other mandatory boxes carry the star and are listed while blank; none of them is a stop. */
   const listedBoxes=['Date of Birth','Caste / Category','UAN No.','District','State','Pincode','Accommodation Type','Local / Non-local'];
@@ -518,7 +518,8 @@ describe('Employee Master tabs',()=>{
   expect(screen.getByLabelText('ESIC')).toBeTruthy();
   expect((screen.getByLabelText(/Reference Name/) as HTMLInputElement).required).toBe(true);
   const referenceType=screen.getByLabelText(/Reference Type/);
-  expect((referenceType as HTMLSelectElement).required).toBe(false); // optional since 26 Dec 2026 (the Column Status file)
+  expect((referenceType as HTMLSelectElement).required).toBe(true);
+  expect((referenceType as HTMLSelectElement).validity.valueMissing).toBe(true);
   expect(within(referenceType).queryAllByRole('option').map(option=>option.textContent)).toEqual(['Select','Regional HR Manager','Supervisor','Driver','Others']);
   const otherReference=screen.getByLabelText('Write the other reference type') as HTMLInputElement;
   expect(otherReference.hidden).toBe(true);

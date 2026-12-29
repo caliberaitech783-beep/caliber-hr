@@ -1,12 +1,11 @@
 export const EMPLOYMENT_CATEGORIES = ['Permanent','Contract','Trainee','Consultant','Probation'];
 import {WORKING_HOURS_FIELD} from './working-hours.mjs';
 // Office field names used by the joining form after export aliases are applied.
-/* PAN No. and Reference Type are optional (26 Dec 2026, the Column Status file on the joining form: "PAN and Reference type optional").
-   Never ask for them here again without his word. The file's other mandatory boxes that this list does not hold (Date of Birth, UAN,
-   Caste, District, State, PIN, Accommodation type, Local / Non-local) are starred and listed on the screen and never stop Submit. */
+import {hasReferenceType} from './person-form-fields.mjs';
+// PAN remains optional. Reference Type is required independently of Reference Name.
 const requiredDetails = new Set([
   'Joining Category *','Employee Code','Full Name as per Aadhar','Full Name *','Father / Spouse Name *',
-  'Marital Status','Mobile *','Aadhaar No. *','Present Address','Reference Name',
+  'Marital Status','Mobile *','Aadhaar No. *','Present Address','Reference Type','Reference Name',
   'Emergency Contact Name','Emergency Contact Number','Department *','Sub-department *','Designation *',
   'Employee Category','Reporting To','Joining Date *','Shift *','Employment Type','Salary Type','Site / Project','PT State',
 ]);
@@ -48,7 +47,7 @@ export function missingJoiningField(office = {}, {workingHours = true} = {}) {
     required.push(messPlanSites.has(office['Site / Project'])?'Mess Plan':'Accommodation Category');
   }
   if(standard||salaryType==='NON'||salaryType==='SITE_STAFF')required.push('Monthly Gross Salary');
-  return required.find(label=>!filled(office[label]));
+  return required.find(label=>label==='Reference Type'?!hasReferenceType(office[label]):!filled(office[label]));
 }
 
 // Owner, 21 Nov 2026: the employee's own Date of Birth must give an age of at least 18 years as of today's date in India.

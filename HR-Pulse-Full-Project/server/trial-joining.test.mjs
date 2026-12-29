@@ -92,13 +92,16 @@ test('joining requests fail before an employee record is written when mandatory 
 
 /* 26 Dec 2026, the Column Status file on the joining form: "PAN and Reference type optional". The file's other mandatory boxes are
    listed on the screen and never stop Submit. */
-test('a joining is not stopped for a blank PAN or Reference Type, nor for the boxes that are only listed',async()=>{
+test('a joining is not stopped for a blank PAN, nor for the boxes that are only listed',async()=>{
  const {missingJoiningField,requiredEmployeeDetail}=await import('./joining-required.mjs');
  const office={...employee.__officeData};
  assert.equal(missingJoiningField(office),undefined);
- for(const label of ['PAN No.','Reference Type','Date of Birth','UAN','Caste/category','District','State','Pincode','Accommodation Type','Local / Non-local']){
+ for(const label of ['PAN No.','Date of Birth','UAN','Caste/category','District','State','Pincode','Accommodation Type','Local / Non-local']){
   assert.equal(missingJoiningField({...office,[label]:''}),undefined,label);assert.equal(requiredEmployeeDetail(label),false,label);
  }
+ for(const value of ['', '  ', 'N/A', 'Others','Not set'])assert.equal(missingJoiningField({...office,'Reference Type':value}),'Reference Type');
+ for(const value of ['Regional HR Manager','Supervisor','Driver','Site manager'])assert.equal(missingJoiningField({...office,'Reference Type':value}),undefined);
+ assert.equal(requiredEmployeeDetail('Reference Type'),true);
  assert.equal(missingJoiningField({...office,'Reference Name':''}),'Reference Name');
 });
 

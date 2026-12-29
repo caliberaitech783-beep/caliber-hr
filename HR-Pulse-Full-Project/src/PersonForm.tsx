@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronsRight,FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
-import {placeholder,fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
+import {hasReferenceType,placeholder,fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
 import PersonScans,{type ScanCount} from './PersonScans';
 
 /* The employee's form on the person card of HR Analytics (owner, 21 Dec 2026: "the joining form should get directly
@@ -59,7 +59,7 @@ type Dup={value:string;stop:boolean;message:string};
 const TYPED=[...BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>box[0])),'resident'];
 const SKILLS=['Highly Skilled','Skilled','Semi-skilled','Unskilled'],RELATIONS=['Wife','Husband','Father','Mother','Son','Daughter','Brother','Sister'];
 /* Is the box filled? Category only as one of the four skills (a workbook's "Contract" or "Driver" is asked again). */
-const filled=(field:Field,value:string)=>field==='category'?SKILLS.includes(value.trim()):!placeholder(value);
+const filled=(field:Field,value:string)=>field==='refType'?hasReferenceType(value):field==='category'?SKILLS.includes(value.trim()):!placeholder(value);
 const ageOf=(dob:string,today:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(dob)||!today)return '';const years=Number(today.slice(0,4))-Number(dob.slice(0,4))-(today.slice(5)<dob.slice(5)?1:0);return years>=0&&years<120?years+' years':'';};
 /* Every designation of both department masters, once each, for the list under the Designation box. */
 const once=(names:string[])=>[...new Map(names.map(name=>name.trim()).filter(Boolean).map(name=>[name.toLowerCase(),name] as const)).values()].sort((a,b)=>a.localeCompare(b));
@@ -135,7 +135,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   /* What is wrong with each typed box, in words. */
   const wrong=useMemo(()=>{
     const out:Record<string,string>={};if(!view||!typed)return out;
-    for(const [field] of BOXES){const value=(typed[field]||'').trim();if(value){const why=field==='workingHours'&&view.workingHours?.length&&!view.workingHours.includes(value)?'Choose duty hours from the list.':fieldProblem(field,value,view.today);if(why)out[field]=why;}}
+    for(const [field] of BOXES){const value=(typed[field]||'').trim();if(field==='refType'&&value===view.values.refType&&hasReferenceType(value))continue;if(value){const why=field==='workingHours'&&view.workingHours?.length&&!view.workingHours.includes(value)?'Choose duty hours from the list.':fieldProblem(field,value,view.today);if(why)out[field]=why;}}
     for(const [field,why] of Object.entries(pairProblems(typed)))if(!out[field])out[field]=why;
     return out;
   },[view,typed]);

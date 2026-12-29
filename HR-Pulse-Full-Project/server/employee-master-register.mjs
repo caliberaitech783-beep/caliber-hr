@@ -1,5 +1,5 @@
 import {employeeRegisterPage,employeeRegisterLabels,registerSearchSql,statusKeySql} from './employee-register-page.mjs';
-import {PERSON_FORM_FIELDS,MANDATORY_FIELDS} from './person-form-fields.mjs';
+import {PERSON_FORM_FIELDS,MASTER_FIELDS as MANDATORY_FIELDS} from './person-form-fields.mjs';
 import {mergeSourceValues,mergeSourceColumns,statusGroupLabel} from './employee-master-columns.mjs';
 import {normalizeSearchText} from './smart-search.mjs';
 import {displaySalaryClassification,salarySchemeCode,salaryAmount,skillCode,isSiteStaffScheme} from './salary-classification.mjs';

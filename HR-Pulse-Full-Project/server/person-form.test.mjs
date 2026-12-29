@@ -22,6 +22,7 @@ test('each box is kept one way, and what cannot be right is refused',()=>{
   assert.throws(()=>cleanPersonField('vtcTill','2027-02-30','2026-12-21'),/VTC valid upto/);
   assert.throws(()=>cleanPersonField('vtcTill','2060-01-01','2026-12-21'),/25 years/);
   assert.equal(cleanPersonField('refType','employee'),'Employee');
+  for(const value of ['Regional HR Manager','Supervisor','Driver'])assert.equal(cleanPersonField('refType',value),value);
   assert.throws(()=>cleanPersonField('refType','Friend'),/list/);
   assert.equal(cleanPersonField('designation','  TIPPER   DRIVER '),'TIPPER DRIVER');
   assert.throws(()=>cleanPersonField('refName','—'),/reference name/);
@@ -40,8 +41,8 @@ test('each box is kept one way, and what cannot be right is refused',()=>{
   assert.equal(cleanPersonField('accommodation','camp'),'Camp');assert.equal(cleanPersonField('local','non local'),'Non-local');
   assert.equal(cleanPersonField('caste','obc'),'OBC');assert.equal(cleanPersonField('caste','NT-B'),'NT-B','a caste word not on the list is kept as typed');
   assert.equal(cleanPersonField('address','Ward 4, Sample village, near the school'),'Ward 4, Sample village, near the school');
-  // The mandatory boxes are the file's 27 (with Employee ID, Name and a driver's two licence boxes: 31); PAN, VTC and Reference type are not among them.
-  assert.equal(MANDATORY_FIELDS.length,27);assert.ok(['pan','vtcNo','vtcTill','refType','aForm','wuin','blood'].every(field=>!MANDATORY_FIELDS.includes(field)));
+  // Analytics also requires Reference type. PAN and VTC remain optional.
+  assert.equal(MANDATORY_FIELDS.length,28);assert.ok(['pan','vtcNo','vtcTill','aForm','wuin','blood'].every(field=>!MANDATORY_FIELDS.includes(field)));
   assert.ok(MANDATORY_FIELDS.every(field=>PERSON_FORM_FIELDS[field]));
   assert.equal(cleanPersonField('workingHours','12 hrs','',[8,12]),'12 hours');
   assert.throws(()=>cleanPersonField('workingHours','10','',[8,12]),/Working Hours must be/);
@@ -602,6 +603,7 @@ test('complete mandatory details are required before keep, bulk send and verific
   const save=input=>service.personFormSave(hr,input);
   await assert.rejects(save({...input,fields:{...complete,branch:'N/A'}}),/Branch/);
   assert.equal(requests.length,0);
+  await assert.rejects(save({...input,send:true,fields:{...complete,refType:''}}),/Reference type/);
   const kept=await save(input);
   missing.set('l2',['Candidate photo']);
   await assert.rejects(save({action:'send',ids:[kept.id]}),/Candidate photo/);

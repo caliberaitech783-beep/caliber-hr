@@ -26,7 +26,7 @@ import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
 import {grantedMenus} from './modules.mjs';
 import {siteIds} from './scope.mjs';
-import {PERSON_FORM_FIELDS,MANDATORY_FIELDS} from './person-form-fields.mjs';
+import {PERSON_FORM_FIELDS,MASTER_FIELDS as MANDATORY_FIELDS} from './person-form-fields.mjs';
 
 /* Mandatory missing (26 Dec 2026, the Column Status file on the Excel import: "Excel lists only"): for each employee of the file, the
    mandatory boxes still blank after this upload. Listed only: no line is held for it. A box counts as filled by the file when one of
