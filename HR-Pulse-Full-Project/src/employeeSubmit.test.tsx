@@ -47,6 +47,7 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
  fireEvent.click(screen.getByRole('button',{name:'Save & Continue'}));
  upload('Upload Candidate photo','photo.jpg','image/jpeg');
  upload('Upload Aadhaar (masked display)','aadhaar.pdf','application/pdf');
+ upload('Upload Bank proof / cancelled cheque','passbook.jpg','image/jpeg');
  upload('Upload Driving licence','licence.pdf','application/pdf');
  fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
  await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent(uploadFails?'Document upload unavailable':'Sign in again before saving'));

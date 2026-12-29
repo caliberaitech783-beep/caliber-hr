@@ -65,7 +65,7 @@ import {checkTrialEmployeeId} from './trial-employee-id.mjs';
 import {joiningReader,joiningEditor,formLocations,mayReadTrial} from './submitted-forms.mjs';
 import {requireTrialRole,trialSite} from './trial-access.mjs';
 import {isProjectManager,PM_EMPLOYEE_WRITE_ERROR} from './pm-access.mjs';
-import {missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
+import {joiningFieldLabel, missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
 import {DEFAULT_WORKING_HOURS,WORKING_HOURS_FIELD,loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
 import {importWithDrafts,resolveImportReferences,scheduleImportDraftRepair} from './import-drafts.mjs';
 import {createDeletion} from './deletion.mjs';
@@ -773,7 +773,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           if(officeData&&Object.hasOwn(officeData,WORKING_HOURS_FIELD)){const hours=officeData[WORKING_HOURS_FIELD],allowed=workingHoursList||(workingHoursList=await loadWorkingHours(db)),normal=normalizeWorkingHours(hours,allowed);if(normal===null)throw problem('Row '+(count+1)+': '+workingHoursProblem(hours,allowed));officeData[WORKING_HOURS_FIELD]=normal;}
           if (submitForApproval||trialClearance) {
             const missing=missingJoiningField(officeData);
-            if(missing)throw problem('Row '+(count+1)+': '+missing.replace(/\s*\*$/,'')+' is required');
+            if(missing)throw problem('Row '+(count+1)+': '+joiningFieldLabel(missing)+' is required');
             const underage=underageBirthDate(officeData?.['Date of Birth']||input.dateOfBirth);
             if(underage)throw problem('Row '+(count+1)+': '+underage);
           }

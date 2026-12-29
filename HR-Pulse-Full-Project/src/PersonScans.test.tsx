@@ -15,8 +15,8 @@ const MANDATORY=['fatherName','dob','aadhaar','address','pin','uan'];
 const entry=(name:string)=>({source:'UPLOAD',name,by:'HR One',at:'2026-12-29T06:00:00.000Z'});
 function server({driver=true,values={}}:{driver?:boolean;values?:Record<string,string>}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[],have=new Set<string>();
-  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null;
-    return {person:'p1',aadhaar,licence,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[])]};};
+  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null,bank=have.has('PASSBOOK')?entry('passbook.jpg'):null;
+    return {person:'p1',aadhaar,licence,bank,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan'])]};};
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[],sections:[],form:'p1'}});
@@ -45,21 +45,22 @@ it('what the card gives the form: blank boxes are filled, a box that differs is 
   expect(licenceTill(licence)).toBe('2029-08-14');expect(licenceTill({...licence,validUptoTR:''})).toBe('2039-08-14');expect(licenceTill({...licence,validUptoTR:'',validUptoNT:'',validUpto:[]})).toBe('');
 });
 
-it('both scans are mandatory for a driver: listed first, counted, and Send OTP waits for them while Keep in waiting list does not',async()=>{
+it('the three scans are mandatory for a driver: listed first, counted, and Send OTP waits for them while Keep in waiting list does not',async()=>{
   server();panel();
   const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
   await within(box).findByText(/Missing: upload the Aadhaar card/);
   expect(within(box).getByText(/Missing: upload the front and back of the driving licence/)).toBeTruthy();
-  // 6 boxes + Employee ID and Name + the licence's two + the two scans = 12; only ID and Name are on record.
+  expect(within(box).getByText(/Missing: upload the first page of the bank passbook, or a cancelled cheque/)).toBeTruthy();
+  // 6 boxes + Employee ID and Name + the licence's two + the three scans = 13; only ID and Name are on record.
   const need=within(form).getByRole('group',{name:'Mandatory boxes'});
-  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 12'));expect(need.textContent).toContain('Still missing: Aadhaar card scan, Driving licence scan, Father\'s name');
+  await waitFor(()=>expect(need.textContent).toContain('Mandatory filled 2 / 13'));expect(need.textContent).toContain('Still missing: Aadhaar card scan, Driving licence scan, Bank passbook scan, Father\'s name');
   fireEvent.change(within(form).getByLabelText(/^UAN/),{target:{value:'100200300400'}});
   expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
   expect((within(form).getByRole('button',{name:'Keep in waiting list'}) as HTMLButtonElement).disabled).toBe(false);
-  expect(within(form).getByText('Send OTP waits for the Aadhaar card scan and Driving licence scan. Keep in waiting list is allowed.')).toBeTruthy();
+  expect(within(form).getByText('Send OTP waits for the Aadhaar card scan, Driving licence scan and Bank passbook scan. Keep in waiting list is allowed.')).toBeTruthy();
 });
 
-it('other staff are asked the Aadhaar scan only; the upload is kept at once, fills the blank boxes and opens Send OTP',async()=>{
+it('other staff are asked the Aadhaar and the bank passbook scan, no licence; each upload is kept at once, and Send OTP opens once both are on record',async()=>{
   const calls=server({driver:false,values:{aadhaar:'234567840005'}});vi.mocked(readGeminiAadhaar).mockResolvedValue(card);panel();
   const form=await screen.findByRole('region',{name:'Employee form'}),box=await within(form).findByRole('group',{name:'Scan documents'});
   await within(box).findByText(/Missing: upload the Aadhaar card/);
@@ -76,7 +77,18 @@ it('other staff are asked the Aadhaar scan only; the upload is kept at once, fil
   fireEvent.click(within(within(box).getByRole('list',{name:'The card and the form differ'})).getByRole('button',{name:'Use the card\'s value'}));
   expect((within(form).getByLabelText(/^Aadhaar number/) as HTMLInputElement).value).toBe('234567840014');
   expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Aadhaar card scan');
-  expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false);
+  // 29 Dec 2026: the bank passbook scan is still missing, so Send OTP still waits; it is only kept, no reader is asked.
+  expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(form).getByText('Send OTP waits for the Bank passbook scan. Keep in waiting list is allowed.')).toBeTruthy();
+  const bank=within(box).getByRole('region',{name:'Bank passbook scan'});
+  expect(within(bank).getByRole('button',{name:'Upload Bank Passbook'})).toBeTruthy();
+  fireEvent.change(within(bank).getByLabelText('Bank passbook file'),{target:{files:[picture('passbook.jpg')]}});
+  await within(bank).findByText(/On record: passbook\.jpg · uploaded by HR One on 29-12-2026/);
+  expect(calls.filter(call=>call.url.includes('person-scans')&&call.method==='POST').map(call=>call.body!.kind)).toEqual(['AADHAAR','PASSBOOK']);
+  expect(vi.mocked(readGeminiAadhaar)).toHaveBeenCalledTimes(1);
+  expect(within(bank).getByRole('button',{name:'Scan again'})).toBeTruthy();expect(within(bank).getByRole('button',{name:'View'})).toBeTruthy();
+  await waitFor(()=>expect(within(form).getByRole('group',{name:'Mandatory boxes'}).textContent).not.toContain('Bank passbook scan'));
+  await waitFor(()=>expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
 });
 
 it('the licence scan keeps front and back, changes nothing by itself, and hands the number and validity to Update licence',async()=>{

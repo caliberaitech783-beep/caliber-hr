@@ -15,7 +15,7 @@ const officeData={
  'Emergency Contact Name':'Sample Contact','Emergency Contact Number':'9876543211','Department *':'Operations','Sub-department *':'Mining',
  'Designation *':'Supervisor','Employee Category':'Staff','Reporting To':'Site Manager','Joining Date *':'2026-11-21','Shift *':'General','Working Hours *':'9 hours',
  'Employment Type':'Permanent','Salary Type':'Monthly','Site / Project':'Jayant OB East','PT State':'Madhya Pradesh','Skill Category':'Skilled',
- 'A-Form No.':'A-9','Mess Plan':'NO','Candidate photo':'photo.jpg','Aadhaar (masked display)':'aadhaar.pdf',
+ 'A-Form No.':'A-9','Mess Plan':'NO','Candidate photo':'photo.jpg','Aadhaar (masked display)':'aadhaar.pdf','Bank proof / cancelled cheque':'passbook.jpg',
 };
 const employee={code:'EMP-9',name:'Sample Joiner',joiningDate:'2026-11-21',category:'Permanent',companyId,siteId,__officeData:officeData};
 
@@ -115,4 +115,14 @@ test('Dudhichua East joining accepts reversed OB word order in saved drafts with
   assert.match(siteProjectMismatch({'Site *':west,'Site / Project':site}),/must be the selected site/);
  }
  assert.match(siteProjectMismatch({'Site *':'Dudhichua OB East','Site / Project':'Jayant OB East'}),/must be the selected site/);
+});
+
+// 29 Dec 2026: the bank passbook (or a cancelled cheque) is mandatory at Submit Employee, for everybody; a draft is not stopped.
+test('Submit Employee is refused without the bank passbook, in the words the checklist shows; a draft still saves',async()=>{
+ const {'Bank proof / cancelled cheque':_bank,...without}=officeData,noBank={...employee,__officeData:without};
+ const {service,approvals}=fixture({siteCode:'NCL-JAYANT',hierarchyActive:true});
+ await assert.rejects(service.importEmployees(profile,[noBank],true),/Row 1: Bank passbook \/ cancelled cheque is required/);
+ await assert.rejects(service.importEmployees(profile,[{...noBank,__officeData:{...without,'Bank proof / cancelled cheque':'  '}}],true),/Bank passbook \/ cancelled cheque is required/);
+ assert.equal(approvals.length,0,'nothing went for approval');
+ assert.equal((await service.importEmployees(profile,[noBank],false)).imported,1,'a draft is saved without it');
 });

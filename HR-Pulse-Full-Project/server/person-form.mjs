@@ -426,10 +426,10 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (allowed !== null && rows.some(row => !allowed.map(String).includes(String(row.site_id)))) fail('An employee ticked is not at a site assigned to your login.', 403);
       const back = rows.find(row => stageOf(row) === STAGE_BACK);
       if (back) fail(`${back.employee_code} ${back.employee_name} was sent back. Open the form, correct it and send it again.`, 409);
-      // 29 Dec 2026 (person-scans.mjs): no OTP is asked for an employee whose Aadhaar card scan (and, for a driver or operator, driving licence scan) is not on record. The change stays kept.
+      // 29 Dec 2026 (person-scans.mjs): no OTP is asked for an employee whose Aadhaar card scan (and, for a driver or operator, driving licence scan), or bank passbook scan, is not on record. The change stays kept.
       if (scans) {
         const lack = await scans.lacking(rows.map(row => row.person_id)), short = rows.filter(row => lack.has(String(row.person_id)));
-        if (short.length) fail(`${short.slice(0, 5).map(row => `${row.employee_code} ${row.employee_name}: ${lack.get(String(row.person_id)).join(' and ')} missing`).join('; ')}${short.length > 5 ? `; and ${short.length - 5} more` : ''}. Upload ${short.length === 1 ? 'it' : 'them'} on the employee form, then send the OTP. The change${rows.length === 1 ? ' stays' : 's stay'} in the waiting list.`, 409);
+        if (short.length) fail(`${short.slice(0, 5).map(row => `${row.employee_code} ${row.employee_name}: ${lack.get(String(row.person_id)).join(', ').replace(/, ([^,]*)$/, ' and $1')} missing`).join('; ')}${short.length > 5 ? `; and ${short.length - 5} more` : ''}. Upload ${short.length === 1 ? 'it' : 'them'} on the employee form, then send the OTP. The change${rows.length === 1 ? ' stays' : 's stay'} in the waiting list.`, 409);
       }
       // Owner, 25 Dec 2026: the Site HR's one OTP takes every ticked employee of his site, as the RHR's does (it was one
       // employee at a time). The ticked changes make one list, and one OTP, for each Site HR and each RHR.
