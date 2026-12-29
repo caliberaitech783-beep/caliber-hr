@@ -1,3 +1,15 @@
+# Employee documents open fast: an index, both codes together, files kept while View is open (29 December 2026)
+
+Asked on 29 December 2026, hours after the viewer went live, with the viewer of Abhay Lal Patel standing on "Reading the document…": "it is taking much more time while viewing the document for other employee"; told the cause and four changes, "Build and release: index, both viewer changes and the Family Date of Birth fix, tested, then live".
+
+- **Cause.** A document is kept whole in its record (the file inside `data`) and `hr_records` had only the index (kind,status), so finding one employee's document opened every stored file, inside the API's 5-second limit.
+- **Index** `hr_records_employee_documents` on (data->>'employeeId', data->>'documentType', updated_at DESC) for kind='employeeDocuments' (`buildEmployeeDocumentIndex` in `server/employee-documents.mjs`): built after the server starts, without blocking saves, on a connection with no time limit; an interrupted build is dropped and built again. `/api/ready` shows it as `checks.employeeDocuments` (building, ok with built true / false, error). Without it everything works, only slower. The two reads must keep `kind='employeeDocuments' AND data->>'employeeId'=$1` as written, or the index is not used.
+- **Measured** on a throw-away PostgreSQL (PGlite) with 450 documents of 300 KB: an opening (the file and the list) 501 ms before, 13 ms after, the plan an Index Scan. Not measured on live.
+- **Viewer.** Every code of the employee (the joining form's and the Excel line's) is asked at the same time; the first in the list that has the file is shown. If both hold the file, both openings are in the Audit Trail. A file opened stays while the employee's View is open (`DocumentStore`, let go when the View closes), so a document opened again is on screen at once and writes no second line.
+- **Never read ahead.** The next document is not loaded before it is asked for: that would write Audit Trail lines for documents nobody opened.
+- **Check against** leaves out the Family Details block, and a date of birth or Aadhaar no. is matched only by its own label ("Family Date of Birth" had stood beside the employee's Aadhaar). Two numbers under one Aadhaar No. are the line's own two values ("2 values"): kept right in Edit, not here.
+- `server/employee-documents.test.mjs` and `src/EmployeeDocumentViewer.test.tsx` check it.
+
 # Employee form: Aadhaar card scan and driving licence scan, mandatory (29 December 2026)
 
 Asked on 29 December 2026, with the employee form of a Tipper Driver under "Excel import in HR" on the screen: "while updating the employee i want to bring here the aadhaar as well as driving licence scan here also and first make it mandate and take the reference as it is already developed while employee joining so plz discuss and give me the preview before making it live". Shown six points with a suggested answer each and `HR-Pulse-Full-Project/docs/Employee-Form-Aadhaar-Licence-Scan-Preview.html`: "Yes, build it. Build both scan boxes in HR Pulse with the six suggested answers".

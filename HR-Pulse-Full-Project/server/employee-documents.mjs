@@ -18,6 +18,23 @@ function named(value,out=[]){
  else if(value&&typeof value==='object')for(const key of ['approvers','otpBy'])named(value[key],out);
  return out;
 }
+/* Owner, 29 Dec 2026 ("it is taking much more time while viewing the document"; "Build and release: index, ..."):
+   a document is kept whole in its record (the file inside data), and the only index was (kind,status), so finding one
+   employee's document opened every stored file. This index goes straight to the employee and the document.
+   Built after the server starts, without blocking saves, on a connection with no 5-second limit; an interrupted
+   build is dropped and built again. Without it everything still works, only slower. The two reads below must keep
+   kind='employeeDocuments' and data->>'employeeId' = ... exactly as written, or the index is not used. */
+export const DOCUMENT_INDEX='hr_records_employee_documents';
+export async function buildEmployeeDocumentIndex(connect){
+ const client=await connect();
+ try{
+  const found=(await client.query('SELECT i.indisvalid AS valid FROM pg_class c JOIN pg_index i ON i.indexrelid=c.oid WHERE c.relname=$1',[DOCUMENT_INDEX])).rows[0];
+  if(found?.valid)return {status:'ok',built:false};
+  if(found)await client.query(`DROP INDEX CONCURRENTLY IF EXISTS ${DOCUMENT_INDEX}`);
+  await client.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${DOCUMENT_INDEX} ON hr_records((data->>'employeeId'),(data->>'documentType'),updated_at DESC) WHERE kind='employeeDocuments'`);
+  return {status:'ok',built:true};
+ }finally{if(client.release)client.release();else await client.end().catch(()=>{});}
+}
 export function createEmployeeDocuments(pool){
  async function onApproval(recordId,actor){
   if(!String(actor||'').trim())return false;

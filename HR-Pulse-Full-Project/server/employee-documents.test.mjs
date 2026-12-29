@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createEmployeeDocuments} from './employee-documents.mjs';
+import {createEmployeeDocuments,buildEmployeeDocumentIndex,DOCUMENT_INDEX} from './employee-documents.mjs';
 
 /* Owner, 28 Dec 2026: "everyone should be viewing anything attached documenet by the site hr". Whoever is on the
    approval of a joining form reads its documents; everybody else is held by the menu and the site as before. */
@@ -69,4 +69,29 @@ test('no file is handed over when the Audit Trail line cannot be written',async(
  const db=pool({documents:[cheque]}),query=db.query;
  db.query=async(sql,values)=>{if(/^INSERT INTO hr_audit/.test(sql))throw new Error('audit down');return query(sql,values);};
  await assert.rejects(createEmployeeDocuments(db).employeeDocuments(login('sitehr',['Employee Master'],'NCL-JAYANT'),params('employeeCode=CMLL23091&documentType='+encodeURIComponent(cheque.documentType)),undefined),/audit down/);
+});
+
+/* 29 Dec 2026: the index that finds one employee's document. Built once; an interrupted build is dropped and built again. */
+test('the document index is built once, and a broken one is dropped first',async()=>{
+ const run=async found=>{const asked=[];let released=false;
+  const result=await buildEmployeeDocumentIndex(async()=>({async query(sql){asked.push(sql);return {rows:/FROM pg_class/.test(sql)&&found?[found]:[]};},release(){released=true;}}));
+  assert.equal(released,true);return {result,asked:asked.slice(1)};};
+ const fresh=await run();
+ assert.deepEqual(fresh.result,{status:'ok',built:true});
+ assert.equal(fresh.asked.length,1);
+ assert.match(fresh.asked[0],new RegExp(`^CREATE INDEX CONCURRENTLY IF NOT EXISTS ${DOCUMENT_INDEX} ON hr_records\\(\\(data->>'employeeId'\\),\\(data->>'documentType'\\),updated_at DESC\\) WHERE kind='employeeDocuments'$`));
+ assert.deepEqual(await run({valid:true}),{result:{status:'ok',built:false},asked:[]});
+ const broken=await run({valid:false});
+ assert.match(broken.asked[0],/^DROP INDEX CONCURRENTLY IF EXISTS/);assert.match(broken.asked[1],/^CREATE INDEX CONCURRENTLY/);
+});
+
+test('the reads keep the words the index is built on',async()=>{
+ const asked=[],db=pool({documents:[cheque]}),query=db.query;
+ db.query=async(sql,values)=>{asked.push(sql);return query(sql,values);};
+ const docs=createEmployeeDocuments(db),hr=login('sitehr',['Employee Master'],'NCL-JAYANT');
+ await docs.employeeDocuments(hr,params('employeeCode=CMLL23091&list=1'),undefined);
+ await docs.employeeDocuments(hr,params('employeeCode=CMLL23091&documentType='+encodeURIComponent(cheque.documentType)),undefined);
+ const reads=asked.filter(sql=>/^SELECT/.test(sql)&&/kind='employeeDocuments'/.test(sql));
+ assert.equal(reads.length,2);
+ for(const sql of reads)assert.match(sql,/WHERE kind='employeeDocuments' AND data->>'employeeId'=\$1/);
 });

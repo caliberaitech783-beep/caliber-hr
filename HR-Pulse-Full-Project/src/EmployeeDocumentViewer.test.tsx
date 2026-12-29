@@ -12,6 +12,7 @@ vi.mock('./joiningDrafts',()=>({getEmployeeDocument:async()=>undefined}));
 const blocks:ViewBlock[]=[
   {name:'Joining & Personal Details',items:[{key:'name',label:'Full Name *',value:'Aarif Mohammad'},{key:'dob',label:'Date of Birth',value:'12-03-1996'},
     {key:'aadhaar',label:'Aadhaar No. *',value:'XXXX XXXX 4321'},{key:'father',label:'Father / Spouse Name *',value:''},{key:'mobile',label:'Mobile *',value:'9000000000'}]},
+  {name:'Family Details',items:[{key:'fdob',label:'Family Date of Birth',value:'1995-06-05'},{key:'fa',label:'Aadhaar Number',value:'669063799224'},{key:'fn',label:'Family Member Name',value:'Someone Else'}]},
   {name:'Bank Details',items:[{key:'bank',label:'Bank Name',value:'State Bank of India'},{key:'account',label:'Bank Account No',value:'30112233445'},{key:'ifsc',label:'IFSC Code',value:'SBIN0001234'}]},
   {name:'Document Checklist',items:[{key:'d1',label:'Aadhaar (masked display)',value:'WhatsApp Image 2026-12-12 at 3.18.52 PM.jpeg'},
     {key:'d2',label:'Bank proof / cancelled cheque',value:''},{key:'d3',label:'CANDIDATE PHOTO',value:'photo.jpeg'}]},
@@ -114,4 +115,44 @@ it('each document is checked against its own details',()=>{
   expect(compareDetails('Some other paper',blocks).map(([label])=>label)).toEqual(['Full Name *','Father / Spouse Name *','Date of Birth']);
   expect(documentType('CANDIDATE PHOTO')).toBe('Candidate photo');
   expect(documentType('Gate pass copy')).toBe('Gate pass copy');
+});
+
+/* 29 Dec 2026, on live: "it is taking much more time while viewing the document". */
+it('a document closed and opened again in the same View is not read again',async()=>{
+  serve(()=>({name:'aadhaar.jpeg',mime:'image/jpeg',content:btoa('x')}));
+  await open();
+  fireEvent.click(screen.getByRole('button',{name:'View Aadhaar (masked display)'}));
+  await within(await screen.findByRole('dialog',{name:/document$/})).findByRole('img');
+  fireEvent.click(screen.getByRole('button',{name:'Close document'}));
+  expect(screen.queryByRole('dialog',{name:/document$/})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'View Aadhaar (masked display)'}));
+  expect(within(screen.getByRole('dialog',{name:/document$/})).getByRole('img')).toBeTruthy();   /* at once, no "Reading" */
+  expect(files.length).toBe(1);
+});
+
+it('an employee with two codes is asked for both at the same time, and the first that has the file is shown',async()=>{
+  let waiting=0,most=0;
+  vi.mocked(api).mockImplementation(async(_grant,path)=>{
+    const text=String(path);
+    if(!text.startsWith('employee-documents'))return {name:'Aarif Mohammad',sources:[],joined:{code:'CMPL22832',status:'ACTIVE'}} as never;
+    files.push(text);most=Math.max(most,++waiting);await new Promise(resolve=>setTimeout(resolve,20));waiting--;
+    if(text.includes('CMLL22832'))throw Error('Document not found');
+    return {name:'from-joining-form.jpeg',mime:'image/jpeg',content:btoa('x')} as never;
+  });
+  render(<EmployeeView employee={{...person,source:undefined}} blocks={blocks} tone="green" grant="g" onClose={()=>{}} onEdit={()=>{}} onAssets={()=>{}}/>);
+  await screen.findByText(/Joined through HR Pulse \(joining form CMPL22832/);
+  fireEvent.click(screen.getByRole('button',{name:/Document Checklist/}));
+  fireEvent.click(screen.getByRole('button',{name:'View Aadhaar (masked display)'}));
+  const view=await screen.findByRole('dialog',{name:/document$/});
+  await within(view).findByRole('img');
+  expect(within(view).getByText(/from-joining-form\.jpeg/)).toBeTruthy();
+  expect(files.map(text=>new URLSearchParams(text.split('?')[1]).get('employeeCode'))).toEqual(['CMLL22832','CMPL22832']);
+  expect(most).toBe(2);   /* together, not one after the other */
+});
+
+it('a family member\'s date of birth and Aadhaar are never set beside the employee\'s document',()=>{
+  const labels=compareDetails('Aadhaar (masked display)',blocks).map(([label])=>label);
+  expect(labels).toEqual(['Full Name *','Date of Birth','Aadhaar No. *','Father / Spouse Name *']);
+  const loose:ViewBlock[]=[{name:'Joining & Personal Details',items:[{key:'a',label:'Date of Birth',value:'1'},{key:'b',label:'Family Date of Birth',value:'2'},{key:'c',label:'Aadhaar No.',value:'3'},{key:'d',label:'Aadhaar Number of nominee',value:'4'}]}];
+  expect(compareDetails('Aadhaar (masked display)',loose).map(([label])=>label)).toEqual(['Date of Birth','Aadhaar No.']);
 });

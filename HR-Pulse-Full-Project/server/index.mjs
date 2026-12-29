@@ -21,6 +21,7 @@ import {seedTaskPeople} from './tasks.mjs';
 import {seedUserAccess} from './user-access.mjs';
 import {installAuditContext} from './audit-context.mjs';
 import {setupAuditTrail,buildAuditIndexes} from './audit-trail.mjs';
+import {buildEmployeeDocumentIndex} from './employee-documents.mjs';
 // Audit Trail (audit-context.mjs): every write tells the database which login and system made it.
 installAuditContext(pg);
 
@@ -140,12 +141,16 @@ if(process.env.HR_VERIFY_DATABASE==='true')await verifyDatabase(pool);
 const recordCopy=createRosterCopy({connect:async()=>{const client=new pg.Client({...pool.options,password:pool.options.password,statement_timeout:undefined,query_timeout:undefined});client.on('error',()=>console.error('Record copy connection error'));await client.connect();return client;}});
 const refreshRecordCopy=()=>{void recordCopy.run();};
 setTimeout(refreshRecordCopy,2*60*1000).unref();setInterval(refreshRecordCopy,60*60*1000).unref();
+// Employee documents: the index that finds one employee's document (employee-documents.mjs), built after start.
+const documentIndexCheck={status:'building'};
+void buildEmployeeDocumentIndex(auditConnect).then(result=>Object.assign(documentIndexCheck,result))
+  .catch(error=>{console.error('Employee document index failed:',error instanceof Error?error.message:error);Object.assign(documentIndexCheck,{status:'error'});});
 const releaseFile = await readFile(new URL('./release.json',import.meta.url),'utf8').catch(error=>{
   if(error.code!=='ENOENT')throw error;
   return '{}';
 });
 const server = createApi({ query: sql => pool.query(sql), service, authenticate,
-  startupChecks:{recordCopy:recordCopy.status,auditTrail:auditTrailCheck,employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
+  startupChecks:{recordCopy:recordCopy.status,auditTrail:auditTrailCheck,employeeDocuments:documentIndexCheck,employeeMaster:employeeMasterCheck,requestSites:requestSitesCheck,employee18535:{status:'ok',...employeeStatusCorrection},majriNonHpc:majriNonHpcCheck},
   allowedOrigin: process.env.FRONTEND_ORIGIN, release:JSON.parse(releaseFile).commit });
 server.listen(Number(process.env.PORT || 8080), '0.0.0.0');
 void applyMajriNonHpcSalaryMigration(pool).then(migration=>{

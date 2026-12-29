@@ -10,7 +10,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import type {HeldAsset} from './EmployeeMasterAssets';
-import EmployeeDocumentViewer,{DOCUMENTS_BLOCK} from './EmployeeDocumentViewer';
+import EmployeeDocumentViewer,{DOCUMENTS_BLOCK,documentStore,releaseDocuments} from './EmployeeDocumentViewer';
 import './employee-view.css';
 
 export type ViewItem={key:string;label:string;value:string;/** how many different values the line holds for it */multi?:number};
@@ -34,6 +34,9 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
   const [assetsError,setAssetsError]=useState('');
   /* Document Checklist (owner, 29 Dec 2026): a filled document opens with the details to check it against. */
   const [viewing,setViewing]=useState<number>();
+  /* The files opened stay while this View is open, so a document opened again is on screen at once. */
+  const opened=useRef(documentStore());
+  useEffect(()=>{const store=opened.current;return ()=>releaseDocuments(store);},[]);
   const closeButton=useRef<HTMLButtonElement>(null);
   const block=blocks[open]??blocks[0];
 
@@ -145,6 +148,6 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
         </div>}
       </div>
     </div>
-    {viewing!==undefined&&viewing>=0&&documents.length>0&&<EmployeeDocumentViewer codes={codes} name={employee.name} grant={grant} documents={documents} start={viewing} blocks={blocks} onClose={()=>setViewing(undefined)}/>}
+    {viewing!==undefined&&viewing>=0&&documents.length>0&&<EmployeeDocumentViewer codes={codes} name={employee.name} grant={grant} documents={documents} start={viewing} blocks={blocks} store={opened.current} onClose={()=>setViewing(undefined)}/>}
   </div>;
 }

@@ -17,7 +17,12 @@ import './employee-document-viewer.css';
 
 export type ViewDocument={label:string;file:string};
 type Held={file:string;url:string;pdf:boolean};
-type Props={codes:string[];name:string;grant:string;documents:ViewDocument[];start:number;blocks:ViewBlock[];onClose:()=>void};
+/** The files opened for one employee, kept by the View while it is open: a document opened again is not read again
+    (and writes no second Audit Trail line). The View lets them go when it closes (releaseDocuments). */
+export type DocumentStore={kept:Map<string,Held>;urls:string[]};
+export const documentStore=():DocumentStore=>({kept:new Map(),urls:[]});
+export const releaseDocuments=(store:DocumentStore)=>{for(const url of store.urls)URL.revokeObjectURL(url);store.urls.length=0;store.kept.clear();};
+type Props={codes:string[];name:string;grant:string;documents:ViewDocument[];start:number;blocks:ViewBlock[];store:DocumentStore;onClose:()=>void};
 
 export const DOCUMENTS_BLOCK='Document Checklist';
 const norm=(text:string)=>text.toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -25,11 +30,11 @@ const norm=(text:string)=>text.toLowerCase().replace(/[^a-z0-9]/g,'');
 export const documentType=(label:string)=>EMPLOYEE_DOCUMENT_NAMES.find(name=>norm(name)===norm(label))??label.trim();
 
 const PERSON=[/^fullname/,/^name$/,/^employeename/];
-const BIRTH=[/dateofbirth|^dob$/];
+const BIRTH=[/^dateofbirth|^dob$/];
 const FATHER=[/father|spouse/];
 /* Which details a document is checked against: the document's name, then the details' labels (letters and digits only). */
 const COMPARE:[RegExp,RegExp[]][]=[
-  [/aadhaar|aadhar/,[...PERSON,/asperaadha/,...BIRTH,/^gender/,/^aadhaa?rno/,...FATHER,/permanentaddress/]],
+  [/aadhaar|aadhar/,[...PERSON,/asperaadha/,...BIRTH,/^gender/,/^aadhaa?rno$/,...FATHER,/permanentaddress/]],
   [/^pan/,[...PERSON,...FATHER,...BIRTH,/^panno|^pan$/]],
   [/bankproof|cheque/,[...PERSON,/^bankname/,/accountno/,/^ifsc/,/^branch/]],
   [/drivinglicence|drivinglicense/,[...PERSON,...BIRTH,...FATHER,/licen[cs]e|^dl/]],
@@ -47,10 +52,13 @@ const COMPARE:[RegExp,RegExp[]][]=[
 ];
 const OTHER=[...PERSON,...FATHER,...BIRTH];
 
-/** The details of the View that a document is checked against, in the order of the rule; a blank one is listed too. */
+/** The details of the View that a document is checked against, in the order of the rule; a blank one is listed too.
+    Family Details are a family member's (their date of birth, their Aadhaar), never the employee's: left out
+    (29 Dec 2026, "Family Date of Birth" stood beside the employee's Aadhaar). */
+const NOT_THE_EMPLOYEE='Family Details';
 export function compareDetails(label:string,blocks:ViewBlock[]):[string,string][]{
   const rule=COMPARE.find(([document])=>document.test(norm(label)))?.[1]??OTHER;
-  const items=blocks.filter(block=>block.name!==DOCUMENTS_BLOCK&&!block.assets).flatMap(block=>block.items);
+  const items=blocks.filter(block=>block.name!==DOCUMENTS_BLOCK&&block.name!==NOT_THE_EMPLOYEE&&!block.assets).flatMap(block=>block.items);
   const out:[string,string][]=[],seen=new Set<string>();
   for(const test of rule)for(const item of items){
     const key=norm(item.label);
@@ -80,7 +88,7 @@ async function turned(url:string,degrees:number){
   return URL.createObjectURL(blob);
 }
 
-export default function EmployeeDocumentViewer({codes,name,grant,documents,start,blocks,onClose}:Props){
+export default function EmployeeDocumentViewer({codes,name,grant,documents,start,blocks,store,onClose}:Props){
   const [at,setAt]=useState(start);
   const [held,setHeld]=useState<Held>();
   const [state,setState]=useState<'reading'|'shown'|'missing'|'error'>('reading');
@@ -89,32 +97,28 @@ export default function EmployeeDocumentViewer({codes,name,grant,documents,start
   const [turn,setTurn]=useState(0);
   const [turnedUrl,setTurnedUrl]=useState('');
   const [saving,setSaving]=useState(false);
-  const kept=useRef(new Map<string,Held>());
-  const urls=useRef<string[]>([]);
   const upload=useRef<HTMLInputElement>(null);
   const current=documents[at]??documents[0];
   const type=documentType(current.label);
   const details=useMemo(()=>compareDetails(current.label,blocks),[current.label,blocks]);
-  const hold=(file:File)=>{const url=URL.createObjectURL(file);urls.current.push(url);const entry={file:file.name,url,pdf:isPdf(file)};kept.current.set(type,entry);return entry;};
+  const hold=(file:File)=>{const url=URL.createObjectURL(file);store.urls.push(url);const entry={file:file.name,url,pdf:isPdf(file)};store.kept.set(type,entry);return entry;};
 
-  useEffect(()=>()=>{for(const url of urls.current)URL.revokeObjectURL(url);},[]);
   useEffect(()=>{
     let live=true;
     setZoom(1);setTurn(0);setTurnedUrl('');setError('');
-    const ready=kept.current.get(type);
+    const ready=store.kept.get(type);
     if(ready){setHeld(ready);setState('shown');return;}
     setHeld(undefined);setState('reading');
     (async()=>{
       let file:File|undefined,refused='';
-      for(const code of codes){
-        try{
-          const data=await api<{name:string;mime:string;content:string}>(grant,'employee-documents?employeeCode='+encodeURIComponent(code)+'&documentType='+encodeURIComponent(type));
-          file=new File([Uint8Array.from(atob(data.content),c=>c.charCodeAt(0))],data.name,{type:data.mime});break;
-        }catch(problem){
-          const message=(problem as Error).message||'';
-          // "not found" is an older form whose file never reached the server; anything else is said as it is.
-          if(!/not found/i.test(message))refused=message;
-        }
+      // Every code of the employee is asked at the same time (the joining form's and the Excel line's); the first
+      // in the list that has the file is shown.
+      const answers=await Promise.allSettled(codes.map(code=>api<{name:string;mime:string;content:string}>(grant,'employee-documents?employeeCode='+encodeURIComponent(code)+'&documentType='+encodeURIComponent(type))));
+      for(const answer of answers){
+        if(answer.status==='fulfilled'){if(!file)file=new File([Uint8Array.from(atob(answer.value.content),c=>c.charCodeAt(0))],answer.value.name,{type:answer.value.mime});continue;}
+        const message=(answer.reason as Error)?.message||'';
+        // "not found" is an older form whose file never reached the server; anything else is said as it is.
+        if(!/not found/i.test(message)&&!refused)refused=message;
       }
       // An older form: the copy this browser kept when the form was filled on this computer.
       if(!file)for(const code of codes){file=await getEmployeeDocument(code,type).catch(()=>undefined);if(file)break;}
@@ -130,7 +134,7 @@ export default function EmployeeDocumentViewer({codes,name,grant,documents,start
   useEffect(()=>{
     if(!held||held.pdf||!turn){setTurnedUrl('');return;}
     let live=true;
-    turned(held.url,turn).then(url=>{if(url!==held.url)urls.current.push(url);if(live)setTurnedUrl(url);},problem=>{if(live)setError((problem as Error).message);});
+    turned(held.url,turn).then(url=>{if(url!==held.url)store.urls.push(url);if(live)setTurnedUrl(url);},problem=>{if(live)setError((problem as Error).message);});
     return ()=>{live=false;};
   },[held,turn]);
 
