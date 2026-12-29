@@ -3,14 +3,16 @@ import {withAllHrMenus} from './hr-staff-access.mjs';
 
 /* Pulse checks every HR login (owner, 3 Dec 2026: "Pulse authentication is temporarily unavailable" on Employee Master
    while Pulse itself was up again a moment later). So one missed answer no longer stops an action:
-   - Pulse is asked again once, a second later, when it does not answer or answers with a server error;
+   - Pulse is asked again once, a second later, when it does not answer or answers with anything but yes or a refusal;
    - a login Pulse accepted is trusted for FRESH_MS without asking again (requests at the same moment share one ask);
    - when Pulse cannot be reached, a login it accepted within GRACE_MS is still let in.
+   Only 401 and 403 are a refusal (29 Dec 2026): 429 "too many requests", 408 and the like used to sign the person out.
    A login Pulse refuses is never remembered: it is refused at once and forgotten. Only a hash of the grant is kept. */
 export const FRESH_MS = 60_000;
 export const GRACE_MS = 10 * 60_000;
 const RETRY_MS = 1000;
 const MAX_REMEMBERED = 5000;
+const REFUSED = new Set([401, 403]);
 const unavailable = () => Object.assign(new Error('Pulse authentication is temporarily unavailable'),{status:503});
 
 export function createAuthenticator({fetch: ask = globalThis.fetch, now = Date.now, wait = ms => new Promise(done => setTimeout(done, ms))} = {}) {
@@ -25,7 +27,7 @@ export function createAuthenticator({fetch: ask = globalThis.fetch, now = Date.n
           redirect:'error', signal:AbortSignal.timeout(10000),
         });
       } catch { response = null; }
-      if (response && response.status < 500) return response;
+      if (response && (response.ok || REFUSED.has(response.status))) return response;
       if (attempt >= 1) throw unavailable();
       await wait(RETRY_MS);
     }

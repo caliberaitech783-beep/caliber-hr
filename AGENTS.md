@@ -1,3 +1,12 @@
+# Signed out by itself: only 401 and 403 from Pulse end a sign-in (29 December 2026)
+
+Asked on 29 December 2026: "the software is automatically logging me out ... I have to log in repeatedly". The cause of that report was not seen on the live data; what follows is a fault found in the code while looking for it.
+
+- **The fault**: `server/auth.mjs` asks Pulse about every open login about once a minute and took any answer below 500 that was not a yes as a refusal. So one 429 (too many requests), 408, 404 or 400 from Pulse signed the person out in the middle of work.
+- **Now** only 401 and 403 are a refusal, as Pulse-II already reads it (`server/routes/hr-attendance-access.mjs` in caliber-mis). Anything else is "Pulse cannot be reached": asked again once, a login accepted within 10 minutes is let in, after that 503, never a sign-out. A login Pulse ended is still signed out at once.
+- **Not changed**: how long a Pulse sign-in lasts, and whether a second sign-in of the same login ends the first. Both are decided in Pulse, whose code is not in this repository.
+- `server/auth.test.mjs` checks it.
+
 # Review form: every attached document has View, for everyone on the approval (28 December 2026)
 
 Owner, 28 December 2026, with the review form of CMLL23091 showing "WhatsApp Image … .jpeg" only as text under Bank proof / cancelled cheque: "after opening full form unbale to view the image which is uploaded i want everyone should be viewing anything attached documenet by the site hr plz implement and make it lice". Built without a preview; the choices below are the build's, change them on his word.
