@@ -149,7 +149,8 @@ export async function gratuityScenario(pool) {
   assert.match((await service.gratuityTap('viratsingh', 'gr:x')).text, /Unknown action/);
 
   /* The 20-day reminder goes once to the RHR */
-  await pool.query("UPDATE hr_gratuity_claims SET sent_at=now()-interval '25 days' WHERE id=$1", [check.id]);
+  // A fixed date, 25 days before this scenario's own today (2026-12-23): counted from the real clock it failed from 29 Dec 2026.
+  await pool.query("UPDATE hr_gratuity_claims SET sent_at='2026-11-28T06:00:00Z' WHERE id=$1", [check.id]);
   assert.equal((await service.gratuity(P('sitehr'), q(''))).claims.find(c => c.id === check.id).late, true);
   assert.equal((await service.gratuityReminders()).told, 1);
   assert.equal((await service.gratuityReminders()).told, 0);
