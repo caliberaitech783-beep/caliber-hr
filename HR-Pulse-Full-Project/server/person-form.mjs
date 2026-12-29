@@ -32,6 +32,7 @@
      POST person-form {action:'verify',batch,otp}      → right OTP: each employee is checked again and saved
      POST person-form {action:'cancel',batch}          → the OTP stops working; the changes stay in the waiting list
      POST person-form {action:'remove',id}             → the change leaves the waiting list
+     POST person-form {action:'check',person,fields}   → the typed numbers that another employee already holds; changes nothing
    Nothing is written to the Employee Master before the right OTP. RHR: the Regional HR of the site's region
    (site-staff-routing.mjs); a site of no region sends it to both. The OTP: six digits, 15 minutes, five wrong tries, one
    request a minute for a login, single use, kept only as a hash; entered by whoever asked or by the RHR it was sent to.
@@ -56,7 +57,7 @@ const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}` : '';
 
 import {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MARITAL_TYPES, SKILL_TYPES, ACCOMMODATION_TYPES, LOCAL_TYPES, CASTE_TYPES, POLICE_VERIFICATION_TYPES, YES_NO, BLOOD_GROUPS,
-  MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed} from './person-form-fields.mjs';
+  MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed, pairProblems, PAIRED_FIELDS, DUPLICATE_FIELDS, duplicateKey} from './person-form-fields.mjs';
 export {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MANDATORY_FIELDS, cleanPersonField} from './person-form-fields.mjs';
 /* Working hours as the Working Hour Master names them ("12", "12 hrs" → "12 hours"); anything else as written. */
 const hoursShown = value => { const m = text(value).toLowerCase().match(/^0?(\d{1,2})(?:\.0+)?\s*(?:h|hr|hrs|hour|hours)?\.?$/); return m && Number(m[1]) >= 1 && Number(m[1]) <= 24 ? hoursLabel(Number(m[1])) : text(value); };
@@ -322,12 +323,40 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     }
     if (!Object.keys(changed).length) fail('Make a change before saving.');
     bankWhole(before, changed);
+    // 29 Dec 2026: two boxes that contradict each other stop the change when either of them is being changed.
+    for (const [field, message] of Object.entries(pairProblems({...before, ...changed}))) if (field in changed || PAIRED_FIELDS[field] in changed) fail(message);
     return {before, keys, changed};
   }
   function bankWhole(before, changed) {
     const after = {...before, ...changed};
     if (['bankName', 'ifscCode', 'accountNo'].some(field => field in changed) && !(after.bankName && after.ifscCode && after.accountNo)) fail('Bank name, IFSC code and account no. go together. Enter all three.');
   }
+  /* One number, one employee (29 Dec 2026: "duplicate check … wrong values stop the OTP"). The typed Aadhaar, UAN, bank
+     account and mobile are looked for on everybody else who has not left (the kept reading of the people, minutes old)
+     and in the changes of other employees that wait for their OTP: {field: {code, name, site, waiting}}. The same
+     employee number at another site is the same person and is passed over; a person who left is too (a rejoining). */
+  async function duplicatesOf(db, person, values) {
+    const wanted = Object.entries(values || {}).filter(([field]) => DUPLICATE_FIELDS[field]).map(([field, value]) => [field, duplicateKey(field, value)]).filter(([, key]) => key.length >= 9);
+    if (!wanted.length) return {};
+    const out = {}, me = keyOf(person);
+    for (const other of (await people()).people || []) {
+      if (other.id === person.id || other.gone || keyOf(other) === me) continue;
+      for (const [field, key] of wanted) if (!out[field] && duplicateKey(field, other[field]) === key) out[field] = {code: text(other.code), name: text(other.name), site: text(other.site)};
+    }
+    const rows = (await db.query(`SELECT employee_code,employee_name,site_name,changes FROM hr_person_form_requests WHERE status='WAITING' AND person_key<>$1`, [me])).rows || [];
+    for (const row of rows) for (const [field, key] of wanted) if (!out[field] && duplicateKey(field, row.changes?.[field]?.to) === key) out[field] = {code: text(row.employee_code), name: text(row.employee_name), site: text(row.site_name), waiting: true};
+    return out;
+  }
+  const duplicateWords = (field, hit) => `${PERSON_FORM_FIELDS[field].label} is already on ${hit.code} ${hit.name}${hit.site ? ` (${hit.site})` : ''}${hit.waiting ? ', in a change that waits for its OTP' : ''}.`
+    + (DUPLICATE_FIELDS[field] === 'stop' ? ' One number cannot be on two employees: correct it, or correct the other employee first.' : ' Check that it is this employee\'s own number.');
+  /** The form asks while a number is typed: who already holds it. Nothing is changed. */
+  async function check(profile, input) {
+    const {person} = await personOf(profile, input?.person);
+    const fields = input?.fields && typeof input.fields === 'object' && !Array.isArray(input.fields) ? input.fields : fail('Invalid request.');
+    const found = await duplicatesOf(pool, person, fields);
+    return {duplicates: Object.fromEntries(Object.entries(found).map(([field, hit]) => [field, {stop: DUPLICATE_FIELDS[field] === 'stop', message: duplicateWords(field, hit)}]))};
+  }
+
   /** Writes the changed boxes where the Employee Master reads them, with the audit; returns what was written. */
   async function write(db, profile, person, siteName, {line, form}, before, keys, changed, more = {}) {
     const written = [];
@@ -366,6 +395,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (line && input.line !== line.version) fail('This employee was changed while the form was open. Close it and open it again.', 409);
       if (form && input.form !== form.version) fail('The joining form of this employee changed while the form was open. Close it and open it again.', 409);
       const {before, changed} = plan(line, form, typed, allowed);
+      for (const [field, hit] of Object.entries(await duplicatesOf(db, person, changed))) if (DUPLICATE_FIELDS[field] === 'stop') fail(duplicateWords(field, hit), 409);
       const changes = Object.fromEntries(Object.entries(changed).map(([field, to]) => [field, {from: before[field], to}]));
       // A change the Site HR's OTP has already passed on is not edited any more: the RHR sends it back, or it is removed.
       const held = (await db.query(`SELECT stage,site_hr_ok FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' FOR UPDATE`, [key])).rows.find(row => row.site_hr_ok && stageOf(row) !== STAGE_BACK);
@@ -570,6 +600,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     if (action === 'cancel') return cancel(profile, input);
     if (action === 'remove') return remove(profile, input);
     if (action === 'reject') return reject(profile, input);
+    if (action === 'check') return check(profile, input);
     return fail('This action is not known.');
   }
   return {personForm, personFormSave};

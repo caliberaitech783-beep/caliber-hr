@@ -130,7 +130,7 @@ export async function loadPeople(pool){
       const joining=registerJoiningDate({uploaded:text(row.joiningDate),overrides:row.overrides,written:JOINING_DATE_KEYS.map(key=>text(src[key])).filter(Boolean)}).date||isoDate(row.joiningDate);
       const person={id:row.id,joinedId:'',siteId:site.id,site:site.name,source:'register',code:text(row.employeeId),number,name:text(row.name),
         gone:GONE.has(text(row.status).toUpperCase()),department:text(row.department),designation:text(row.designation),category:text(row.category),
-        joined:joining,left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme)||text(row.salaryType)||first(src,SALARY_SCHEME_KEYS),bank:Boolean(text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS)),
+        joined:joining,left:isoDate(row.leavingDate),hours:text(row.workingHours),scheme:text(row.salaryScheme)||text(row.salaryType)||first(src,SALARY_SCHEME_KEYS),bank:Boolean(text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS)),accountNo:text(row.accountNo)||first(src,BANK_ACCOUNT_KEYS),
         bankName:Boolean(text(row.bankName)||first(src,BANK_NAME_KEYS)),ifsc:Boolean(text(row.ifscCode)||first(src,IFSC_KEYS)),branch:Boolean(text(row.branch)||first(src,BRANCH_KEYS)),
         manager:text(row.reportingTo),mobile:text(row.contact),lineCategory:text(row.category),lineStay:text(row.accommodation),aForm:text(row.aFormNo)};
       details(person,row.src||{},null,row.overrides);
@@ -150,7 +150,7 @@ export async function loadPeople(pool){
     Object.assign(person,{joinedId:row.id,code:text(data.employeeId)||person.code,name:text(data.name)||text(row.name)||person.name,gone:text(data.status)==='LEFT',
       department:text(data.department),designation:text(data.designation),category:text(data.category),joined:isoDate(data.joiningDate)||person.joined||'',left:isoDate(data.leavingDate),
       // A joining form with no bank account or scheme of its own keeps what the imported line it is merged into holds.
-      hours:text(data.workingHours),scheme:text(data.salaryScheme)||person.scheme||'',bank:Boolean(text(data.accountNo))||Boolean(person.bank),manager:text(data.reportingTo),mobile:text(data.contact),aForm:text(data.aFormNo)||person.aForm||''});
+      hours:text(data.workingHours),scheme:text(data.salaryScheme)||person.scheme||'',bank:Boolean(text(data.accountNo))||Boolean(person.bank),accountNo:text(data.accountNo)||person.accountNo||'',manager:text(data.reportingTo),mobile:text(data.contact),aForm:text(data.aFormNo)||person.aForm||''});
     details(person,{},office,null);
     if(!line)people.push(person);
   }

@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
+import {fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
 
 /* The employee's form on the person card of HR Analytics (owner, 21 Dec 2026: "the joining form should get directly
    opened here … Designation, UAN, Bank Details, VTC, PAN, Reference By … editable … directly shown into employee
@@ -49,6 +50,19 @@ const BLOCKS:{title:string;fields:Box[]}[]=[
   {title:'Nominee and reference',fields:[['nomineeName','Nominee name',{max:80}],['nomineeRelation','Nominee relation',{max:80,hints:'relations'}],['nomineeAadhaar','Nominee Aadhaar number',{max:12,hint:'12 digits',digits:true}],['nomineeDob','Nominee DOB',{date:true}],
     ['refType','Reference type',{list:'refType'}],['refName','Reference name',{max:80,hint:'Name, and Employee ID if an employee'}]]},
 ];
+/* 29 Dec 2026 ("Live checks, duplicate check, section strip, review; wrong values stop the OTP"):
+   - a typed box is judged as it is typed, by the rule the server saves with (fieldProblem, pairProblems): a wrong box
+     is red and says why. A wrong box that is being changed stops Keep and Send OTP; a wrong value already on record is
+     only said ("On record: …"), as the server judges only what is changed;
+   - Aadhaar, UAN and account no. already on another employee stop too (the server looks, DUP); the mobile only warns;
+   - a strip of the blocks with what each still lacks, and "Show only missing";
+   - the changed boxes are listed, was → now, above the buttons.
+   A blank mandatory box still stops nothing (26 Dec 2026). */
+const DUP=['aadhaar','uan','accountNo','mobile'];
+const BOXES=BLOCKS.flatMap(block=>block.fields.filter((box):box is [Field,string,Opt]=>box.length===3));
+const PICKED=new Set(BOXES.filter(box=>box[2].list).map(box=>box[0])),DATED=new Set(BOXES.filter(box=>box[2].date).map(box=>box[0]));
+const said=(field:Field,value:string)=>DATED.has(field)&&/^\d{4}-\d{2}-\d{2}$/.test(value)?`${value.slice(8)}-${value.slice(5,7)}-${value.slice(0,4)}`:value;
+type Dup={value:string;stop:boolean;message:string};
 const TYPED=[...BLOCKS.flatMap(block=>block.fields.filter(box=>box.length===3).map(box=>box[0])),'resident'];
 const SKILLS=['Highly Skilled','Skilled','Semi-skilled','Unskilled'],RELATIONS=['Wife','Husband','Father','Mother','Son','Daughter','Brother','Sister'];
 /* Is the box filled? Category only as one of the four skills (a workbook's "Contract" or "Driver" is asked again). */
@@ -64,6 +78,7 @@ const DESIGNATIONS=[...new Map((['OB / COAL','Corporate / HO'] as const).flatMap
    draws this form anew; the panel keeps the typed boxes and hands them back, so they are not lost (25 Dec 2026). */
 export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft}:{grant:string;person:string;onSaved:(message:string)=>void;onLicence?:()=>void;draft?:Record<string,string>;onDraft?:(values:Record<string,string>)=>void}){
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
+  const [dups,setDups]=useState<Record<string,Dup>>({}),[onlyMissing,setOnlyMissing]=useState(false),blockAt=useRef<Record<string,HTMLElement|null>>({});
   const [reason,setReason]=useState(''),[backing,setBacking]=useState(false),[editing,setEditing]=useState(false);
   const [view,setView]=useState<View|null>(null),[typed,setTyped]=useState<Values|null>(null),[busy,setBusy]=useState('load'),[problem,setProblem]=useState(''),[again,setAgain]=useState(0),[otp,setOtp]=useState(''),[status,setStatus]=useState<Status|null>(null);
   /* The automatic Employee Status is read apart, after the form: the form never waits for the attendance. */
@@ -108,6 +123,27 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const stopEdit=()=>{setEditing(false);setProblem('');if(view)setTyped({...view.values,...(wait?.values||{})});};
   const off=Boolean(busy)||Boolean(view?.person.gone)||!open;
   const noBank=view&&!(view.values.accountNo&&view.values.ifscCode);
+  /* What is wrong with each typed box, in words. */
+  const wrong=useMemo(()=>{
+    const out:Record<string,string>={};if(!view||!typed)return out;
+    for(const [field] of BOXES){const value=(typed[field]||'').trim();if(value&&!PICKED.has(field)){const why=fieldProblem(field,value,view.today);if(why)out[field]=why;}}
+    for(const [field,why] of Object.entries(pairProblems(typed)))if(!out[field])out[field]=why;
+    return out;
+  },[view,typed]);
+  /* The numbers being changed that are worth asking the server about: who already holds them. */
+  const askKey=useMemo(()=>open&&typed?JSON.stringify(Object.fromEntries(DUP.filter(field=>changed.includes(field)&&!wrong[field]&&(typed[field]||'').trim()).map(field=>[field,typed[field].trim()]))):'{}',[open,typed,changed,wrong]);
+  useEffect(()=>{
+    if(askKey==='{}'){setDups({});return;}
+    let live=true;const fields=JSON.parse(askKey) as Values;
+    const timer=setTimeout(()=>{api<{duplicates?:Record<string,{stop:boolean;message:string}>}>(grant,'person-form','POST',{action:'check',person,fields},30_000)
+      .then(out=>{if(live)setDups(Object.fromEntries(Object.entries(out?.duplicates||{}).filter(([field,hit])=>field in fields&&hit&&typeof hit.message==='string').map(([field,hit])=>[field,{value:fields[field],stop:Boolean(hit.stop),message:hit.message}])));})
+      .catch(()=>{/* The server looks again when the change is kept: an unread answer stops nothing here. */});},500);
+    return()=>{live=false;clearTimeout(timer);};
+  },[grant,person,askKey]);
+  const dupOf=(field:Field)=>{const hit=dups[field];return hit&&typed&&hit.value===(typed[field]||'').trim()&&changed.includes(field)?hit:null;};
+  /* Does the wrong box stop the change? Only when it, or the box it is judged against, is being changed. */
+  const stopping=(field:Field)=>Boolean(wrong[field])&&(changed.includes(field)||changed.includes(PAIRED_FIELDS[field]||''))||Boolean(dupOf(field)?.stop);
+  const stops=open?BOXES.map(box=>box[0]).filter(stopping):[];
   /* Mandatory (26 Dec 2026): a star on the box; blank, it is orange and listed. It never stops Keep or Send OTP. */
   const must=new Set(view?.mandatory||[]),need=(field:Field)=>must.has(field);
   const lists:Record<string,string[]>={...(view?.lists||{}),workingHours:view?.workingHours||[],refType:view?.referenceTypes||[]};
@@ -120,15 +156,17 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   function box([field,label,o]:[Field,string,Opt]){
     if(!view||!typed)return null;
     const value=typed[field]||'',req=need(field),blank=req&&!filled(field,value),locked=off||Boolean(o.lock&&view.values[field]);
-    const name=<span>{label}{req&&star}</span>,cls=blank?'miss':undefined;
-    const note=o.lock&&view.values[field]?<em>{o.lock}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
+    const why=wrong[field]||'',dup=why?null:dupOf(field),moved=changed.includes(field);
+    if(onlyMissing&&!(blank||why||dup||moved))return null;
+    const name=<span>{label}{req&&star}</span>,cls=why||dup?.stop?'bad':blank||dup?'miss':undefined;
+    const note=o.lock&&view.values[field]?<em>{o.lock}</em>:why?<em className="bad">{stopping(field)?why:'On record: '+why}</em>:dup?<em className={dup.stop?'bad':'warn'}>{dup.message}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:moved?<em className="chg">Changed · was {said(field,view.values[field]||'')||'blank'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
     if(o.list)return <label key={field}>{name}<select className={cls} value={value} disabled={locked} onChange={event=>set(field,event.target.value)}>
       <option value="">Not set</option>{[...new Set([...(lists[o.list]||[]),value].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{note}</label>;
     return <label key={field}>{name}<input className={cls} type={o.date?'date':'text'} inputMode={o.digits?'numeric':undefined} list={o.hints?'dash-pform-'+o.hints:undefined} value={value} maxLength={o.max} placeholder={o.digits||o.upper?o.hint:undefined} disabled={locked}
       onChange={event=>set(field,o.digits?event.target.value.replace(/\D/g,''):o.upper?event.target.value.toUpperCase():event.target.value)}/>{note}</label>;
   }
   const shown=(key:string,label:string)=>{
-    if(!view||!typed)return null;
+    if(!view||!typed||onlyMissing)return null;
     if(key==='@id'||key==='@name')return <label key={key}><span>{label}{star}</span><input value={key==='@id'?view.person.code:view.person.name} readOnly disabled/><em>{key==='@id'?'Never changed':'Changed in Employee Master › Edit'}</em></label>;
     if(key==='@age')return <label key={key}><span>{label} <i className="auto">Automatic</i></span><input className="auto" value={ageOf(typed.dob||'',view.today)} readOnly disabled/><em>From the date of birth</em></label>;
     return <label key={key}><span>{label} <i className="auto">Automatic</i></span><input className={'auto'+(status?.status==='Leave'?' leave':status?.status==='Inactive'?' inactive':'')} value={status?status.status:'Reading…'} readOnly disabled/>
@@ -172,20 +210,34 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
         <b>Mandatory filled {total-missing.length} / {total}</b>
         <span>{missing.length?<>Still missing: {missing.join(', ')}.</>:'Nothing missing.'} Boxes with <b className="req" aria-hidden="true">*</b> are mandatory; a blank one does not stop Keep in waiting list or Send OTP.</span>
       </div>
+      <nav className="dash-pform-strip" aria-label="Sections of the form">
+        {BLOCKS.map(block=>{
+          const fields=block.fields.filter(one=>one.length===3).map(one=>one[0] as Field);
+          const bad=fields.filter(field=>wrong[field]||dupOf(field)?.stop).length,blank=fields.filter(field=>need(field)&&!filled(field,typed[field]||'')).length;
+          return <button type="button" key={block.title} className={bad?'bad':blank?'miss':'ok'} onClick={()=>blockAt.current[block.title]?.scrollIntoView?.({behavior:'smooth',block:'start'})}>{block.title}{bad?` · ${bad} to correct`:blank?` · ${blank} missing`:' ✓'}</button>;})}
+        {lic&&<button type="button" className={lic.expired?'bad':licMissing.length?'miss':'ok'} onClick={()=>blockAt.current.licence?.scrollIntoView?.({behavior:'smooth',block:'start'})}>Driving licence{lic.expired?' · expired':licMissing.length?` · ${licMissing.length} missing`:' ✓'}</button>}
+        <label><input type="checkbox" checked={onlyMissing} onChange={event=>setOnlyMissing(event.target.checked)}/>Show only missing</label>
+      </nav>
       {Object.entries(hints).map(([name,words])=><datalist key={name} id={'dash-pform-'+name}>{words.map(word=><option key={word} value={word}/>)}</datalist>)}
-      {BLOCKS.map(block=><div key={block.title}><h5>{block.title}</h5><div className="dash-pform-grid">
-        {block.fields.map(one=>one.length===3?box(one):shown(one[0],one[1]))}
-      </div></div>)}
+      {BLOCKS.map(block=>{
+        const drawn=block.fields.map(one=>one.length===3?box(one):shown(one[0],one[1])).filter(Boolean);
+        return drawn.length?<div key={block.title} ref={node=>{blockAt.current[block.title]=node;}}><h5>{block.title}</h5><div className="dash-pform-grid">{drawn}</div></div>:null;})}
+      {onlyMissing&&<p className="dash-note">Only the boxes that are blank, wrong or changed are shown. Untick "Show only missing" to see every box.</p>}
       {/* The driving licence of a driver or operator: shown here, changed only in the Update licence box (one place, its own rules). */}
-      {view.licence&&<><h5>Driving licence<b className="req" title="Mandatory for a driver or operator" aria-hidden="true"> *</b></h5>
+      {view.licence&&<><h5 ref={node=>{blockAt.current.licence=node;}}>Driving licence<b className="req" title="Mandatory for a driver or operator" aria-hidden="true"> *</b></h5>
         <div className="dash-pform-lic">
           <span>DL number <b>{view.licence.dlNo||'not entered'}</b> · valid upto <b>{view.licence.dlTillLabel||'not entered'}</b>{view.licence.expired&&<em className="warn"> Expired</em>}
             {!(view.licence.dlNo&&view.licence.dlTillLabel)&&<em className="warn"> Missing: enter it with the button</em>}</span>
           {onLicence&&!view.person.gone&&<button type="button" disabled={Boolean(busy)} onClick={onLicence}><IdCard aria-hidden="true"/>{view.licence.dlTillLabel?'Update licence':'Enter licence'}</button>}
         </div></>}
+      {open&&changed.length>0&&<div className="dash-pform-review" role="group" aria-label="Changes to send">
+        <b>Before the OTP: {changed.length} box{changed.length===1?'':'es'} changed{stops.length?`, ${stops.length} to correct`:''}</b>
+        <ul>{changed.filter(field=>labels.has(field)).map(field=><li key={field} className={stopping(field)?'bad':undefined}>{labels.get(field)}: {said(field,view.values[field]||'')||'blank'} → <b>{said(field,(typed[field]||'').trim())||'blank'}</b>{stopping(field)&&<em> {wrong[field]||dupOf(field)?.message}</em>}</li>)}</ul>
+        {stops.length>0&&<p className="error" role="alert">Correct the red box{stops.length===1?'':'es'} first: {stops.map(field=>labels.get(field)).join(', ').replace(/\.$/,'')}. Nothing is kept or sent until then.</p>}
+      </div>}
       <div className="dash-pform-foot">
-        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
-          <button type="button" disabled={off||!changed.length} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(true)}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+          <button type="button" disabled={off||!changed.length||stops.length>0} onClick={()=>void keep(false)}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
           {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
         <button type="button" onClick={()=>{window.location.hash='#Employee Master';}}>Open Employee Master</button>
         {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
