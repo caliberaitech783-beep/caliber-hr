@@ -1,3 +1,15 @@
+# Employee Transfer: a waiting transfer follows the site's line as it stands now (29 December 2026)
+
+Owner, 29 December 2026, with TR0019 (CMLL17620, Sasti OB to Gauri Pauni OB 2nd) waiting at Office HR and the Office HR of Sasti OB's saved line (`sachintumdam`) finding nothing under Approve / reject. Told that the transfer kept the Office HR list it was submitted with on 28 December, and what rule 9 was, he said: "Yes, replace rule 9. Waiting steps follow the site's current line; approved steps stay as recorded". This replaces point 9 of the site-wise rules ("A transfer already waiting keeps the route it was submitted with") and the same line of the Site HR rule below.
+
+- **The rule** (`followCurrentLine` in `server/employee-transfer-rules.mjs`): the step a transfer waits at, and every step after it, take their approvers from the line of the employee's current (from) location as it stands now, saved or suggested. Steps already approved stay as they were saved, with who approved and when.
+- The person who raised the transfer is left out of every step, as at submission. A step the line has nobody for now (not set, or only the person who raised it) keeps the approvers it was saved with, so a waiting transfer never stops at a step nobody can pass. A step is matched by its label.
+- **When** (`followTransferLines` in `server/employee-transfer-flow.mjs`): in the save of a site's line or of the switch (the answer carries `moved`, and the screen says how many transfers now follow the saved lines); before the approval inbox is read (`approvalRows` in `server/service.mjs`, at most once in 30 seconds a server, because a suggested line changes with Trial Hierarchy and Rectification OTP; a failure is logged and never hides the inbox); and before a decision is taken, inside its transaction, for that approval alone.
+- It rewrites `approval_steps` and `approvers` of the waiting approval, only while it still waits at the same step with the same steps (a decision taken meanwhile wins). The approval's version and history are not touched, so a form open on a screen is not refused for it. One audit line each: `REROUTE_TRANSFER` with the transfer, the site, the step it waits at and each changed step before and after (actor: who saved the line, else `system`).
+- Transfer routing switched off: nothing follows. Leave, OD, gate pass and new employee approvals still keep the route they were submitted with.
+- The build's choices, told to the owner: a step with nobody now keeps its saved approvers; nobody is told on Telegram (transfers have no Telegram step).
+- `server/employee-transfer-flow.test.mjs` checks it. The statements were also run on a local PostgreSQL engine (PGlite) with a record shaped like TR0019. Not opened on the live data before release.
+
 # Inside Caliber One, a tab that is not open stops its background refreshes (29 December 2026)
 
 Owner, 29 December 2026, with `pulse.cmll.in/one`: Pulse, Pulse-II, HR Pulse and Diesel are all slow ("user opening a report, user at the login"); "solve the bug, merge and make it live".
@@ -56,7 +68,7 @@ Owner, 28 December 2026, with Approval Hierarchy › Employee Transfer (Office H
 - **6. Copying**, on the screen only and never saved by itself: "Copy the line from another site", and "Use Office HR, Regional HR, Director for every WCL / NCL site" (Site HR and PM are not copied); each site still needs its Save.
 - **7. One switch for every site** ("Transfer routing is on"): `enabled` on the `COMMON` line, `POST transfer-flows {scope:'switch', enabled}`. Off = transfers stay as drafts. The `COMMON` line's `regionalHrHead` and `directors` are no longer read for a route.
 - **8. Who raises it**: the rule of 28 December (own submission is the Site HR step; left out of a later step with others; alone on a later step, refused) is unchanged, now on the site's own line. The screen's **Try it** box shows the route for a login by the same code.
-- **9. A transfer already waiting** keeps the route it was submitted with.
+- **9. A transfer already waiting** follows the site's line as it stands now, for the step it waits at and the steps after it (replaced on 29 December 2026: section "a waiting transfer follows the site's line as it stands now"). Until then it kept the route it was submitted with.
 - **10. Who changes it**: a head office login (every site); everybody else reads. `POST transfer-flows {scope:'site', code, siteHr, pm, officeHr, rhr, directors}`; audit `CONFIGURE_TRANSFER_FLOW` with the line before. An older open page that still sends the common list is told to reload (409).
 - **The screen** (`src/TransferFlowMaster.tsx`): counts that filter, the site list on the left, the chosen site's five steps with where each suggestion came from, Save this site, Undo changes, Try it, and **All sites (table)** for Print/Export. The site list is a `<div>`, never an `<aside>` or `<nav>`: the theme paints those purple.
 - **Pulse-II's site move** (`mis-site-move.mjs`, `transferTold`) tells the Site HR and Regional HR of both sites' saved lines; a line saved before still tells the common Regional HR of before.
@@ -70,7 +82,7 @@ Owner, 28 December 2026, with TR0019 (CMLL17620, Sasti OB to Gauri Pauni OB 2nd)
 - **The cause**: Submit refused anybody listed on any of the five steps, so the Site HR of the from location, who raises most transfers, could never submit one.
 - **The rule** (`requesterTransferSteps` in `server/employee-transfer-flow.mjs`, applied by `transferWorkflow(db, fromSiteId, requester)`): a login listed at Site HR (from location) that submits has done that step, so the transfer starts at the PM, also when other Site HR logins are listed. Listed on a later step with others: left out of that step, the others approve. Alone on a later step: refused (409), naming the step. Nobody approves a transfer they raised.
 - The form's "This transfer will go to" shows the route for the login that has it open, or that refusal.
-- A transfer already waiting keeps the route it was submitted with. Leave, OD, gate pass and new employee routes are not changed.
+- A transfer already waiting follows the site's line as it stands now (29 December 2026; before, it kept the route it was submitted with). Leave, OD, gate pass and new employee routes are not changed.
 - Checked by `server/employee-transfer-flow.test.mjs` only; not opened on the live data, not released.
 
 # Employee form: mandatory and optional boxes as "Employee Master Data: Column Status" (26 December 2026)

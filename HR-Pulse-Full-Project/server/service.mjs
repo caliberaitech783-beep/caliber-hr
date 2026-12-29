@@ -6,7 +6,7 @@ import {createTelegram,telegramLeaveFlow,odSiteFlow,telegramSteps,queueTelegram,
 import {leaveOtpMessage,LEAVE_OTP_MINUTES,LEAVE_OTP_ATTEMPTS} from './leave-request-bot.mjs';
 import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
 import {odApprovalWorkflow} from './out-duty.mjs';
-import {createTransferFlows,transferWorkflow,applyTransfer} from './employee-transfer-flow.mjs';
+import {createTransferFlows,transferWorkflow,applyTransfer,followTransferLines} from './employee-transfer-flow.mjs';
 import {createAssets} from './assets.mjs';
 import {payroll} from './payroll.mjs';
 import {lpcSalary} from './lpc-salary.mjs';
@@ -192,8 +192,18 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     return saved;
   }
 
+  /* Owner, 29 Dec 2026: a waiting transfer follows its site's current line. A line nobody saved is made of Trial
+     Hierarchy and Rectification OTP, which change without the transfer screen, so the inbox brings the waiting
+     transfers in line before it is read, at most once in 30 seconds a server. A failure never hides the inbox. */
+  let transferLinesAt=0;
+  const followLines=async()=>{
+    if(Date.now()-transferLinesAt<30000)return;
+    transferLinesAt=Date.now();
+    try{await followTransferLines(pool);}catch(error){transferLinesAt=0;console.error('transfer_lines_follow_failed',error?.message||error);}
+  };
   const approvalRows=async(profile,{mine,filter='',limit,locations})=>{
     if(!locations&&!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
+    await followLines();
     const sites=locations?locations.ids:await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
     const where=[mine?'(a.approvers ? $1 OR a.requested_by=$1)':'',filter,locations?"r.status<>'DRAFT'":'',scopeSql('r',mine?'$2':'$1')].filter(Boolean).join(' AND ');
     return (await pool.query("SELECT a.*,r.kind,a.record_snapshot->>'code' AS code,a.record_snapshot->>'name' AS name,a.record_snapshot->'data' AS data,(a.record_snapshot ? 'telegramFlow') AS telegram_flow,COALESCE(a.record_snapshot->'data'->'officeData'->>'Designation *',a.record_snapshot->'data'->>'designationTitle',(SELECT d.name FROM hr_records d WHERE d.kind='designations' AND d.id::text=a.record_snapshot->'data'->>'designationId')) AS designation FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE "+where+" ORDER BY a.created_at DESC"+(locations?"":" LIMIT "+Number(limit)),params)).rows;
@@ -972,6 +982,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(!uuid(id)||!['APPROVED','REJECTED'].includes(input.decision))throw problem('Invalid approval decision');
       const comments=String(input.comments||'').trim();if(comments.length>2000||input.decision==='REJECTED'&&!comments)throw problem('A rejection reason is required (maximum 2000 characters)');
       return transaction(async(db,afterCommit)=>{
+        /* A waiting transfer is decided on its site's line as it stands now (owner, 29 Dec 2026). */
+        await followTransferLines(db,{approvalId:id});
         const approval=(await db.query('SELECT * FROM hr_approvals WHERE id=$1 FOR UPDATE',[id])).rows[0];
         if(!approval)throw problem('Approval not found',404);
         if(approval.state!=='PENDING'||approval.version!==Number(input.version))throw problem('This approval has changed. Reload it.',409);
