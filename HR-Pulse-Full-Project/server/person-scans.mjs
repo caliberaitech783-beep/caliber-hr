@@ -27,7 +27,7 @@
 import {randomUUID} from 'node:crypto';
 import {siteIds} from './scope.mjs';
 import {siteDisplayName} from './site-names.mjs';
-import {loadPeople, needsLicence} from './dashboard-data.mjs';
+import {loadPeople, needsLicence, employeeNumber} from './dashboard-data.mjs';
 import {shotOf} from './licence-verify.mjs';
 import {mayEditPerson} from './person-form.mjs';
 
@@ -135,4 +135,50 @@ export function createPersonScans(pool, {now = () => Date.now(), people = () => 
   }
 
   return {personScans, personScanSave, lacking, statusOf};
+}
+
+/* Employee Master › View › Document Checklist reads these scans (29 Dec 2026: "after scanning Aadhaar card, driving
+   license, and now the bank upload ... all three things should be saved in a document checklist which is there in
+   employee master"; told it was not there, with three suggested answers, "Yes, build it").
+
+     GET employee-master-register/<id>/scans             → {documents:[{kind,documentType,title,name,by,at,joiningNewer}]}
+     GET employee-master-register/<id>/scans?kind=<KIND> → {name,mime,content}, with a VIEW_DOCUMENT line in the Audit Trail
+
+   One copy: the file stays in hr_person_scans and is read from there, so "Scan again" on the form is what the
+   checklist shows. Who: whoever may open that employee's View (the caller's `line` makes Employee Master's own
+   check and answers the line's Employee ID and name). joiningNewer says the joining form holds a newer file of that
+   checklist line: the View then shows the form's (the newer one shows). */
+export const CHECKLIST_OF = Object.freeze({AADHAAR: JOINING_AADHAAR, DL_FRONT: JOINING_LICENCE, DL_BACK: JOINING_LICENCE, PASSBOOK: JOINING_BANK});
+const ORDER = Object.keys(CHECKLIST_OF);
+
+/** deps: line(profile,id) → {employeeId,name} or a refusal; formOf(id) → the joining form's record id, or ''. */
+export function createEmployeeScans(pool, {line, formOf = async () => ''}) {
+  return async function employeeScans(profile, id, params) {
+    const who = await line(profile, id), number = employeeNumber(who.employeeId), key = number ? 'n:' + number : 'id:' + id;
+    const kind = String(params?.get('kind') || '');
+    if (kind) {
+      if (!CHECKLIST_OF[kind]) fail('This document is not known.', 404);
+      const row = (await pool.query(`SELECT id,mime,name,data FROM hr_person_scans WHERE status='ACTIVE' AND person_key=$1 AND kind=$2 ORDER BY uploaded_at DESC LIMIT 1`, [key, kind])).rows[0];
+      if (!row) fail('This document is not on record for this employee.', 404);
+      // Written before the file is handed over; if the line cannot be written, no file is. Never the file or a number.
+      await pool.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'VIEW_DOCUMENT','employeeDocuments',$2,$3)",
+        [profile.actor, row.id, {employeeCode: who.employeeId || '', employeeName: who.name || '', documentType: CHECKLIST_OF[kind], scan: SCAN_KINDS[kind], name: row.name || ''}]);
+      return {name: row.name || SCAN_KINDS[kind], mime: row.mime, content: Buffer.from(row.data).toString('base64')};
+    }
+    const {rows} = await pool.query(`SELECT kind,name,uploaded_by,uploaded_name,uploaded_at FROM hr_person_scans WHERE status='ACTIVE' AND person_key=$1 ORDER BY uploaded_at DESC`, [key]);
+    const newest = new Map();
+    for (const row of rows) if (CHECKLIST_OF[row.kind] && !newest.has(row.kind)) newest.set(row.kind, row);
+    if (!newest.size) return {documents: []};
+    const form = await formOf(id), joinedAt = new Map();
+    if (form) {
+      const found = await pool.query(`SELECT data->>'documentType' AS type,max(updated_at) AS at FROM hr_records WHERE kind='employeeDocuments' AND data->>'employeeId'=$1 AND status='ACTIVE' AND data->>'documentType'=ANY($2) GROUP BY 1`,
+        [String(form), [...new Set(Object.values(CHECKLIST_OF))]]);
+      for (const row of found.rows) joinedAt.set(row.type, new Date(row.at).getTime());
+    }
+    return {documents: ORDER.filter(one => newest.has(one)).map(one => {
+      const row = newest.get(one), at = new Date(row.uploaded_at);
+      return {kind: one, documentType: CHECKLIST_OF[one], title: SCAN_KINDS[one], name: row.name || SCAN_KINDS[one], by: row.uploaded_name || row.uploaded_by || '', at: at.toISOString(),
+        joiningNewer: (joinedAt.get(CHECKLIST_OF[one]) || 0) > at.getTime()};
+    })};
+  };
 }

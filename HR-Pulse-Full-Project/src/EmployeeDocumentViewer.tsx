@@ -15,14 +15,16 @@ import {EMPLOYEE_DOCUMENT_NAMES} from './employeeUpdateSections';
 import type {ViewBlock} from './EmployeeView';
 import './employee-document-viewer.css';
 
-export type ViewDocument={label:string;file:string};
+/** scan: a scan of the employee form (Aadhaar card, driving licence front / back, bank passbook), read from where the
+    form keeps it (employee-master-register/<line>/scans); title is its own name ("Driving licence (front)"). */
+export type ViewDocument={label:string;file:string;scan?:string;title?:string;/** where the scan came from, said on the line */note?:string};
 type Held={file:string;url:string;pdf:boolean};
 /** The files opened for one employee, kept by the View while it is open: a document opened again is not read again
     (and writes no second Audit Trail line). The View lets them go when it closes (releaseDocuments). */
 export type DocumentStore={kept:Map<string,Held>;urls:string[]};
 export const documentStore=():DocumentStore=>({kept:new Map(),urls:[]});
 export const releaseDocuments=(store:DocumentStore)=>{for(const url of store.urls)URL.revokeObjectURL(url);store.urls.length=0;store.kept.clear();};
-type Props={codes:string[];name:string;grant:string;documents:ViewDocument[];start:number;blocks:ViewBlock[];store:DocumentStore;onClose:()=>void};
+type Props={codes:string[];/** the Employee Master line, for a scan of the employee form */line?:string;name:string;grant:string;documents:ViewDocument[];start:number;blocks:ViewBlock[];store:DocumentStore;onClose:()=>void};
 
 export const DOCUMENTS_BLOCK='Document Checklist';
 const norm=(text:string)=>text.toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -88,7 +90,7 @@ async function turned(url:string,degrees:number){
   return URL.createObjectURL(blob);
 }
 
-export default function EmployeeDocumentViewer({codes,name,grant,documents,start,blocks,store,onClose}:Props){
+export default function EmployeeDocumentViewer({codes,line,name,grant,documents,start,blocks,store,onClose}:Props){
   const [at,setAt]=useState(start);
   const [held,setHeld]=useState<Held>();
   const [state,setState]=useState<'reading'|'shown'|'missing'|'error'>('reading');
@@ -99,18 +101,28 @@ export default function EmployeeDocumentViewer({codes,name,grant,documents,start
   const [saving,setSaving]=useState(false);
   const upload=useRef<HTMLInputElement>(null);
   const current=documents[at]??documents[0];
-  const type=documentType(current.label);
+  const type=documentType(current.label),kept=current.scan?'scan:'+current.scan:type,title=current.title||current.label;
   const details=useMemo(()=>compareDetails(current.label,blocks),[current.label,blocks]);
-  const hold=(file:File)=>{const url=URL.createObjectURL(file);store.urls.push(url);const entry={file:file.name,url,pdf:isPdf(file)};store.kept.set(type,entry);return entry;};
+  const hold=(file:File)=>{const url=URL.createObjectURL(file);store.urls.push(url);const entry={file:file.name,url,pdf:isPdf(file)};store.kept.set(kept,entry);return entry;};
 
   useEffect(()=>{
     let live=true;
     setZoom(1);setTurn(0);setTurnedUrl('');setError('');
-    const ready=store.kept.get(type);
+    const ready=store.kept.get(kept);
     if(ready){setHeld(ready);setState('shown');return;}
     setHeld(undefined);setState('reading');
     (async()=>{
       let file:File|undefined,refused='';
+      if(current.scan){
+        // A scan of the employee form: one copy, read from where the form keeps it. The server writes the Audit Trail line.
+        try{
+          const answer=await api<{name:string;mime:string;content:string}>(grant,`employee-master-register/${line}/scans?kind=${encodeURIComponent(current.scan)}`);
+          file=new File([Uint8Array.from(atob(answer.content),c=>c.charCodeAt(0))],answer.name,{type:answer.mime});
+        }catch(problem){refused=(problem as Error)?.message||'The scan could not be read.';}
+        if(!live)return;
+        if(file){setHeld(hold(file));setState('shown');}else{setError(refused);setState('error');}
+        return;
+      }
       // Every code of the employee is asked at the same time (the joining form's and the Excel line's); the first
       // in the list that has the file is shown.
       const answers=await Promise.allSettled(codes.map(code=>api<{name:string;mime:string;content:string}>(grant,'employee-documents?employeeCode='+encodeURIComponent(code)+'&documentType='+encodeURIComponent(type))));
@@ -129,7 +141,7 @@ export default function EmployeeDocumentViewer({codes,name,grant,documents,start
     })();
     return ()=>{live=false;};
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[type,grant,codes.join('|')]);
+  },[kept,grant,line,codes.join('|')]);
 
   useEffect(()=>{
     if(!held||held.pdf||!turn){setTurnedUrl('');return;}
@@ -166,9 +178,9 @@ export default function EmployeeDocumentViewer({codes,name,grant,documents,start
   const zoomAt=ZOOMS.indexOf(zoom);
   const picture=held&&!held.pdf;
   return <div className="edv-veil" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
-    <div className="edv-box" role="dialog" aria-modal="true" aria-label={`${current.label} document`}>
+    <div className="edv-box" role="dialog" aria-modal="true" aria-label={`${title} document`}>
       <div className="edv-head">
-        <span className="edv-title"><b>{current.label}</b><small title={held?.file||current.file}>{name} · {held?.file||current.file}</small></span>
+        <span className="edv-title"><b>{title}</b><small title={held?.file||current.file}>{name} · {held?.file||current.file}{current.scan?' · scan of the employee form':''}</small></span>
         <span className="edv-tools" role="group" aria-label="Document tools">
           <button type="button" disabled={at<=0} onClick={()=>step(-1)}>‹ Previous</button>
           <span className="edv-count">{at+1} of {documents.length}</span>
@@ -185,8 +197,8 @@ export default function EmployeeDocumentViewer({codes,name,grant,documents,start
         <div className="edv-paper" onContextMenu={event=>event.preventDefault()}>
           {state==='reading'&&<p role="status" className="edv-note">Reading the document…</p>}
           {state==='shown'&&held&&(held.pdf
-            ?<iframe title={`${current.label} PDF`} src={held.url+'#toolbar=0&navpanes=0'}/>
-            :<img src={turnedUrl||held.url} alt={current.label} draggable={false} style={{width:`${zoom*100}%`}}/>)}
+            ?<iframe title={`${title} PDF`} src={held.url+'#toolbar=0&navpanes=0'}/>
+            :<img src={turnedUrl||held.url} alt={title} draggable={false} style={{width:`${zoom*100}%`}}/>)}
           {state==='missing'&&<div className="edv-note">
             <p><b>This file is not in HR Pulse.</b> Only its name was saved: it was attached on another computer and never uploaded. Upload the original document once and it opens here for everyone.</p>
             <button type="button" disabled={saving} onClick={()=>upload.current?.click()}>{saving?'Uploading…':'Upload original document'}</button>

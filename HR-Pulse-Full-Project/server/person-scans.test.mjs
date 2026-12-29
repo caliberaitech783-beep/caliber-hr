@@ -1,7 +1,7 @@
 // The Aadhaar card scan and the driving licence scan of the employee form (person-scans.mjs). Every person below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createPersonScans,scansMissing,SCAN_KINDS,AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN} from './person-scans.mjs';
+import {createPersonScans,createEmployeeScans,CHECKLIST_OF,scansMissing,SCAN_KINDS,AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN} from './person-scans.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
 
 const hr={actor:'hr1',name:'HR One',permissions:{site:'Majri OC',hrDesktopAccess:['Dashboard','Employee Master','Master Configuration']}};
@@ -9,7 +9,7 @@ const jpeg=(more=[1,2,3])=>Buffer.from([0xff,0xd8,0xff,0xe0,...more]).toString('
 const entry={source:'UPLOAD',name:'a.jpg',by:'HR One',at:'2026-12-29T06:00:00.000Z'};
 
 function fake({joiningDocs=[]}={}){
-  const scans=[],audits=[];let clock=Date.parse('2026-12-29T06:00:00Z');
+  const scans=[],audits=[],failAudit={on:false};let clock=Date.parse('2026-12-29T06:00:00Z');
   const query=async(sql,params=[])=>{
     const q=sql.replace(/\s+/g,' ').trim();
     if(q.includes("kind='sites'"))return {rows:[{id:'s1'}]};
@@ -19,6 +19,12 @@ function fake({joiningDocs=[]}={}){
     if(q.startsWith("UPDATE hr_person_scans SET status='REPLACED'")){for(const row of scans)if(row.status==='ACTIVE'&&row.person_key===params[0]&&row.kind===params[1])row.status='REPLACED';return {};}
     if(q.startsWith('INSERT INTO hr_person_scans')){const [id,person_key,person_id,site_id,employee_code,employee_name,kind,mime,name,size,data,uploaded_by,uploaded_name,uploaded_at]=params;
       scans.push({id,person_key,person_id,site_id,employee_code,employee_name,kind,mime,name,size,data,uploaded_by,uploaded_name,uploaded_at,status:'ACTIVE'});return {rowCount:1};}
+    if(q.startsWith('SELECT id,mime,name,data FROM hr_person_scans'))return {rows:scans.filter(row=>row.status==='ACTIVE'&&row.person_key===params[0]&&row.kind===params[1]).slice(-1)};
+    if(q.startsWith('SELECT kind,name,uploaded_by,uploaded_name,uploaded_at FROM hr_person_scans'))return {rows:scans.filter(row=>row.status==='ACTIVE'&&row.person_key===params[0]).reverse()};
+    if(q.startsWith("SELECT data->>'documentType' AS type,max(updated_at)")){
+      assert.match(q,/kind='employeeDocuments' AND data->>'employeeId'=\$1/,'the documents index is used only with these words');
+      return {rows:joiningDocs.filter(doc=>doc.id===params[0]&&params[1].includes(doc.type)&&doc.at).map(doc=>({type:doc.type,at:doc.at}))};}
+    if(q.includes("'VIEW_DOCUMENT'")){if(failAudit.on)throw new Error('audit down');audits.push({action:'VIEW_DOCUMENT',kind:'employeeDocuments',record:params[1],detail:params[2]});return {rowCount:1};}
     if(q.startsWith('INSERT INTO hr_audit')){audits.push({action:params[1],kind:params[2],detail:params[4]});return {rowCount:1};}
     if(/^UPDATE|^INSERT|^SELECT/.test(q))throw new Error('The stand-in database does not know: '+q.slice(0,90));
     return {rows:[]};
@@ -31,7 +37,7 @@ function fake({joiningDocs=[]}={}){
   const left={id:'l5',number:'90015',joinedId:'',source:'register',siteId:'s1',site:'Majri OC',code:'CMLL90015',name:'SAMPLE LEFT',group:'Drivers',gone:true};
   const all=[driver,helper,joined,away,left];
   const service=createPersonScans(pool,{now:()=>clock,people:async()=>({people:all,sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s3',code:'NCL-JAYANT',name:'Jayant OB'}],byId:new Map(all.map(one=>[one.id,one]))})});
-  return {service,scans,audits,later:ms=>{clock+=ms;}};
+  return {service,scans,audits,pool,failAudit,later:ms=>{clock+=ms;}};
 }
 const get=(id,file)=>new URLSearchParams(file?{person:id,file}:{person:id});
 
@@ -135,4 +141,76 @@ test('the bank passbook scan: asked of everybody, kept at once, replaced by a ne
   view=await withForm.service.personScans(hr,get('l4'));
   assert.equal(view.bank.source,'JOINING');assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN]);
   await assert.rejects(withForm.service.personScans(hr,get('l4','PASSBOOK')),/joining form/);
+});
+
+// 29 Dec 2026: Employee Master › View › Document Checklist reads the same scans (createEmployeeScans).
+const LINES={l1:{employeeId:'CMLL90011',name:'SAMPLE DRIVER'},l4:{employeeId:'CMPL090014',name:'SAMPLE OPERATOR'},odd:{employeeId:'TEMP/7',name:'SAMPLE ODD'}};
+function checklist(world,{forms={}}={}){
+  const asked=[];
+  const read=createEmployeeScans(world.pool,{
+    line:async(profile,id)=>{asked.push([profile.actor,id]);if(profile.actor==='other.site'||!LINES[id])throw Object.assign(new Error('Employee entry not found.'),{status:404});return LINES[id];},
+    formOf:async id=>forms[id]||''});
+  return {read,asked};
+}
+const viewer={actor:'viewer1',name:'Viewer One'};
+
+test('the checklist lists the scans of the employee form under the checklist\'s own lines, in the checklist\'s order, never the file',async()=>{
+  const world=fake(),{read}=checklist(world);
+  assert.deepEqual(await read(viewer,'l1',new URLSearchParams()),{documents:[]},'nothing uploaded: nothing listed');
+  await world.service.personScanSave(hr,{person:'l1',kind:'PASSBOOK',file:{name:'pass.jpg',mime:'image/jpeg',data:jpeg()}});
+  await world.service.personScanSave(hr,{person:'l1',kind:'DL_BACK',file:{name:'back.jpg',mime:'image/jpeg',data:jpeg()}});
+  await world.service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'old.jpg',mime:'image/jpeg',data:jpeg()}});
+  world.later(60_000);
+  await world.service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'new.jpg',mime:'image/jpeg',data:jpeg([9])}});
+  const {documents}=await read(viewer,'l1',new URLSearchParams());
+  assert.deepEqual(documents.map(one=>[one.kind,one.documentType,one.title,one.name,one.by,one.joiningNewer]),[
+    ['AADHAAR','Aadhaar (masked display)','Aadhaar card','new.jpg','HR One',false],
+    ['DL_BACK','Driving licence','Driving licence (back)','back.jpg','HR One',false],
+    ['PASSBOOK','Bank proof / cancelled cheque','Bank passbook','pass.jpg','HR One',false]],'Scan again is what the checklist shows');
+  assert.ok(documents.every(one=>!('data' in one)&&!('content' in one)));
+  assert.deepEqual(Object.values(CHECKLIST_OF).filter((name,index,all)=>all.indexOf(name)===index),['Aadhaar (masked display)','Driving licence','Bank proof / cancelled cheque']);
+});
+
+test('a scan opens with a line in the Audit Trail, and not at all when the line cannot be written',async()=>{
+  const world=fake(),{read}=checklist(world);
+  await world.service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'card.jpg',mime:'image/jpeg',data:jpeg([7,7])}});
+  const before=world.audits.length;
+  const file=await read(viewer,'l1',new URLSearchParams({kind:'AADHAAR'}));
+  assert.deepEqual([file.name,file.mime,file.content],['card.jpg','image/jpeg',jpeg([7,7])]);
+  const line=world.audits.at(-1);
+  assert.equal(world.audits.length,before+1);
+  assert.deepEqual([line.action,line.kind,line.record],['VIEW_DOCUMENT','employeeDocuments',world.scans[0].id]);
+  assert.deepEqual(line.detail,{employeeCode:'CMLL90011',employeeName:'SAMPLE DRIVER',documentType:'Aadhaar (masked display)',scan:'Aadhaar card',name:'card.jpg'});
+  await assert.rejects(read(viewer,'l1',new URLSearchParams({kind:'DL_FRONT'})),{status:404},'not uploaded');
+  await assert.rejects(read(viewer,'l1',new URLSearchParams({kind:'PAN'})),{status:404},'not a scan of the form');
+  assert.equal(world.audits.length,before+1,'a refusal writes no line');
+  world.failAudit.on=true;
+  await assert.rejects(read(viewer,'l1',new URLSearchParams({kind:'AADHAAR'})),/audit down/);
+});
+
+test('who: only a login that Employee Master lets open the employee; the scan is found by the number, however the ID is written',async()=>{
+  const world=fake(),{read,asked}=checklist(world);
+  await world.service.personScanSave(hr,{person:'l4',kind:'AADHAAR',file:{name:'op.jpg',mime:'image/jpeg',data:jpeg()}});
+  await assert.rejects(read({actor:'other.site'},'l4',new URLSearchParams()),{status:404});
+  await assert.rejects(read({actor:'other.site'},'l4',new URLSearchParams({kind:'AADHAAR'})),{status:404});
+  assert.equal(world.audits.filter(one=>one.action==='VIEW_DOCUMENT').length,0);
+  assert.deepEqual(asked.at(-1),['other.site','l4'],'the access check is asked before anything is read');
+  assert.equal((await read(viewer,'l4',new URLSearchParams())).documents[0].name,'op.jpg','CMPL090014 is number 90014');
+  // An ID that is no number: kept by the line's own id.
+  world.scans.push({id:'x1',person_key:'id:odd',kind:'PASSBOOK',name:'odd.pdf',mime:'application/pdf',data:Buffer.from('%PDF'),uploaded_by:'hr1',uploaded_name:'',uploaded_at:new Date('2026-12-29T07:00:00Z'),status:'ACTIVE'});
+  assert.deepEqual((await read(viewer,'odd',new URLSearchParams())).documents.map(one=>[one.kind,one.by]),[['PASSBOOK','hr1']]);
+});
+
+test('both on record: the list says when the joining form holds the newer file of that line',async()=>{
+  const world=fake({joiningDocs:[{id:'f4',type:'Aadhaar (masked display)',at:'2026-12-30T00:00:00Z'},{id:'f4',type:'Bank proof / cancelled cheque',at:'2026-11-01T00:00:00Z'}]});
+  const {read}=checklist(world,{forms:{l4:'f4'}});
+  await world.service.personScanSave(hr,{person:'l4',kind:'AADHAAR',file:{name:'a.jpg',mime:'image/jpeg',data:jpeg()}});
+  await world.service.personScanSave(hr,{person:'l4',kind:'PASSBOOK',file:{name:'p.jpg',mime:'image/jpeg',data:jpeg()}});
+  const {documents}=await read(viewer,'l4',new URLSearchParams());
+  assert.deepEqual(documents.map(one=>[one.kind,one.joiningNewer]),[['AADHAAR',true],['PASSBOOK',false]]);
+});
+
+test('the route is governed as Employee Master\'s View is',()=>{
+  const id='11111111-1111-1111-1111-111111111111';
+  assert.deepEqual(routeNeed('GET','/api/employee-master-register/'+id+'/scans',{}),routeNeed('GET','/api/employee-master-register/'+id,{}));
 });

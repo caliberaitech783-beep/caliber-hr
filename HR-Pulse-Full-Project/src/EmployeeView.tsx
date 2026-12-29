@@ -10,7 +10,7 @@ import {useEffect,useRef,useState} from 'react';
 import {api} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import type {HeldAsset} from './EmployeeMasterAssets';
-import EmployeeDocumentViewer,{DOCUMENTS_BLOCK,documentStore,releaseDocuments} from './EmployeeDocumentViewer';
+import EmployeeDocumentViewer,{DOCUMENTS_BLOCK,documentStore,documentType,releaseDocuments,type ViewDocument} from './EmployeeDocumentViewer';
 import './employee-view.css';
 
 export type ViewItem={key:string;label:string;value:string;/** how many different values the line holds for it */multi?:number};
@@ -19,13 +19,17 @@ export type ViewBlock={name:string;items:ViewItem[];assets?:boolean};
 type Person={id:string;name:string;employeeId:string;site:string;designation?:string;status?:string;source?:'joining'|'trial'};
 type Details={name:string;sources:{label:string;fields:[string,string][]}[];source?:'joining';joined?:{code:string;status:string}};
 type Show='all'|'filled'|'blank';
+/** A scan of the employee form, as the server lists it (person-scans.mjs). joiningNewer: the joining form holds a newer file of that line. */
+type Scan={kind:string;documentType:string;title:string;name:string;by:string;at:string;joiningNewer:boolean};
+const same=(a:string,b:string)=>a.toLowerCase().replace(/[^a-z0-9]/g,'')===b.toLowerCase().replace(/[^a-z0-9]/g,'');
+const day=(iso:string)=>{const at=new Date(iso);return Number.isNaN(at.getTime())?'':at.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};
 type Props={employee:Person;blocks:ViewBlock[];tone:string;accent?:string;grant:string;onClose:()=>void;onEdit:()=>void;onAssets:()=>void};
 
 const COLUMNS=[{key:'block',label:'Block'},{key:'detail',label:'Detail'},{key:'entry',label:'Entry'}];
 const initials=(name:string)=>name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 const assetLine=(asset:HeldAsset)=>[asset.makeModel||asset.name,asset.serial,asset.issuedOn&&`since ${asset.issuedOn}`].filter(Boolean).join(' · ');
 
-export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,onEdit,onAssets}:Props){
+export default function EmployeeView({employee,blocks:given,tone,accent,grant,onClose,onEdit,onAssets}:Props){
   const [open,setOpen]=useState(0);
   const [show,setShow]=useState<Show>('all');
   const [details,setDetails]=useState<Details>();
@@ -38,6 +42,28 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
   const opened=useRef(documentStore());
   useEffect(()=>{const store=opened.current;return ()=>releaseDocuments(store);},[]);
   const closeButton=useRef<HTMLButtonElement>(null);
+  /* Asked 29 Dec 2026 ("all three things should be saved in a document checklist which is there in employee master";
+     "Yes, build it"): the Aadhaar card, driving licence and bank passbook scans of the employee form stand on the
+     checklist's own lines. One copy: they are read from where the form keeps them, so "Scan again" there is what shows
+     here. Where the joining form holds a newer file of the line, the form's shows (the newer one shows). */
+  const [scans,setScans]=useState<Scan[]>([]);
+  const [scansError,setScansError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    setScans([]);setScansError('');
+    api<{documents:Scan[]}>(grant,`employee-master-register/${employee.id}/scans`).then(result=>{if(active)setScans(result?.documents??[]);})
+      .catch(problem=>{if(active)setScansError((problem as Error)?.message||'not read');});
+    return ()=>{active=false;};
+  },[grant,employee.id]);
+  const scansOf=(label:string,value:string)=>scans.filter(scan=>same(scan.documentType,documentType(label))&&!(value&&scan.joiningNewer));
+  const blocks:ViewBlock[]=given.map(entry=>{
+    if(entry.name!==DOCUMENTS_BLOCK||!scans.length)return entry;
+    const items=entry.items.map(item=>{const own=scansOf(item.label,item.value);return own.length?{...item,value:own.map(scan=>scan.name).join(' · ')}:item;});
+    // A checklist line the list does not carry is added, so a scan is never left out.
+    const more:ViewItem[]=[...new Set(scans.map(scan=>scan.documentType))].filter(type=>!entry.items.some(item=>same(type,documentType(item.label))))
+      .map(type=>({key:'scan:'+type,label:type,value:scansOf(type,'').map(scan=>scan.name).join(' · ')}));
+    return {...entry,items:[...items,...more]};
+  });
   const block=blocks[open]??blocks[0];
 
   useEffect(()=>{
@@ -85,7 +111,11 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
   const items=block?.items??[];
   const filled=items.filter(item=>item.value).length;
   const listed=items.filter(item=>show==='all'||(show==='filled')===Boolean(item.value));
-  const documents=(blocks.find(entry=>entry.name===DOCUMENTS_BLOCK)?.items??[]).filter(item=>item.value).map(item=>({label:item.label,file:item.value}));
+  const documents:ViewDocument[]=(blocks.find(entry=>entry.name===DOCUMENTS_BLOCK)?.items??[]).filter(item=>item.value).flatMap(item=>{
+    const own=scansOf(item.label,given.find(entry=>entry.name===DOCUMENTS_BLOCK)?.items.find(one=>one.key===item.key)?.value??'');
+    return own.length?own.map(scan=>({label:item.label,file:scan.name,scan:scan.kind,title:own.length>1?scan.title:undefined,
+      note:`Scan of the employee form${scan.by?` · uploaded by ${scan.by}`:''}${day(scan.at)?` on ${day(scan.at)}`:''}`})):[{label:item.label,file:item.value}];
+  });
   const codes=[...new Set([employee.employeeId,details?.joined?.code].filter((code):code is string=>!!code))];
   const origin=employee.source==='joining'||details?.source==='joining'
     ?'Joined through HR Pulse: these are the joining form’s details.'
@@ -138,9 +168,11 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
               <tbody>{assets.map(asset=><tr key={asset.id}><td>{asset.tag}</td><td>{asset.category}</td><td>{asset.makeModel||asset.name}</td><td>{asset.serial||'—'}</td><td>{asset.issuedOn||'—'}</td></tr>)}</tbody>
             </table>:<p className="ev-none">No company asset is with this employee.</p>)}
           </> : <>
+            {block.name===DOCUMENTS_BLOCK&&scansError&&<p role="alert" className="error">The scans of the employee form could not be read ({scansError}). The lines below are the joining form's only.</p>}
             {listed.length ? <dl>{listed.map(item=><div key={item.key}><dt>{item.label}</dt>
               <dd className={item.value?'':'blank'}>{item.value&&block.name===DOCUMENTS_BLOCK
-                ?<button type="button" className="ev-doc" aria-label={`View ${item.label}`} onClick={()=>setViewing(documents.findIndex(entry=>entry.label===item.label))}>{item.value}<b>View</b></button>
+                ?documents.filter(entry=>entry.label===item.label).map(entry=><button type="button" className="ev-doc" key={entry.scan||'form'} title={entry.note}
+                    aria-label={`View ${entry.title||item.label}`} onClick={()=>setViewing(documents.indexOf(entry))}>{entry.scan&&entry.title?<i>{entry.title.replace(/^.*\((.*)\)$/,'$1')}</i>:null}{entry.file}{entry.scan&&<em>Form scan</em>}<b>View</b></button>)
                 :item.value||'— not filled'}
                 {item.multi&&<span className="ev-multi" title="This line holds more than one value for this detail. Open Edit and keep the right one.">{item.multi} values</span>}</dd></div>)}</dl>
               : <p className="ev-none">{!items.length?'Nothing on record in this block.':show==='blank'?'Nothing is missing in this block.':'Nothing is filled in this block.'}</p>}
@@ -148,6 +180,6 @@ export default function EmployeeView({employee,blocks,tone,accent,grant,onClose,
         </div>}
       </div>
     </div>
-    {viewing!==undefined&&viewing>=0&&documents.length>0&&<EmployeeDocumentViewer codes={codes} name={employee.name} grant={grant} documents={documents} start={viewing} blocks={blocks} store={opened.current} onClose={()=>setViewing(undefined)}/>}
+    {viewing!==undefined&&viewing>=0&&documents.length>0&&<EmployeeDocumentViewer codes={codes} line={employee.id} name={employee.name} grant={grant} documents={documents} start={viewing} blocks={blocks} store={opened.current} onClose={()=>setViewing(undefined)}/>}
   </div>;
 }

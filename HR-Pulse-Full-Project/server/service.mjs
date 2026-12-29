@@ -17,7 +17,8 @@ import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
 import {createHolidayDocuments,holidayAliases} from './holiday-documents.mjs';
 import {createEmployeeDocuments} from './employee-documents.mjs';
-import {createEmployeeMasterRegister,isEmployeeEntry} from './employee-master-register.mjs';
+import {createEmployeeMasterRegister,isEmployeeEntry,joinedMatches} from './employee-master-register.mjs';
+import {createEmployeeScans} from './person-scans.mjs';
 import {createWorkingHoursImport} from './working-hours-import.mjs';
 import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 import {createBiometricExceptions} from './biometric-exceptions.mjs';
@@ -505,6 +506,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   /* Dashboard (dashboard.mjs, owner 14 Dec 2026): ten tabs worked out here, each login its own sites. Reads only. Employee Master's
      Employee Status column asks its kept reading. */
   const board=createDashboard(pool,{writeJoined:writeJoinedFromMaster});
+  const masterRegister=createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster,employeeStatus:()=>board.employeeStatuses()});
+  /* Employee Master › View › Document Checklist: the employee form's scans (person-scans.mjs). The View's own read makes the access check. */
+  const employeeScans=createEmployeeScans(pool,{
+    line:async(profile,id)=>{const view=await masterRegister.employeeMasterRegisterDetails(profile,id);return {employeeId:view.fields?.employeeId||'',name:view.name||'',source:view.source||''};},
+    formOf:async id=>(await joinedMatches(pool,[id])).get(String(id))?.id||((await pool.query("SELECT 1 FROM hr_records WHERE kind='employees' AND id::text=$1",[String(id)])).rowCount?String(id):'')});
   return {...telegramBase,biometricLive:bioLive.biometricLive,biometricLiveMachine:bioLive.biometricLiveMachine,biometricLiveFeed:bioLive.biometricLiveFeed,esslPunchFeed:esslPunches.esslPunchFeed,biometricLiveTick:bioLive.biometricLiveTick,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
@@ -515,7 +521,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createHierarchies(pool),
     ...createTransferFlows(pool),
     ...createHolidayDocuments(pool),
-    ...createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster,employeeStatus:()=>board.employeeStatuses()}),
+    ...masterRegister,employeeScans,
     ...createWorkingHoursImport(pool),
     ...createEmployeeMasterUpdate(pool,{writeJoined:writeJoinedFromMaster,mandatory:()=>board.mandatoryMissing()}),
     ...createBiometricExceptions(pool),
