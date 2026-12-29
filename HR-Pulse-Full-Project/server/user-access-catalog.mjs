@@ -179,7 +179,7 @@ export function routeNeed(method, path, kindMenus = {}) {
     return of(key);
   }
   // The employee's form in the HR Analytics side panel shows and saves numbers: Edit, also to read it (person-form.mjs).
-  if (p === 'person-form') return of([k('Employee Master', 'Employee Master')], 'edit');
+  if (p === 'person-form' || p === 'person-scans') return of([k('Employee Master', 'Employee Master')], 'edit');
   if (p === 'od-import' || p === 'leave-import') return of([LEAVE], 'imp');
   if (p === 'comp-off' || p === 'leave-cancel') return of([LEAVE], read ? 'view' : 'edit');
   if ((m = p.match(/^records\/([a-zA-Z]+)/))) {

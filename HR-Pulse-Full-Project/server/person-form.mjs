@@ -157,7 +157,7 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
 }
 
 /** deps: siteHr(code) → the Site HR of a site (person-form-approvers.mjs), hours() → the Working Hour Master's active hours; now(), people() → loadPeople's answer, saved() after the Employee Master changed, writeJoined (service.mjs writeJoinedFromMaster), notify(db,key,usernames,message). */
-export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool), siteHr: siteHrOf = personFormSiteHr, status: statusOf = null,
+export function createPersonForm(pool, {now = () => Date.now(), people = () => loadPeople(pool), saved = () => {}, writeJoined, hours = () => loadWorkingHours(pool), siteHr: siteHrOf = personFormSiteHr, status: statusOf = null, scans = null,
   notify = (db, key, usernames, message) => queueTelegram(db, key, usernames, message, 'mt')} = {}) {
   const indiaDay = () => new Date(now() + 19_800_000).toISOString().slice(0, 10);
   const showTime = at => { const t = new Date(new Date(at).getTime() + 19_800_000).toISOString(); return `${t.slice(8, 10)}-${t.slice(5, 7)}-${t.slice(0, 4)}, ${t.slice(11, 16)}`; };
@@ -426,6 +426,11 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (allowed !== null && rows.some(row => !allowed.map(String).includes(String(row.site_id)))) fail('An employee ticked is not at a site assigned to your login.', 403);
       const back = rows.find(row => stageOf(row) === STAGE_BACK);
       if (back) fail(`${back.employee_code} ${back.employee_name} was sent back. Open the form, correct it and send it again.`, 409);
+      // 29 Dec 2026 (person-scans.mjs): no OTP is asked for an employee whose Aadhaar card scan (and, for a driver or operator, driving licence scan) is not on record. The change stays kept.
+      if (scans) {
+        const lack = await scans.lacking(rows.map(row => row.person_id)), short = rows.filter(row => lack.has(String(row.person_id)));
+        if (short.length) fail(`${short.slice(0, 5).map(row => `${row.employee_code} ${row.employee_name}: ${lack.get(String(row.person_id)).join(' and ')} missing`).join('; ')}${short.length > 5 ? `; and ${short.length - 5} more` : ''}. Upload ${short.length === 1 ? 'it' : 'them'} on the employee form, then send the OTP. The change${rows.length === 1 ? ' stays' : 's stay'} in the waiting list.`, 409);
+      }
       // Owner, 25 Dec 2026: the Site HR's one OTP takes every ticked employee of his site, as the RHR's does (it was one
       // employee at a time). The ticked changes make one list, and one OTP, for each Site HR and each RHR.
       const last = (await db.query('SELECT requested_at FROM hr_person_form_batches WHERE requested_by=$1 ORDER BY requested_at DESC LIMIT 1', [actor])).rows[0];

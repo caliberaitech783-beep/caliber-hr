@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Employee form with Aadhaar and driving licence scan</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:14px;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 16px;font-size:13px}
+.banner b{font-weight:600}
+.app{display:grid;grid-template-columns:230px 1fr;min-height:calc(100vh - 36px)}
+.side{background:#3a1c6b;color:#e6dcf7;padding:16px 12px}
+.brand{font-weight:700;font-size:18px;color:#fff;margin:4px 6px 18px}
+.side .on{background:#6d4bb0;color:#fff;border-radius:10px}
+.side div.item{padding:9px 10px;margin:2px 0}
+.side small{display:block;margin:16px 10px 6px;font-size:11px;letter-spacing:.08em;color:#b9a6df}
+.main{padding:18px 22px;max-width:1040px}
+.crumb{color:#5b3fa0;font-weight:600;margin-bottom:8px}
+.crumb span{color:#6b6480;font-weight:400}
+.head{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.avatar{width:58px;height:58px;border-radius:14px;background:#5b3fa0;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px}
+.head h1{margin:0;font-size:22px}
+.head p{margin:2px 0 4px;color:#5a5470}
+.pill{display:inline-block;background:#e3f6e8;color:#17663a;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:600}
+.card{background:#fff;border:1.5px solid #5b3fa0;border-radius:14px;padding:18px 20px}
+.card h2{margin:0 0 12px;font-size:17px}
+.sum{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:12px 14px;color:#5a5470;line-height:1.5}
+.sum b{color:#1f1535;display:block;margin-bottom:4px}
+.sum em{font-style:normal;color:#b45309;font-weight:600}
+h3{font-size:12px;letter-spacing:.09em;color:#5a5470;margin:20px 0 8px}
+h3 i{font-style:normal;background:#5b3fa0;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;letter-spacing:0;margin-left:6px}
+.scans{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.scan{border:1.5px solid #f0a530;background:#fff9ee;border-radius:12px;padding:14px}
+.scan.done{border-color:#3aa76d;background:#f1fbf5}
+.scan h4{margin:0 0 4px;font-size:15px}
+.req{color:#d92d20}
+.scan p{margin:0 0 10px;color:#8a5a00;font-size:13px}
+.scan.done p{color:#17663a}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600}
+button.fill{background:#5b3fa0;color:#fff}
+button:disabled{border-color:#c9c3d6;color:#9a94ab;background:#f3f1f7;cursor:not-allowed}
+.thumbs{display:flex;gap:8px;margin:0 0 10px}
+.thumb{flex:1;height:74px;border-radius:8px;border:1px dashed #7fbf9c;background:repeating-linear-gradient(45deg,#e4f5ea,#e4f5ea 8px,#d6eedf 8px,#d6eedf 16px);display:flex;align-items:center;justify-content:center;font-size:12px;color:#17663a;font-weight:600}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;margin-bottom:10px;color:#17663a}
+.read b{display:block;color:#0f4527}
+.hide{display:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}
+label{display:block;font-weight:600;margin-bottom:5px}
+input{width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535}
+input.miss{border:1.5px solid #f0a530;background:#fff9ee}
+input.got{border:1.5px solid #3aa76d;background:#f1fbf5}
+.hint{font-size:12px;margin-top:4px;color:#b45309}
+.hint.ok{color:#17663a}
+.hint.plain{color:#6b6480}
+.lic{border:1px solid #e3dcf2;border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:20px;padding-top:14px;border-top:1px solid #e3dcf2}
+.stop{color:#b42318;font-size:13px;font-weight:600}
+.go{color:#17663a;font-size:13px;font-weight:600}
+@media(max-width:820px){.app{grid-template-columns:1fr}.side{display:none}.scans,.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> Nothing here is live and nothing is saved. The employee and every value are samples. Press the buttons in the two scan boxes to see the form before and after a scan.</div>
+<div class="app">
+  <aside class="side">
+    <div class="brand">CALIBER HR</div>
+    <div class="item on">HR Analytics</div>
+    <div class="item">Task Management</div>
+    <div class="item">User Access</div>
+    <small>PEOPLE</small>
+    <div class="item">Employee Management</div>
+    <div class="item">Employee Onboarding</div>
+    <div class="item">Employee Directory</div>
+    <small>TIME AND PAY</small>
+    <div class="item">Attendance Management</div>
+    <div class="item">Payroll Management</div>
+  </aside>
+  <main class="main">
+    <div class="crumb">Overview <span>› SAMPLE DRIVER</span></div>
+    <div class="head">
+      <div class="avatar">SD</div>
+      <div><h1>SAMPLE DRIVER</h1><p>CMLL00000 · TIPPER DRIVER · Dhoptala OC</p><span class="pill">● Active</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Employee form · Excel import in HR</h2>
+      <div class="sum"><b>Mandatory filled <span id="count">15</span> / 33</b>Still missing: <em id="missScan">Aadhaar card scan, Driving licence scan, </em><span id="missRest">Father's name, Date of birth, Village / Address, Aadhaar number, </span>Emergency contact number, Married / Unmarried, District, State, PIN code, Branch, Nominee name, Nominee relation, Identification mark, Reference name, Local / Non-local, Caste category. Boxes with <span class="req">*</span> are mandatory.</div>
+
+      <h3>SCAN DOCUMENTS <i>NEW</i></h3>
+      <div class="scans">
+        <div class="scan" id="aBox">
+          <h4>Aadhaar card scan <span class="req">*</span></h4>
+          <div id="aEmpty">
+            <p>Missing: upload the front and back, or one complete card (JPG, PNG or PDF).</p>
+            <div class="btns"><button class="fill" onclick="scanA(true)">Camera</button><button onclick="scanA(true)">Gallery / Document</button></div>
+          </div>
+          <div id="aDone" class="hide">
+            <p>✔ Aadhaar card uploaded and read. Check the details filled below.</p>
+            <div class="thumbs"><div class="thumb">Front</div><div class="thumb">Back</div></div>
+            <div class="btns"><button>View</button><button onclick="scanA(false)">Remove / scan again</button></div>
+          </div>
+        </div>
+        <div class="scan" id="dBox">
+          <h4>Driving licence scan <span class="req">*</span> <span style="font-weight:400;font-size:12px;color:#5a5470">driver or operator only</span></h4>
+          <div id="dEmpty">
+            <p>Missing: upload the front and back of the driving licence.</p>
+            <div class="btns"><button class="fill" onclick="scanD(true)">Upload front</button><button onclick="scanD(true)">Upload back</button></div>
+          </div>
+          <div id="dDone" class="hide">
+            <p>✔ Driving licence uploaded and read. Check the number, classes and validity.</p>
+            <div class="thumbs"><div class="thumb">Front</div><div class="thumb">Back</div></div>
+            <div class="read"><div>DL number<b>MH34 2019 0000000</b></div><div>Valid upto<b>14-08-2029</b></div><div>Classes<b>LMV, TRANS</b></div><div>Issued<b>15-08-2019</b></div></div>
+            <div class="btns"><button>View</button><button onclick="scanD(false)">Remove / scan again</button></div>
+          </div>
+        </div>
+      </div>
+
+      <h3>PERSONAL</h3>
+      <div class="grid">
+        <div><label>Employee ID <span class="req">*</span></label><input value="CMLL00000" readonly><div class="hint plain">Never changed</div></div>
+        <div><label>Employee name <span class="req">*</span></label><input value="SAMPLE DRIVER" readonly><div class="hint plain" id="nameHint">Changed in Employee Master › Edit</div></div>
+        <div><label>Father's name <span class="req">*</span></label><input class="miss a" data-v="SAMPLE FATHER NAME"><div class="hint">Missing: enter it here</div></div>
+        <div><label>Date of birth <span class="req">*</span></label><input class="miss a" data-v="12-06-1990" placeholder="dd-mm-yyyy"><div class="hint">Missing: enter it here</div></div>
+        <div><label>Aadhaar number <span class="req">*</span></label><input class="miss a" data-v="XXXX XXXX 4821"><div class="hint">Missing: enter it here</div></div>
+        <div><label>Village / Address <span class="req">*</span></label><input class="miss a" data-v="Sample village, Dist. Chandrapur"><div class="hint">Missing: enter it here</div></div>
+      </div>
+
+      <h3>DRIVING LICENCE <span class="req">*</span></h3>
+      <div class="lic">
+        <span id="licText">DL number <b>not entered</b> · valid upto <b>not entered</b> <span style="color:#b45309;font-weight:600">Missing: scan the licence above</span></span>
+        <button id="licBtn">Enter licence</button>
+      </div>
+
+      <div class="foot">
+        <button>Keep in waiting list</button>
+        <button class="fill" id="otp" disabled>Send OTP to RHR</button>
+        <span class="stop" id="why">Send OTP is refused: Aadhaar card scan and Driving licence scan are missing.</span>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+var a=false,d=false;
+function show(id,on){document.getElementById(id).classList.toggle('hide',!on);}
+function scanA(on){a=on;show('aEmpty',!on);show('aDone',on);document.getElementById('aBox').classList.toggle('done',on);
+  document.querySelectorAll('input.a').forEach(function(box){box.value=on?box.dataset.v:'';box.readOnly=on;box.className=(on?'got':'miss')+' a';
+    var hint=box.nextElementSibling;hint.textContent=on?'Filled from the Aadhaar scan':'Missing: enter it here';hint.className='hint'+(on?' ok':'');});
+  document.getElementById('nameHint').textContent=on?'Name on the Aadhaar card: SAMPLE DRIVER (same)':'Changed in Employee Master › Edit';
+  refresh();}
+function scanD(on){d=on;show('dEmpty',!on);show('dDone',on);document.getElementById('dBox').classList.toggle('done',on);
+  document.getElementById('licText').innerHTML=on?'DL number <b>MH34 2019 0000000</b> · valid upto <b>14-08-2029</b> <span style="color:#17663a;font-weight:600">Filled from the licence scan</span>':'DL number <b>not entered</b> · valid upto <b>not entered</b> <span style="color:#b45309;font-weight:600">Missing: scan the licence above</span>';
+  document.getElementById('licBtn').textContent=on?'Update licence':'Enter licence';refresh();}
+function refresh(){var miss=[];if(!a)miss.push('Aadhaar card scan');if(!d)miss.push('Driving licence scan');
+  document.getElementById('missScan').textContent=miss.length?miss.join(', ')+', ':'';
+  document.getElementById('missRest').textContent=a?'':"Father's name, Date of birth, Village / Address, Aadhaar number, ";
+  document.getElementById('count').textContent=15+(a?5:0)+(d?1:0);
+  document.getElementById('otp').disabled=miss.length>0;
+  var why=document.getElementById('why');why.className=miss.length?'stop':'go';
+  why.textContent=miss.length?'Send OTP is refused: '+miss.join(' and ')+(miss.length>1?' are':' is')+' missing.':'Both scans are on record. Send OTP is allowed.';}
+</script>
+</body>
+</html>

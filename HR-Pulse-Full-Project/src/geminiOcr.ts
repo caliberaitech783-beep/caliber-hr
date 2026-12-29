@@ -2,7 +2,8 @@ import {API,clearSession} from './api';
 export type AadhaarDetails={name:string;dob:string;gender:string;uid:string;address:string;relationName:string};
 export type DrivingLicenceClass={code:string;issuedBy:string;dateOfIssue:string;vehicleCategory:string;badgeNumber:string;badgeIssuedDate:string;badgeIssuedBy:string};
 export type DrivingLicenceDetails={name:string;dob:string;licenceNumber:string;classDetails:DrivingLicenceClass[];issueDate:string;validUptoTR:string;validUptoNT:string;validUpto:string[]};
-async function prepareImage(file:File):Promise<Blob>{
+/** The picture as the reader takes it: a PDF as it is (up to 1.3 MB), an image as a JPEG of 1.3 MB at most. Also what the employee form keeps (PersonScans.tsx). */
+export async function prepareImage(file:File):Promise<Blob>{
  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
   if(file.size>1_300_000)throw new Error('Use an Aadhaar PDF smaller than 1.3 MB, or upload clear JPG/PNG images of its pages.');
   return new Blob([file],{type:'application/pdf'});

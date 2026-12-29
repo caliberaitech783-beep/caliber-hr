@@ -26,6 +26,9 @@ export type LicenceDone={saved:LicenceSaved[];refused:{code:string;name:string;r
 export type LicenceState='otp'|'kept'|'';
 /** Told to the waiting list under Serial No. 4 when a change was kept, sent, saved or removed in this box. */
 export const LICENCE_KEPT_EVENT='hr-licence-waiting';
+/* The employee form's driving licence scan (PersonScans.tsx, 29 Dec 2026): the number and validity read from the scan, for the box
+   of that person when it opens next. It only fills the two boxes; the licence is saved by this box's own rules. */
+export const licenceNext={person:'',dlNo:'',dlTill:''};
 /** What was saved, in words. */
 export const licenceWords=(done:LicenceDone)=>[`${done.first?'Saved, first entry':'RHR\'s OTP accepted'}: ${done.saved.length===1?`the licence of ${done.saved[0].code} ${done.saved[0].name} is now ${done.saved[0].dlNo}, valid upto ${done.saved[0].dlTillLabel}.`
   :done.saved.length?`${done.saved.length} licences saved: ${done.saved.map(one=>`${one.code} ${one.name}`).join(', ')}.`:'nothing was saved.'}`,...done.refused.map(one=>`Not saved: ${one.code} ${one.name}: ${one.reason}`)].join(' ');
@@ -40,6 +43,7 @@ export default function LicenceUpdate({grant,person,onClose,onSaved,onWaiting,on
     api<View>(grant,'licence-updates?person='+encodeURIComponent(person)).then(out=>{
       if(!live)return;
       setView(out);setPending(out.pending);if(out.pending){setDlNo(out.pending.dlNo);setDlTill(out.pending.dlTill);}else if(out.firstEntry)setDlNo(out.person.dlNo||'');
+      if(licenceNext.person===person){if(!out.pending){if(licenceNext.dlNo)setDlNo(licenceNext.dlNo);if(licenceNext.dlTill>=out.today)setDlTill(licenceNext.dlTill);}licenceNext.person='';}
       setCheck(out.verify?.last||out.parivahan?.last||null);
     }).catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
     box.current?.scrollIntoView?.({block:'nearest'});
