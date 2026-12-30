@@ -505,7 +505,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const sheetPayslips=createSheetPayslips(pool).sheetPayslips;
   /* Dashboard (dashboard.mjs, owner 14 Dec 2026): ten tabs worked out here, each login its own sites. Reads only. Employee Master's
      Employee Status column asks its kept reading. */
-  const board=createDashboard(pool,{writeJoined:writeJoinedFromMaster});
+  /* Salary Headcount Reconciliation reads this month's Final Attendance Roster of a site with the login of the person looking. */
+  const rosterOf=(profile,site,month,fresh)=>createFinalRosterView().finalRosterApi(profile,'site',new URLSearchParams({site,month,...(fresh?{fresh:'1'}:{})}));
+  const board=createDashboard(pool,{writeJoined:writeJoinedFromMaster,roster:rosterOf});
   const masterRegister=createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster,employeeStatus:()=>board.employeeStatuses()});
   /* Employee Master › View › Document Checklist: the employee form's scans (person-scans.mjs). The View's own read makes the access check. */
   const employeeScans=createEmployeeScans(pool,{

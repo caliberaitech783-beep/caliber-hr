@@ -719,3 +719,10 @@ ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS reminders integer 
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS escalated_at timestamptz;
 -- Escalation to the Directors (owner 23 Dec 2026): when they were told that the evaluation has waited 7 days.
 ALTER TABLE hr_probation_evaluations ADD COLUMN IF NOT EXISTS escalated_directors_at timestamptz;
+-- Payroll Management › Salary Headcount Reconciliation (salary-reconciliation.mjs, owner 30 Dec 2026): one line a site and month.
+-- lines: the differences as last worked out; answers: the Site HR's reasons; snapshot: the lines as sent to the RHR. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_salary_recon(
+  site_code text NOT NULL, month text NOT NULL, status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','SENT','PASSED')),
+  lines jsonb NOT NULL DEFAULT '[]', base jsonb NOT NULL DEFAULT '{}', answers jsonb NOT NULL DEFAULT '{}', summary jsonb, snapshot jsonb, computed_at timestamptz,
+  sent_by text, sent_at timestamptz, passed_by text, passed_at timestamptz, back_by text, back_at timestamptz, back_reason text,
+  PRIMARY KEY(site_code,month));

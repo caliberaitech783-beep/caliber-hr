@@ -183,6 +183,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misLeaveOd(req.headers['x-mis-sync-key'],{from:url.searchParams.get('from'),to:url.searchParams.get('to')}));
       }
+      // Salary Headcount Reconciliation (salary-reconciliation.mjs; owner, 30 Dec 2026): which sites the RHR has passed, for Pulse-II's Salary Processing.
+      if(path==='/api/integrations/mis/salary-reconciliation'){
+        if(!service?.misSalaryReconciliation)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misSalaryReconciliation(req.headers['x-mis-sync-key'],url.searchParams));
+      }
       // Working at another site (dat-deputation.mjs; owner, 8 Dec 2026): the entries in force, for Pulse-II's trip cards and roster.
       if(path==='/api/integrations/mis/deputations'){
         if(!service?.misDeputations)throw problem('Service unavailable',503);
@@ -266,7 +272,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!registerScans&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/person-form'&&path!=='/api/person-scans'&&!simple[path]&&!['/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!registerScans&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/person-form'&&path!=='/api/person-scans'&&!simple[path]&&!['/api/salary-reconciliation','/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const signedIn=token&&await authenticate(token);
       if(!signedIn)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -333,6 +339,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(paidTrainingCancel&&req.method==='POST')result=await service.cancelPaidTraining(profile,paidTrainingCancel[1],await body(req,8_000));
       else if(loans&&req.method==='GET')result=await service.loans(profile,url.searchParams);
       else if(loans&&req.method==='POST')result=await service.addLoan(profile,await body(req,8_000));
+      else if(path==='/api/salary-reconciliation'&&req.method==='GET')result=await service.salaryReconciliation(profile,url.searchParams);
+      else if(path==='/api/salary-reconciliation'&&req.method==='POST')result=await service.salaryReconciliationAction(profile,await body(req,8_000));
       else if(gratuityRoute&&req.method==='GET')result=await service.gratuity(profile,url.searchParams);
       else if(gratuityRoute&&req.method==='POST')result=await service.gratuityAction(profile,await body(req,60_000));
       else if(probationRoute&&req.method==='GET')result=await service.probation(profile,url.searchParams);

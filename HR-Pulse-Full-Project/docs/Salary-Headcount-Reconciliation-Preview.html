@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salary Headcount Reconciliation (preview)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:#241a3a;background:#f7f3fb}
+.wrap{max-width:1500px;margin:0 auto;padding:18px}
+.ribbon{background:#fff7e0;border:1px solid #e5c56a;border-radius:10px;padding:10px 14px;margin-bottom:16px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:26px 0 10px}
+.crumb{color:#6b6180;font-size:13px;margin-bottom:2px}
+.card{background:#fff;border:1.5px solid #5b2d9c;border-radius:16px;overflow:hidden;margin-top:14px}
+.head{display:flex;gap:12px;align-items:center;background:#f1e9fb;padding:12px 18px;flex-wrap:wrap}
+.head small{display:block;color:#5d5275}
+.head .month{margin-left:auto;background:#fff;border:1px solid #cdbfe6;border-radius:9px;padding:6px 12px;font-weight:600;color:#5b2d9c}
+.body{padding:16px 18px}
+.sum{display:flex;align-items:stretch;gap:8px;background:#f5effc;border-radius:12px;padding:12px;flex-wrap:wrap}
+.sum>div{flex:1 1 130px;text-align:center;padding:6px;border-radius:9px;color:#5d5275;font-size:13px}.sum strong{display:block;font-size:24px;color:#241a3a}
+.sum i{align-self:center;font-style:normal;color:#6b6180;font-size:20px}
+.ok{background:#dff5e6}.ok strong{color:#0d6b3a}.part{background:#fff0d6}.part strong{color:#9a5a00}.red{background:#fde3e1}.red strong{color:#a3261f}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px}
+.tile{background:#fff;border:1px solid #e2d8f2;border-radius:10px;padding:10px 12px}.tile strong{font-size:22px;display:block}.tile span{font-size:13px;color:#5d5275}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:12px;font-size:14px}
+th{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:#4c3f66;text-align:right;padding:8px 10px;border-bottom:1.5px solid #d9cdee;vertical-align:bottom}
+td{padding:9px 10px;border-bottom:1px solid #eee7f7;text-align:right;white-space:nowrap;vertical-align:top}
+th.l,td.l{text-align:left}td.w{white-space:normal;min-width:230px}
+tfoot td{font-weight:700;border-top:1.5px solid #cdbfe6}
+td.site{color:#5b2d9c;font-weight:600;text-align:left}td.site a{cursor:pointer;text-decoration:underline dotted}
+tr.pick td{background:#f5effc}
+.g{color:#0d6b3a;font-weight:700}.o{color:#9a5a00;font-weight:700}.r{color:#a3261f;font-weight:700}.z{color:#a9a1b8}
+.step{border-left:5px solid #5b2d9c;background:#f5effc;border-radius:8px;padding:10px 14px;margin-top:22px}.step b{font-size:16px}.step p{margin:4px 0 0;font-size:13.5px;color:#4c3f66}
+.chip{border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;display:inline-block}.chip.bad{background:#fde3e1;color:#a3261f}.chip.warn{background:#fff0d6;color:#9a5a00}.chip.good{background:#dff5e6;color:#0d6b3a}.chip.plain{background:#ece2fa;color:#5b2d9c}
+.bar{display:inline-block;width:70px;height:8px;border-radius:5px;background:#e6dff1;vertical-align:middle;margin-right:6px;overflow:hidden}.bar u{display:block;height:100%;background:#0d6b3a}
+button{font:inherit;border:1px solid #cdbfe6;background:#fff;border-radius:9px;padding:7px 14px;cursor:pointer;color:#5b2d9c;font-weight:600}
+button.main{background:#5b2d9c;color:#fff;border-color:#5b2d9c}button:disabled{opacity:.45;cursor:not-allowed}
+select,input.rem{font:inherit;border:1.5px solid #d9a441;border-radius:8px;padding:5px 8px;background:#fffaf0;max-width:330px;width:100%}
+input.rem{margin-top:5px;display:none}
+.proof{display:block;color:#5d5275;font-size:12.5px;white-space:normal}
+.who{display:block;font-size:12.5px;color:#a3261f;white-space:normal}
+.acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;background:#f5effc;border-radius:12px;padding:12px}
+.acts span{margin-right:auto}
+.gate{margin-top:14px;border:1.5px solid #a3261f;background:#fff5f4;border-radius:12px;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.gate.open{border-color:#0d6b3a;background:#f0faf3}
+.gate b{font-size:16px}.gate small{display:block;color:#5d5275}
+.gate button{margin-left:auto}
+ol.pts{padding-left:22px}ol.pts li{margin:0 0 12px;background:#fff;border:1px solid #e2d8f2;border-radius:10px;padding:10px 14px}
+ol.pts li b{color:#5b2d9c}.sug{display:block;margin-top:4px;background:#eef9f1;border-left:4px solid #0d6b3a;padding:5px 10px;border-radius:6px;font-size:14px}
+.note{font-size:13.5px;color:#5d5275}
+</style></head><body><div class="wrap">
+<div class="ribbon"><b>Preview only: nothing is built or live.</b> Every figure, name, Employee ID and HR person here is a sample. Press a site in Step 1, choose a reason for the orange lines in Step 2, then press <b>Send to RHR</b> and <b>Pass (RHR)</b> to see Salary Processing open.</div>
+<div class="crumb">Payroll Management › Salary Headcount Reconciliation › before Salary Processing</div>
+<h1>Salary Headcount Reconciliation</h1>
+<div class="note">Last month's paid people are matched with this month's list. Every difference must have a reason before the new salary is made.</div>
+
+<div class="card"><div class="head"><div><b>All sites</b><small>Staff and drivers / operators together</small></div>
+<span class="month">Paid: November 2026 → To pay: December 2026</span></div>
+<div class="body">
+<div class="sum">
+  <div><strong>1,000</strong>Paid last month</div><i>+</i>
+  <div class="ok"><strong>150</strong>Added this month</div><i>−</i>
+  <div class="part"><strong>50</strong>Dropped this month</div><i>=</i>
+  <div><strong>1,100</strong>To pay this month</div>
+  <div class="red" style="flex:1 1 170px"><strong>200</strong>Differences to clear (150 + 50)</div>
+</div>
+<div class="tiles">
+  <div class="tile"><strong class="g" id="tSys">0</strong><span>Reason filled by the system from records</span></div>
+  <div class="tile"><strong class="o" id="tChk">0</strong><span>To be checked by the Site HR</span></div>
+  <div class="tile"><strong class="r" id="tMis">0</strong><span>HR mistakes found so far</span></div>
+  <div class="tile"><strong id="tOpen">0</strong><span>Sites open for Salary Processing</span></div>
+</div>
+
+<div class="step"><b>Step 1 · Sites</b><p>One line a site. Salary Processing of a site stays stopped until every difference is cleared by the Site HR and passed by the RHR. Press a site for its differences.</p></div>
+<div class="scroll"><table id="sites"><thead><tr><th>Sr.</th><th class="l">Site</th><th>Paid last month</th><th>Added</th><th>Dropped</th><th>To pay this month</th><th>Differences</th><th>Filled by system</th><th>To be checked</th><th>HR mistakes</th><th class="l">Cleared %</th><th class="l">Status</th><th class="l">Salary Processing</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+
+<div class="step"><b>Step 2 · Differences of <span id="s2name">Dhoptala OB 2nd</span></b><p id="s2p"></p></div>
+<div id="s2body">
+<div class="tiles" id="reasons"></div>
+<div class="scroll"><table id="lines"><thead><tr><th>Sr.</th><th class="l">Employee</th><th class="l">Kind</th><th class="l">Difference</th><th>Nov paid days</th><th>Dec days</th><th class="l">Reason and proof</th><th class="l">HR mistake · responsible</th><th class="l">Status</th></tr></thead><tbody></tbody></table></div>
+<p class="note">11 sample lines of the 24 are shown: all 5 that need the Site HR, and 6 of the 19 the system filled. A reason the system filled comes from a record (joining form, transfer, approved leave, LEFT status) and cannot be typed over; an orange line has no record, so the Site HR must choose.</p>
+<div class="acts"><span id="actTxt"></span><button id="send" class="main">Send to RHR</button><button id="pass" class="main">Pass (RHR)</button><button id="back">Send back (RHR)</button></div>
+</div>
+<div id="s2other" class="note" style="display:none;margin-top:12px">Sample lines are drawn for Dhoptala OB 2nd only. Press Dhoptala OB 2nd in Step 1 to try the clearing.</div>
+
+<div class="gate" id="gate"><span style="font-size:22px" id="gIcon">🔒</span><div><b id="gT"></b><small id="gS"></small></div><button id="gB" disabled>Work out salary</button></div>
+<p class="note">This strip is how Salary Processing would look for the site. Salary Processing runs in Pulse-II, so this stop needs a change there too.</p>
+
+<div class="step"><b>Step 3 · HR mistake register · December 2026</b><p>By HR person, with name and ID. By default the Site HR of the site; where the Audit Trail shows which login made a late entry, that login is named. Shown to the Directors on the Dashboard.</p></div>
+<div class="scroll"><table id="reg"><thead><tr><th>Sr.</th><th class="l">HR person</th><th class="l">Caliber ID</th><th class="l">Site</th><th class="l">Named because</th><th>Separation not done</th><th>Separation entered late</th><th>On salary list, joining form not approved</th><th>Transfer not entered</th><th>Total</th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+</div></div>
+
+<h2>Eight points to decide (my suggestion under each)</h2>
+<ol class="pts">
+<li><b>Where it sits.</b> Payroll Management, just before Salary Processing.<span class="sug">Suggested: as shown. It uses the same comparison as HR Analytics › Serial No. 1 (left and added), and makes it a compulsory step.</span></li>
+<li><b>What is compared.</b> Last month's saved salary sheets against this month's list of people to be paid, site-wise, staff and drivers / operators together.<span class="sug">Suggested: both sides are listed (150 added and 50 dropped = 200), not only the net 100. A person paid at another site this month is "Transferred", not left.</span></li>
+<li><b>Reasons.</b> Added: New joining, Rejoined, Transferred in. Dropped: Left (separation done), Transferred out, On leave, Salary on hold. Mistake: Left but separation not done, or Other with a remark.<span class="sug">Suggested: the system fills what the records prove; the Site HR answers only the orange lines. "Other" needs a remark of 5 letters or more.</span></li>
+<li><b>What counts as an HR mistake.</b> (a) No attendance or trip card for the whole month but still Active. (b) Separation entered late. (c) On the salary list with no approved joining form.<span class="sug">Suggested: these three, plus a transfer that was never entered. "Late" = entered more than 7 days after the leaving date (the 7 days is my guess: please set it).</span></li>
+<li><b>Whose name and ID is shown.</b><span class="sug">Suggested: the Site HR of the site by default; the login that made a late entry where the Audit Trail shows it (see Jayant OB in Step 3). Needs your ruling, since one site can have several HR users.</span></li>
+<li><b>The stop.</b> A site's salary cannot be worked out until its differences are cleared and passed.<span class="sug">Suggested: site by site, so one slow site does not hold the others. Needs a change in Pulse-II's Salary Processing.</span></li>
+<li><b>Who clears and who passes.</b><span class="sug">Suggested: the Site HR clears each line, the RHR of the region passes the site or sends it back with a reason. No OTP (it can be added on your word).</span></li>
+<li><b>Mistake register.</b><span class="sug">Suggested: month-wise, by HR person, as in Step 3, with Print/Export; one figure on the Dashboard for the Directors. No Telegram message unless you ask for one.</span></li>
+</ol>
+</div>
+<script>
+const n=v=>v?v.toLocaleString('en-IN'):'<span class="z">0</span>';
+// site, paid last month, added, dropped, to be checked, HR mistakes, status (0 Site HR to clear, 1 waiting for RHR, 2 passed)
+const S=[["Dhoptala OB 2nd",110,18,6,5,1,0],["Dudhichua OB East",120,14,5,0,1,2],["Dudhichua OB West",105,20,4,0,2,1],["Gauri Pauni OB 2nd",170,26,9,7,1,0],["Jayant OB",230,34,12,11,3,0],["Majri OB",140,21,8,6,2,0],["Sasti OB",115,15,5,3,0,0],["Nagpur Corporate Office",10,2,1,0,0,2]];
+const HR="SAMPLE SITE HR (DHOPTALA) · CMLL90001";
+const ADD=[["","Choose the reason…"],["leaveLast","Was on leave / absent the whole of last month"],["holdLast","Salary was on hold last month"],["noForm","Joining form not approved yet (HR mistake)",1],["other","Other (write a remark)"]];
+const DROP=[["","Choose the reason…"],["notDone","Left: separation not done (HR mistake)",1],["absent","Absent the whole month, still working (no leave applied)"],["noTransfer","Moved to another site, transfer not entered (HR mistake)",1],["hold","Salary on hold this month"],["other","Other (write a remark)"]];
+// id, name, designation, kind, side, nov days, dec days, system reason ('' = to be checked), proof, system mistake
+const L=[
+["CMLL90101","SAMPLE AJAY KUMAR","Tipper Driver","Driver / Operator","Added",0,22,"New joining","Joining form approved by the Directors on 04-12-2026 · TF/2026-27/118",""],
+["CMLL90102","SAMPLE RAVI THAKUR","Helper","Staff","Added",0,19,"Rejoined","Rejoining form approved on 09-12-2026 · earlier ID CMLL90044",""],
+["CMLL90103","SAMPLE NILESH BHOYAR","Excavator Operator","Driver / Operator","Added",0,26,"Transferred in","Employee Transfer TR0031 from Sasti OB, approved 02-12-2026 (paid at Sasti OB in November)",""],
+["CMLL90104","SAMPLE DEEPAK SAHU","Tipper Driver","Driver / Operator","Added",0,11,"","On December trip cards from 18-12-2026. Joining form is still waiting for the Directors' approval.",""],
+["CMLL90105","SAMPLE KISHOR MESHRAM","Welder","Staff","Added",0,24,"","Joined 12-10-2026 and Active, but not on the November sheet. No leave or salary hold is recorded for November.",""],
+["CMLL90061","SAMPLE MANOJ VERMA","Tipper Driver","Driver / Operator","Dropped",25,0,"Left (separation done)","Status LEFT, leaving date 30-11-2026, entered on 01-12-2026",""],
+["CMLL90062","SAMPLE SURESH NAIK","Dozer Operator","Driver / Operator","Dropped",26,0,"Left (separation entered late)","Status LEFT, leaving date 03-12-2026, entered on 27-12-2026: 24 days late","Separation entered late"],
+["CMLL90063","SAMPLE PRAKASH GEDAM","Electrician","Staff","Dropped",24,0,"On leave","Approved leave 01-12-2026 to 31-12-2026",""],
+["CMLL90064","SAMPLE RAJU WANKHEDE","Tipper Driver","Driver / Operator","Dropped",23,0,"","No trip card in December (last duty 28-11-2026). Still Active in Employee Master. No leave, no transfer.",""],
+["CMLL90065","SAMPLE SANJAY UIKEY","Helper","Staff","Dropped",26,0,"","No punch in December (last punch 30-11-2026). Still Active in Employee Master. No leave, no transfer.",""],
+["CMLL90066","SAMPLE VINOD KOHLE","Volvo Driver","Driver / Operator","Dropped",21,0,"","No trip card at Dhoptala in December (last duty 30-11-2026). Still Active here. No transfer is entered.",""]
+].map(a=>({id:a[0],name:a[1],des:a[2],kind:a[3],side:a[4],nov:a[5],dec:a[6],sys:a[7],proof:a[8],sysMis:a[9],pick:'',rem:''}));
+let cur=0;
+const optOf=l=>(l.side==='Added'?ADD:DROP);
+const done=l=>l.sys||(l.pick&&(l.pick!=='other'||l.rem.trim().length>=5));
+const misOf=l=>l.sysMis||(!l.sys&&l.pick&&(optOf(l).find(o=>o[0]===l.pick)||[])[2]?optOf(l).find(o=>o[0]===l.pick)[1].replace(' (HR mistake)',''):'');
+function sync(){const d=S[0];d[4]=L.filter(l=>!done(l)).length;d[5]=L.filter(misOf).length;if(d[4]&&d[6])d[6]=0;}
+function sites(){
+  const st=["Site HR to clear","Waiting for the RHR","Passed by the RHR"],cl=["warn","plain","good"];
+  document.querySelector('#sites tbody').innerHTML=S.map((r,i)=>{const diff=r[2]+r[3],pc=Math.round((diff-r[4])*100/diff);
+  return `<tr class="${i===cur?'pick':''}"><td>${i+1}</td><td class="site"><a data-s="${i}">${r[0]}</a></td><td>${n(r[1])}</td><td class="g">${n(r[2])}</td><td class="o">${n(r[3])}</td><td>${n(r[1]+r[2]-r[3])}</td><td>${n(diff)}</td><td class="g">${n(diff-r[4])}</td><td class="o">${n(r[4])}</td><td class="r">${n(r[5])}</td><td class="l"><span class="bar"><u style="width:${pc}%"></u></span>${pc}%</td><td class="l"><span class="chip ${cl[r[6]]}">${st[r[6]]}</span></td><td class="l">${r[6]===2?'<span class="chip good">Open</span>':'<span class="chip bad">🔒 Stopped</span>'}</td></tr>`;}).join('');
+  const t=i=>S.reduce((s,r)=>s+r[i],0),diff=t(2)+t(3);
+  document.querySelector('#sites tfoot').innerHTML=`<tr><td></td><td class="l">Total</td><td>${n(t(1))}</td><td class="g">${n(t(2))}</td><td class="o">${n(t(3))}</td><td>${n(t(1)+t(2)-t(3))}</td><td>${n(diff)}</td><td class="g">${n(diff-t(4))}</td><td class="o">${n(t(4))}</td><td class="r">${n(t(5))}</td><td class="l">${Math.round((diff-t(4))*100/diff)}%</td><td></td><td></td></tr>`;
+  tSys.innerHTML=n(diff-t(4));tChk.innerHTML=n(t(4));tMis.innerHTML=n(t(5));tOpen.textContent=S.filter(r=>r[6]===2).length+' of '+S.length;
+}
+function lines(){
+  document.querySelector('#lines tbody').innerHTML=L.map((l,i)=>{const m=misOf(l),ok=done(l);
+  const reason=l.sys?`<b>${l.sys}</b> <span class="chip plain">from records</span>`:`<select data-i="${i}">${optOf(l).map(o=>`<option value="${o[0]}"${o[0]===l.pick?' selected':''}>${o[1]}</option>`).join('')}</select><input class="rem" data-i="${i}" placeholder="Remark (5 letters or more)" value="${l.rem}" style="display:${l.pick==='other'?'block':'none'}">`;
+  return `<tr><td>${i+1}</td><td class="site">${l.id} · ${l.name}<span class="proof">${l.des}</span></td><td class="l">${l.kind}</td><td class="l"><span class="chip ${l.side==='Added'?'good':'warn'}">${l.side}</span></td><td>${n(l.nov)}</td><td>${n(l.dec)}</td><td class="l w">${reason}<span class="proof">${l.proof}</span></td><td class="l w">${m?`<span class="chip bad">${m}</span><span class="who">${HR}</span>`:'<span class="z">None</span>'}</td><td class="l"><span class="chip ${ok?'good':'warn'}">${ok?'Cleared':'To be checked'}</span></td></tr>`;}).join('');
+}
+function reasons(){
+  const c={"New joining":9,"Rejoined":2,"Transferred in":4,"Left (separation done)":2,"Left (separation entered late)":1,"On leave":1};
+  const names={leaveLast:"On leave last month",holdLast:"On hold last month",noForm:"Joining form not approved",notDone:"Left, separation not done",absent:"Absent, still working",noTransfer:"Transfer not entered",hold:"Salary on hold",other:"Other"};
+  L.forEach(l=>{if(!l.sys&&done(l))c[names[l.pick]]=(c[names[l.pick]]||0)+1;});
+  const open=S[0][4];
+  document.getElementById('reasons').innerHTML=Object.entries(c).map(([k,v])=>`<div class="tile"><strong>${v}</strong><span>${k}</span></div>`).join('')+`<div class="tile part"><strong class="o">${open}</strong><span>To be checked</span></div>`;
+}
+function acts(){
+  const d=S[0];
+  s2p.textContent=`Paid in November: ${d[1]}. Added: ${d[2]}. Dropped: ${d[3]}. To pay in December: ${d[1]+d[2]-d[3]}. Differences: ${d[2]+d[3]}, of which ${d[2]+d[3]-d[4]} cleared and ${d[4]} to be checked.`;
+  actTxt.innerHTML=d[6]===2?'<b class="g">Passed by SAMPLE RHR (WCL) · CMLL90002.</b> The reasons are locked for December.':d[6]===1?'<b>Sent to the RHR.</b> The RHR passes it, or sends it back with a reason.':d[4]?`<b class="o">${d[4]} differences still to be checked.</b> Send to RHR opens when none is left.`:'<b class="g">Every difference has a reason.</b> Send it to the RHR.';
+  send.style.display=d[6]===0?'':'none';send.disabled=!!d[4];pass.style.display=back.style.display=d[6]===1?'':'none';
+  document.querySelectorAll('#lines select,#lines input').forEach(e=>e.disabled=d[6]!==0);
+  const r=S[cur],open=r[6]===2;gate.className='gate'+(open?' open':'');gIcon.textContent=open?'✅':'🔒';
+  gT.textContent=`Salary Processing · ${r[0]} · December 2026: ${open?'open':'stopped'}`;
+  gS.textContent=open?'Headcount reconciled and passed by the RHR. The salary can be worked out.':r[6]===1?'Headcount cleared by the Site HR. Waiting for the RHR to pass it.':`${r[4]} of ${r[2]+r[3]} headcount differences are not cleared. Open Salary Headcount Reconciliation.`;
+  gB.disabled=!open;
+}
+function reg(){
+  const d=S[0],cnt=k=>L.filter(l=>!l.sys&&l.pick===k&&done(l)).length;
+  const R=[["SAMPLE SITE HR (DHOPTALA)","CMLL90001","Dhoptala OB 2nd","Site HR of the site",cnt('notDone'),1,cnt('noForm'),cnt('noTransfer')],["SAMPLE SITE HR (DUDHICHUA EAST)","CMLL90003","Dudhichua OB East","Site HR of the site",0,1,0,0],["SAMPLE SITE HR (DUDHICHUA WEST)","CMLL90004","Dudhichua OB West","Site HR of the site",1,1,0,0],["SAMPLE SITE HR (GAURI PAUNI)","CMLL90005","Gauri Pauni OB 2nd","Site HR of the site",0,0,1,0],["SAMPLE SITE HR (JAYANT)","CMLL90006","Jayant OB","Site HR of the site",2,0,0,0],["SAMPLE HR EXECUTIVE (JAYANT)","CMLL90007","Jayant OB","Made the late entry (Audit Trail)",0,1,0,0],["SAMPLE SITE HR (MAJRI)","CMLL90008","Majri OB","Site HR of the site",1,0,0,1]]
+    .map(r=>[...r,r[4]+r[5]+r[6]+r[7]]).sort((a,b)=>b[8]-a[8]);
+  document.querySelector('#reg tbody').innerHTML=R.map((r,i)=>`<tr><td>${i+1}</td><td class="site">${r[0]}</td><td class="l">${r[1]}</td><td class="l">${r[2]}</td><td class="l">${r[3]}</td><td>${n(r[4])}</td><td>${n(r[5])}</td><td>${n(r[6])}</td><td>${n(r[7])}</td><td class="r">${n(r[8])}</td></tr>`).join('');
+  const t=i=>R.reduce((s,r)=>s+r[i],0);
+  document.querySelector('#reg tfoot').innerHTML=`<tr><td></td><td class="l">Total</td><td></td><td></td><td></td><td>${n(t(4))}</td><td>${n(t(5))}</td><td>${n(t(6))}</td><td>${n(t(7))}</td><td class="r">${n(t(8))}</td></tr>`;
+}
+function all(keep){sync();sites();if(!keep)lines();reasons();acts();reg();}
+document.querySelector('#sites').addEventListener('click',e=>{const a=e.target.closest('a[data-s]');if(!a)return;cur=+a.dataset.s;s2name.textContent=S[cur][0];s2body.style.display=cur?'none':'';s2other.style.display=cur?'':'none';if(cur)s2p.textContent=`${S[cur][2]+S[cur][3]} differences, ${S[cur][4]} to be checked.`;sites();acts();if(cur)s2p.textContent=`${S[cur][2]+S[cur][3]} differences, ${S[cur][4]} to be checked.`;});
+document.querySelector('#lines').addEventListener('change',e=>{const s=e.target.closest('select');if(!s)return;const l=L[s.dataset.i];l.pick=s.value;if(l.pick!=='other')l.rem='';all();});
+document.querySelector('#lines').addEventListener('input',e=>{const x=e.target.closest('input.rem');if(!x)return;L[x.dataset.i].rem=x.value;all(true);const tr=x.closest('tr'),ok=done(L[x.dataset.i]);tr.lastElementChild.innerHTML=`<span class="chip ${ok?'good':'warn'}">${ok?'Cleared':'To be checked'}</span>`;});
+send.onclick=()=>{S[0][6]=1;all();};pass.onclick=()=>{S[0][6]=2;all();};back.onclick=()=>{S[0][6]=0;all();};
+all();
+</script></body></html>
