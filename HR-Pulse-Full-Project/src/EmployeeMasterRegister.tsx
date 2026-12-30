@@ -10,6 +10,7 @@ import EmployeeMasterExport,{type ExportScope,type ExportTab} from './EmployeeMa
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {employeeUpdateSections} from './employeeUpdateSections';
 import {STATUTORY_TAB} from '../server/employee-master-columns.mjs';
+import {SECOND_BANK_FIELDS} from '../server/employee-master-update-sheet.mjs';
 import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
@@ -227,7 +228,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       const rows=blank?[]:(await readEvery()).filter(passes);
       if (!blank&&!rows.length) throw new Error('No employees match the current selection.');
       const {employeeMasterSheet} = await import('./employeeMasterSheet');
-      const tabs=exportTabs.filter(tab=>tab.name!==DOCUMENTS_TAB);
+      /* The file Import reads also carries the second bank account's four columns (30 Dec 2026), after the bank's own: blank here, since
+         the accounts are kept under Bank accounts; filled in, the account is added there as Inactive. */
+      const tabs=exportTabs.filter(tab=>tab.name!==DOCUMENTS_TAB).map(tab=>tab.name==='Bank Details'?{...tab,columns:[...tab.columns,...SECOND_BANK_FIELDS.map(([key,label])=>({key,label}))]}:tab);
       downloadBlob(blank?'Employee-Master-blank-format.xlsx':'hr-employee-master.xlsx',
         await employeeMasterSheet(blank?'Employee Master blank format':'Employee Master Report',exportIdentity,tabs,rows,(row,key)=>cellValue(row as EmployeeRow,key)));
     } catch (error) {

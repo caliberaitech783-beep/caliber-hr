@@ -392,3 +392,70 @@ test('a bank on record is not written over by a file: the cell is left with a no
     assert.deepEqual(patch,{branch:'Chainpur'});
   } finally { one.data = before; }
 });
+
+// Owner, 30 Dec 2026: "add the second bank account in Employee Master import also".
+test('second bank account: read from its four columns, never written on the line, added to Bank accounts as Inactive on Save', async()=>{
+  const read = readEmployeeMasterUpdateSheets([{name:'S',rows:[
+    ['Employee ID','Name','Bank Name','Account No','Second Bank Name','Second Account No','Second IFSC','Second Branch'],
+    ['CMLL201','RAM','','','Canara Bank','1.10022E+11','cnrb0001234','Warora'],['CMLL203','MOHAN','','','','','','']],
+    rawRows:[[],['CMLL201','RAM','','','Canara Bank',110022003300,'cnrb0001234','Warora'],[]]}]);
+  assert.deepEqual(read.entries[0].values,{name:'RAM',secondBankName:'Canara Bank',secondAccountNo:'110022003300',secondIfsc:'cnrb0001234',secondBranch:'Warora'});
+  assert.deepEqual(read.entries[1].values,{name:'MOHAN'});
+  assert.deepEqual(read.sheets[0].ignored,[]);
+
+  const bank = (accountNo)=>({accountNo,bankName:'State Bank of India',ifscCode:'SBIN0003360',branch:'Majri'});
+  const lines = [line('10000000-0000-4000-8000-000000000201','CMLL201','RAM','WCL-MAJRI',bank('39996200001')),line('10000000-0000-4000-8000-000000000202','CMLL202','SITA','WCL-MAJRI',bank('30111222333')),
+    line('10000000-0000-4000-8000-000000000203','CMLL203','MOHAN','WCL-MAJRI'),line('10000000-0000-4000-8000-000000000205','CMLL205','GITA','WCL-MAJRI',bank('555566667777')),
+    line('10000000-0000-4000-8000-000000000206','CMLL206','HARI','WCL-MAJRI'),line('10000000-0000-4000-8000-000000000207','CMLL207','LATA','WCL-MAJRI'),line('10000000-0000-4000-8000-000000000208','CMLL208','VEER','WCL-MAJRI')];
+  const statements = [];
+  const db = {release(){},query:async(sql,params)=>{
+    statements.push({sql,params});
+    if (sql.includes("FROM hr_records WHERE kind='sites'")) return {rows:sites};
+    if (sql.startsWith("SELECT data->>'employeeId' AS id")) return {rows:lines.map(r=>({id:r.employee_id,source:'register'}))};
+    if (sql.includes('FROM hr_employee_master_register WHERE')) return {rows:lines};
+    if (sql.includes('FROM hr_bank_accounts')) return {rows:[{person_key:'n:207',account_no:'999900001111',employee_code:'CMLL207',employee_name:'LATA'},{person_key:'n:999',account_no:'888800001111',employee_code:'CMLL999',employee_name:'SOMEBODY ELSE'}]};
+    return {rows:[],rowCount:1};
+  }};
+  const pool = {connect:async()=>db,query:async()=>({rows:[]})};
+  const second = (accountNo,more={})=>({secondBankName:'Canara Bank',secondAccountNo:accountNo,secondIfsc:'CNRB0001234',secondBranch:'Warora',...more});
+  const file = [
+    {employeeId:'CMLL201',sheet:'S',row:2,values:{name:'RAM',...second('1100 2200 3300')}},
+    {employeeId:'CMLL202',sheet:'S',row:3,values:{name:'SITA',...second('39996200001')}},
+    {employeeId:'CMLL203',sheet:'S',row:4,values:{name:'MOHAN',secondAccountNo:'110022005500'}},
+    {employeeId:'CMLL204',sheet:'S',row:5,values:{name:'NEW MAN',...second('110022004400')}},
+    {employeeId:'CMLL205',sheet:'S',row:6,values:{name:'GITA',...second('555566667777')}},
+    {employeeId:'CMLL206',sheet:'S',row:7,values:{name:'HARI',...second('110022003300')}},
+    {employeeId:'CMLL207',sheet:'S',row:8,values:{name:'LATA',...second('999900001111')}},
+    {employeeId:'CMLL208',sheet:'S',row:9,values:{name:'VEER',...second('888800001111')}},
+  ];
+  const service = createEmployeeMasterUpdate(pool,{approve:async()=>({})});
+  const preview = await service.updateEmployeeMasterFromExcel(admin,{rows:file,siteCode:'WCL-MAJRI'});
+  assert.deepEqual([preview.updated,preview.added,preview.same,preview.secondAccounts],[1,1,6,2]);
+  assert.deepEqual(preview.updatedList[0].changes,[{field:'secondBank',label:'Second bank account (Inactive)',from:'',to:'Canara Bank · a/c 110022003300 · CNRB0001234 · Warora'}]);
+  assert.equal('second' in preview.updatedList[0],false);
+  const why = Object.fromEntries(preview.ignoredList.map(item=>[item.employeeId,item.detail]));
+  assert.match(why.CMLL202,/bank on record of CMLL201 RAM/);
+  assert.match(why.CMLL203,/enter the Second bank name/);
+  assert.match(why.CMLL205,/it is the bank on record of this employee/);
+  assert.match(why.CMLL206,/another line of this file/);
+  assert.match(why.CMLL208,/in the bank accounts of CMLL999 SOMEBODY ELSE/);
+  assert.equal(why.CMLL207,undefined,'already in the employee\'s own list: nothing to do, nothing to say');
+  assert.equal(statements.some(({sql})=>/^\s*(UPDATE|INSERT|DELETE|LOCK)/i.test(sql)),false);
+
+  statements.length = 0;
+  const done = await service.updateEmployeeMasterFromExcel(admin,{rows:file,siteCode:'WCL-MAJRI',apply:true,file:'Majri.xlsx'});
+  assert.equal(done.secondAccounts,2);
+  const added = statements.filter(({sql})=>sql.includes('INSERT INTO hr_bank_accounts'));
+  assert.deepEqual(added.map(({params})=>[params[1],params[3],params[5],params[6],params[7],params[8],params[9]]),
+    [['n:201','CMLL201','Canara Bank','110022003300','CNRB0001234','Warora','hr-test'],['n:204','CMLL204','Canara Bank','110022004400','CNRB0001234','Warora','hr-test']]);
+  assert.equal(added[0].params[2],'10000000-0000-4000-8000-000000000201');
+  assert.match(added[0].sql,/'IMPORT'/);
+  // The line itself is not touched by it, and the account no. is never in the audit.
+  assert.equal(statements.some(({sql})=>sql.includes('UPDATE hr_employee_master_register')),false);
+  const audits = statements.filter(({sql})=>sql.includes("'BANK_ACCOUNT_ADDED'"));
+  assert.equal(audits.length,2);assert.equal(audits[0].params[2].account,'••••3300');
+  assert.equal(statements.filter(({sql})=>sql.includes('hr_audit')).some(({params})=>JSON.stringify(params).includes('110022003300')),false);
+  const [newLine] = JSON.parse(statements.find(({sql})=>sql.includes('INSERT INTO hr_employee_master_register')).params[0]);
+  assert.equal(JSON.stringify(newLine.data).includes('110022004400'),false,'the new line holds no second account either');
+  assert.equal(statements.at(-1).sql,'COMMIT');
+});

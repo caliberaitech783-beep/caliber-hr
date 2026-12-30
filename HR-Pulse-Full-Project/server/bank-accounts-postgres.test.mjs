@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createDashboard} from './dashboard.mjs';
 import {BANK_OTP_TRIES} from './bank-accounts.mjs';
+import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 
 const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -245,6 +246,20 @@ export async function bankAccountsScenario(pool){
   assert.deepEqual(await service.joiningBankAccounts(),{employees:0,added:0});
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_bank_accounts WHERE origin='JOINING'")).rows[0].n,1);
   assert.equal((await changesOf(junior)).changes.length,4);
+
+  // 11. The second bank account of an Employee Master Excel file: added as Inactive on Save; another employee's account is not.
+  const importer={...rhr,permissions:{...rhr.permissions,hrDesktopAccess:[...MENUS,'Master Configuration','Employee Master']}};
+  const second=accountNo=>({secondBankName:'Canara Bank',secondAccountNo:accountNo,secondIfsc:'CNRB0001234',secondBranch:'Warora'});
+  const sunilBefore=(await view(junior,sunil)).accounts.length;
+  const sent=await createEmployeeMasterUpdate(pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(importer,{apply:true,file:'Majri.xlsx',rows:[
+    {employeeId:'CMPL203',sheet:'S',row:2,values:{name:'Sunil Baiga',...second('110022007700')}},
+    {employeeId:'CMPL202',sheet:'S',row:3,values:{name:'Mahesh Sahu',...second('110022003300')}}]});   // Anil's second account
+  assert.equal(sent.secondAccounts,1);assert.match(sent.ignoredList[0].detail,/in the bank accounts of CMLL22601 Anil Kol/);
+  const sunilNow=(await view(junior,sunil)).accounts;
+  assert.equal(sunilNow.length,sunilBefore+1);
+  const imported=sunilNow.find(one=>one.accountNo==='110022007700');
+  assert.deepEqual([imported.origin,imported.active,imported.file],['IMPORT',false,false]);assert.match(imported.addedBy,/Excel import \(Virat Singh\)/);
+  assert.equal((await changesOf(junior)).changes.length,4,'no salary moved, so no bank change is listed');
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.

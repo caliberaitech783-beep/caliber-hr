@@ -16,7 +16,8 @@ import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-n
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
 import {isEmployeeEntry,reportBankDetails,BANK_FIELDS,bankLockProblem,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS,
   JOINED_WRITES,joinedLocks,joinedMatches,mergedData} from './employee-master-register.mjs';
-import {UPDATE_FIELDS,sectionFields,OTHER_TARGET,otherColumnKey} from './employee-master-update-sheet.mjs';
+import {UPDATE_FIELDS,sectionFields,OTHER_TARGET,otherColumnKey,SECOND_BANK_FIELDS} from './employee-master-update-sheet.mjs';
+import {cleanAccount,maskAccount} from './bank-accounts.mjs';
 import {forgetEmployeeRegisterLabels} from './employee-register-page.mjs';
 import {mergeSourceValues} from './employee-master-columns.mjs';
 import {salaryAmount,salarySchemeCode,skillCode,isSiteStaffScheme,SITE_STAFF} from './salary-classification.mjs';
@@ -35,6 +36,14 @@ const filledBy=changes=>{const fields=new Set(changes.map(change=>change.field))
   return field=>{const spec=PERSON_FORM_FIELDS[field];return [spec.line,spec.lineAlso].some(name=>name&&fields.has(name))||[...(spec.source||[]),...(spec.also||[])].some(key=>fields.has('source:'+key));};};
 const stillMissing=(now,changes)=>{const fills=filledBy(changes);return now.filter(field=>!fills(field)).map(field=>PERSON_FORM_FIELDS[field].label);};
 
+/* A second bank account in the file (owner, 30 Dec 2026: "add the second bank account in Employee Master import also"): the
+   columns Second Bank Name, Second Account No, Second IFSC Code, Second Branch Name. It is never written on the line (the bank
+   on record, where salary reads it, is untouched): on Save it is added to the employee's Bank accounts as Inactive, origin
+   IMPORT. For an employee already in Employee Master it is a change of the line ("Second bank account (Inactive)"), so it is
+   ticked, shown and passed by the Director's OTP like any other change of the file. Not added, with a note: boxes missing or
+   wrong, the bank on record itself, an account another employee holds, the same account on two lines. Already in the
+   employee's list: nothing to do. No passbook comes with a file. */
+const SECOND_KEYS = SECOND_BANK_FIELDS.map(([field])=>field), SECOND_CHANGE = 'secondBank';
 export const EMPLOYEE_MASTER_UPDATE_LIMIT = 15000;
 const LIST_LIMIT = 2000;
 const fieldLabels = Object.fromEntries(UPDATE_FIELDS);
@@ -184,6 +193,8 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
       const lacks = (employeeId,name,now,changes) => {if(!missingNow||!now)return;const missing=stillMissing(now,changes);if(missing.length)lacking.push({employeeId,name,missing});};
       const scope = await access(pool, profile), apply = input?.apply === true, rows = parseRows(input?.rows, section, extra);
       const allowed = await loadWorkingHours(pool), messMaster = await loadMessMaster(pool), file = text(input?.file).slice(0,200);
+      // The second bank account is taken off the row: it is no detail of the line.
+      for (const row of rows) { row.second = Object.fromEntries(SECOND_KEYS.map(field=>[field,squash(row.values[field])])); for (const field of SECOND_KEYS) delete row.values[field]; }
       const db = await pool.connect();
       try {
         await db.query('BEGIN');
@@ -204,6 +215,33 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
         const registerBy = index(register), joinedBy = index(joined);
         const listedWith = await joinedMatches(db,rows.flatMap(row=>(registerBy.get(row.number)||[]).length===1?[registerBy.get(row.number)[0].id]:[]));
 
+        // Second bank accounts of the file: who holds each already (the lists, and the bank on record of the lines read).
+        const secondNos = [...new Set(rows.map(row=>digits(row.second.secondAccountNo)).filter(Boolean))], secondSeen = new Set();
+        const secondListed = secondNos.length ? (await db.query("SELECT person_key,account_no,employee_code,employee_name FROM hr_bank_accounts WHERE status='LISTED' AND account_no=ANY($1)",[secondNos])).rows : [];
+        let holders = null;
+        const holderOf = accountNo => {
+          if (!holders) { holders = new Map(); for (const item of register) { const no = digits(text(reportBankDetails({...item.data,sources:item.sources}).accountNo)); if (no&&!holders.has(no)) holders.set(no,item); } }
+          return holders.get(accountNo);
+        };
+        /** The second account of a row: null (none, or already in the employee's list), {note} (not added, why) or {account,key}. */
+        const secondOf = (row,number,onRecord) => {
+          if (!SECOND_KEYS.some(field=>row.second[field])) return null;
+          const no = why => ({note:'Second bank account not added: '+why});
+          let account;
+          try { account = cleanAccount({bankName:row.second.secondBankName,accountNo:row.second.secondAccountNo,ifsc:row.second.secondIfsc,branch:row.second.secondBranch}); }
+          catch (error) { return no(String(error.message).replace(/\.$/,'').replace(/^Enter the/,'enter the Second')); }
+          const key = 'n:'+number;
+          if (account.accountNo===digits(text(onRecord))) return no('it is the bank on record of this employee');
+          if (secondListed.some(item=>item.account_no===account.accountNo&&item.person_key===key)) return null;
+          const other = secondListed.find(item=>item.account_no===account.accountNo);
+          if (other) return no(`this account is in the bank accounts of ${other.employee_code} ${other.employee_name}`);
+          const holder = holderOf(account.accountNo);
+          if (holder&&employeeNumber(holder.employee_id)!==number) return no(`this account is the bank on record of ${holder.employee_id||''} ${holder.name}`);
+          if (secondSeen.has(account.accountNo)) return no('the same account is on another line of this file');
+          secondSeen.add(account.accountNo);
+          return {account,key};
+        };
+        const secondText = account => `${account.bankName} · a/c ${account.accountNo} · ${account.ifsc} · ${account.branch}`;
         const byNumber = new Map();
         for (const row of rows) (byNumber.get(row.number) || byNumber.set(row.number,[]).get(row.number)).push(row);
         const held = {twoValues:[],twoLines:[],otherSite:[],otherName:[],joined:[],notFound:[]};
@@ -212,7 +250,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
         let unchanged = 0;
         const line = (row,detail) => ({employeeId:row.employeeId,name:row.values.name||'',sheet:row.sheet,row:row.row,detail});
         for (const [number,list] of byNumber) {
-          const row = list[0], key = item => JSON.stringify(Object.entries(item.values).filter(([,value])=>squash(value)).map(([field,value])=>[field,squash(value).toUpperCase()]).sort());
+          const row = list[0], key = item => JSON.stringify(Object.entries({...item.values,...item.second}).filter(([,value])=>squash(value)).map(([field,value])=>[field,squash(value).toUpperCase()]).sort());
           if (new Set(list.map(key)).size > 1) { held.twoValues.push(line(row,list.map(item=>`${item.sheet||'row'} ${item.row}`).join(' / '))); continue; }
           const sheetSite = hrSiteCode(row.site);
           if (sheetSite && site && sheetSite!==site.code) { held.otherSite.push(line(row,`The sheet says ${row.site}; the chosen site is ${siteName(site.code)}.`)); continue; }
@@ -224,6 +262,8 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
             const name = squash(row.values.name);
             if (!site || !name || taken.has(Number(number))) { held.notFound.push(line(row,!site?'Choose the site to add new employees.':!name?'A name is needed to add a new employee.':'This number is held outside your sites or reserved by a joining form.')); continue; }
             const {changes,ignored:notes} = lineChanges({}, row.values, allowed, messMaster, extra);
+            const second = secondOf(row,number,changes.find(change=>change.field==='accountNo')?.to);
+            if (second?.note) notes.push(second.note);
             if (notes.length) ignored.push(line(row,notes.join('; ')));
             const values = Object.fromEntries(changes.filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to]));
             const employeeId = 'CMLL'+number;
@@ -231,6 +271,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
               site_id:site.id,site_code:site.code,site_name:siteName(site.code),name:values.name,
               data:{department:'',designation:'',category:'',reportingTo:'',contact:'',email:'',...values,employeeId,status:'ACTIVE',
                 sources:[{label:`${row.sheet||'Excel'} / Employee Master update / row ${row.row}`,fields:[['Employee ID',employeeId],...changes.map(change=>[change.label,change.to])]}]}});
+            if (second?.account) Object.assign(additions[additions.length-1],{second});
             lacks(employeeId,values.name,MANDATORY_FIELDS,changes);
             taken.add(Number(number));
             continue;
@@ -263,6 +304,9 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
             if (listed && JOINED_WRITES[change.field]) joinedOffice[JOINED_WRITES[change.field]]=change.to;
             kept.push(change);
           }
+          const second = secondOf(row,number,kept.find(change=>change.field==='accountNo')?.to||current.accountNo);
+          if (second?.note) notes.push(second.note);
+          if (second?.account) kept.push({field:SECOND_CHANGE,label:'Second bank account (Inactive)',from:'',to:secondText(second.account)});
           if (notes.length) ignored.push(line(row,notes.join('; ')));
           lacks(target.employee_id,shownName,missingNow?.(target.id),kept);
           if (!kept.length) { unchanged++; continue; }
@@ -270,7 +314,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
           // first value of it is also written as a workbook value; from then on the override alone is shown.
           const has = new Set((target.sources??[]).flatMap(source=>(source?.fields??[]).map(field=>text(field?.[0]).toUpperCase().replace(/[^A-Z0-9]/g,''))));
           const fresh = kept.filter(change=>extra[change.field]&&!has.has(change.field.slice(7))).map(change=>[change.label,change.to]);
-          updates.push({id:target.id,...(fresh.length?{fresh}:{}),overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:shownName,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes:kept,
+          updates.push({id:target.id,...(fresh.length?{fresh}:{}),overrides:target.data.sourceOverrides,employeeId:target.employee_id,name:shownName,site:siteName(target.site_code),sheet:row.sheet,row:row.row,changes:kept,...(second?.account?{second}:{}),
             ...(Object.keys(joinedOffice).length?{joined:{id:listed.id,version:listed.version,office:joinedOffice}}:{})});
         }
 
@@ -306,7 +350,7 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
         if (input.requestOtp) return approval;
         if (apply) {
           // The Excel line takes what the joining form did not (JOINED_WRITES went to the form above).
-          const own = update => update.joined ? update.changes.filter(change=>!JOINED_WRITES[change.field]) : update.changes;
+          const own = update => update.changes.filter(change=>change.field!==SECOND_CHANGE&&!(update.joined&&JOINED_WRITES[change.field]));
           const patchOf = update => {
             const source = own(update).filter(change=>change.field.startsWith('source:'));
             return {...Object.fromEntries(own(update).filter(change=>!change.field.startsWith('source:')).map(change=>[change.field,change.to])),
@@ -334,9 +378,20 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
               FROM jsonb_to_recordset($1::jsonb) AS e(id uuid,import_key text,site_id uuid,site_code text,site_name text,name text,data jsonb)`,
               [JSON.stringify(additions.slice(offset,offset+500)),profile.actor]);
           }
+          // The second bank accounts: into Bank accounts as Inactive. The account no. is never in the audit.
+          const seconds = [...updates.filter(update=>update.second&&update.changes.some(change=>change.field===SECOND_CHANGE)).map(update=>({...update.second,person:update.id,code:update.employeeId||'',name:update.name,site:update.site})),
+            ...additions.filter(item=>item.second).map(item=>({...item.second,person:item.id,code:item.data.employeeId,name:item.name,site:item.site_name}))];
+          for (const one of seconds) {
+            const id = randomUUID();
+            await db.query(`INSERT INTO hr_bank_accounts(id,person_key,person_id,employee_code,employee_name,bank_name,account_no,ifsc,branch,origin,added_by,added_name,approval)
+              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'IMPORT',$10,$11,$12)`,[id,one.key,one.person,one.code,one.name,one.account.bankName,one.account.accountNo,one.account.ifsc,one.account.branch,
+              profile.actor,text(profile.name).slice(0,80),JSON.stringify({import:{file}})]);
+            await db.query("INSERT INTO hr_audit (actor,action,kind,record_id,detail) VALUES ($1,'BANK_ACCOUNT_ADDED','bankAccounts',$2,$3)",
+              [profile.actor,id,{code:one.code,name:one.name,site:one.site,bank:one.account.bankName,account:maskAccount(one.account.accountNo),branch:one.account.branch,source:SOURCES[section],file}]);
+          }
           if (updates.length || additions.length) {
             await db.query("INSERT INTO hr_audit (actor,action,kind,detail) VALUES ($1,'EXCEL_UPDATE','employeeMasterRegister',$2)",
-              [profile.actor,{file,section:{'':'',salary:'Salary Details',bank:'Bank Details'}[section],siteCode:site?.code||'',updated:updates.length,added:additions.length,same:unchanged,
+              [profile.actor,{file,section:{'':'',salary:'Salary Details',bank:'Bank Details'}[section],siteCode:site?.code||'',updated:updates.length,added:additions.length,same:unchanged,secondAccounts:seconds.length,
                 held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),ignoredValues:ignored.length,notInFile:notInFile.length}]);
           }
           await db.query('COMMIT');
@@ -347,7 +402,8 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
         const fieldCounts = {};
         for (const update of updates) for (const change of update.changes) fieldCounts[change.field]=(fieldCounts[change.field]||0)+1;
         return {...approval,applied:apply,rows:rows.length,people:byNumber.size,duplicates:rows.length-byNumber.size,updated:updates.length,added:additions.length,same:unchanged,
-          fieldCounts,updatedList:updates.slice(0,limit).map(({id:_,overrides:__,fresh:___,joined,...update})=>({...update,...(joined?{joiningForm:true}:{})})),
+          fieldCounts,secondAccounts:updates.filter(update=>update.changes.some(change=>change.field===SECOND_CHANGE)).length+additions.filter(item=>item.second).length,
+          updatedList:updates.slice(0,limit).map(({id:_,overrides:__,fresh:___,second:____,joined,...update})=>({...update,...(joined?{joiningForm:true}:{})})),
           addedList:additions.slice(0,limit).map(item=>({employeeId:item.data.employeeId,name:item.name,site:item.site_name,department:item.data.department,designation:item.data.designation})),
           held:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.length])),lists:Object.fromEntries(Object.entries(held).map(([key,list])=>[key,list.slice(0,limit)])),
           ignored:ignored.length,ignoredList:ignored.slice(0,limit),notInFile:notInFile.length,notInFileList:notInFile.slice(0,LIST_LIMIT),
