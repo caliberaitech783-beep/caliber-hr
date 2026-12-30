@@ -555,6 +555,30 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
     for (const row of rows) row.employeeStatus=row.source==='trial'||LEFT_WORDS.test(String(row.status||'').trim())?'':all?(all.has(row.id)?statusWords(all.get(row.id)):''):'Not read';
     return Boolean(all);
   };
+  /* The number of bank accounts as a column (owner, 30 Dec 2026: "add a column of Employee Master for the number of accounts"): the
+     accounts of the Bank accounts list (hr_bank_accounts, by the list's own key: the employee number, else the line), and the bank
+     on record when the list does not hold it yet (the list takes it in only when the window is opened). So a person never opened
+     with a bank on record is 1, with none 0. A trial line has none. Not read: the column says so, never a guess. */
+  const withBankAccounts=async rows=>{
+    const keyOf=row=>{const number=employeeNumber(row.employeeId);return number?'n:'+number:'id:'+row.id;};
+    const mine=rows.filter(row=>row.source!=='trial');
+    for (const row of rows) row.bankAccounts='';
+    if (!mine.length) return true;
+    let listed;
+    try {
+      listed=new Map((await pool.query(`SELECT person_key,array_agg(account_no) AS numbers FROM hr_bank_accounts
+        WHERE status='LISTED' AND person_key=ANY($1::text[]) GROUP BY person_key`,[[...new Set(mine.map(keyOf))]])).rows.map(row=>[row.person_key,row.numbers||[]]));
+    } catch (error) {
+      console.error('Bank accounts count not read:',error?.message||error);
+      for (const row of mine) row.bankAccounts='Not read';
+      return false;
+    }
+    for (const row of mine) {
+      const numbers=listed.get(keyOf(row))||[],onRecord=String(row.accountNo??'').replace(/[\s-]/g,'').toUpperCase();
+      row.bankAccounts=String(numbers.length+(onRecord&&!numbers.includes(onRecord)?1:0));
+    }
+    return true;
+  };
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -611,9 +635,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         // As the page: a fixed salary only on a Non-HPC line.
         const rows=formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay))
           .map(row=>salarySchemeCode(row.salaryScheme)==='FIX'?row:{...row,fixedSalary:null});
-        const employeeStatusRead=withEmployeeStatus(rows,reading);
+        const employeeStatusRead=withEmployeeStatus(rows,reading),bankAccountsRead=await withBankAccounts(rows);
         return {
-          complete:true,employeeStatusRead,
+          complete:true,employeeStatusRead,bankAccountsRead,
           rows,
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
@@ -654,9 +678,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         }));
       }
       for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
-      const employeeStatusRead=withEmployeeStatus(rows,reading);
+      const employeeStatusRead=withEmployeeStatus(rows,reading),bankAccountsRead=await withBankAccounts(rows);
       return {
-        rows,employeeStatusRead,
+        rows,employeeStatusRead,bankAccountsRead,
         // The page's own names too, so a column just imported shows before the kept names are read again.
         sourceColumns:employeeSourceColumns([...labels,...sourceLabels(listing.rows)]),
         total:Number(count.rows[0].total), page, pageSize,

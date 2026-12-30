@@ -166,7 +166,7 @@ it('has one Bank Details, the tab, with the A-Form No., and no switch, bank impo
   expect(screen.queryByLabelText('Employee Master reports')).toBeNull();
   expect(screen.getAllByRole('button',{name:/Bank Details/})).toHaveLength(1);
   fireEvent.click(screen.getByRole('button',{name:/Bank Details/}));
-  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toEqual(['Serial No','EMPLOYEE ID','A-FORM NO','NAME','BANK ACCOUNT NO','BANK NAME','IFSC CODE','BRANCH','ACTIONS']);
+  expect(screen.getAllByRole('columnheader').map(header=>header.textContent)).toEqual(['Serial No','EMPLOYEE ID','A-FORM NO','NAME','BANK ACCOUNT NO','BANK NAME','IFSC CODE','BRANCH','BANK ACCOUNTS','ACTIONS']);
   for(const value of ['AF-009','SBI','SBIN0001234','00123','Nagpur'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
   expect(screen.queryByLabelText('Import Bank Details Excel')).toBeNull();
   expect(screen.queryByLabelText('Import Bank Details from Excel')).toBeNull();
@@ -255,7 +255,8 @@ it('View shows the details block wise, as the tabs of the list hold them',async(
   expect(bank.queryByText('500012345678')).toBeNull();
   fireEvent.click(bank.getByRole('button',{name:'All details'}));
   expect(bank.getByText('500012345678')).toBeVisible();
-  expect(bank.getByText(/2 of 5 filled/)).toBeVisible();
+  // The number of bank accounts (30 Dec 2026) is a detail of the block too; this stand-in line sends none.
+  expect(bank.getByText(/2 of 6 filled/)).toBeVisible();
   expect(blocks.queryByRole('button',{name:/Other imported columns/})).toBeNull();
   expect(view.queryByText(/As imported from Excel/)).toBeNull();
   // Assets are read only when the block is opened.
@@ -368,4 +369,29 @@ it('has Leave and Inactive chips of the Employee Status beside the Status chips;
   expect(screen.getByText(/Employee Status Leave/)).toBeInTheDocument();
   fireEvent.click(within(chips).getByRole('button',{name:'All'}));
   await waitFor(()=>expect(asked.at(-1)).not.toContain('employeeStatus'));
+});
+
+/* 30 Dec 2026: "add a column of Employee Master for the number of accounts". */
+it('shows the number of bank accounts on Bank Details only, and says when it was not read',async()=>{
+  const answer=(extra:object)=>vi.stubGlobal('fetch',vi.fn(async()=>Response.json({
+    rows:[{id:'e1',name:'Two Banks',employeeId:'CMLL001',site:'Majri OB',status:'ACTIVE',accountNo:'25480100009876',bankName:'Bank of Baroda',bankAccounts:'2'},
+      {id:'e2',name:'No Bank',employeeId:'CMLL002',site:'Majri OB',status:'ACTIVE',bankAccounts:'0'}],
+    total:2,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:false,...extra,
+  })));
+  answer({bankAccountsRead:true});
+  const {unmount}=render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Two Banks');
+  expect(screen.queryByRole('columnheader',{name:'BANK ACCOUNTS'})).toBeNull();
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Bank Details/}));
+  const heads=screen.getAllByRole('columnheader').map(cell=>cell.textContent);
+  expect(heads.indexOf('BANK ACCOUNTS')).toBe(heads.indexOf('BRANCH')+1);
+  const line=(name:string)=>within(screen.getByText(name).closest('tr')!).getAllByRole('cell')[heads.indexOf('BANK ACCOUNTS')];
+  expect(line('Two Banks')).toHaveTextContent(/^2$/);expect(line('No Bank')).toHaveTextContent(/^0$/);
+  expect(screen.queryByRole('status',{name:'Bank accounts count'})).toBeNull();
+  unmount();
+  answer({bankAccountsRead:false});
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Two Banks');
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Bank Details/}));
+  expect(screen.getByRole('status',{name:'Bank accounts count'})).toHaveTextContent(/not read/i);
 });

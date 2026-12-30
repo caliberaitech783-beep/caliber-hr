@@ -18,6 +18,9 @@ test('fresh database migration and 10,000-employee register stay within the API 
   try {
     await pool.query(`CREATE TABLE hr_records(id uuid PRIMARY KEY,kind text,code text,name text,data jsonb,status text,updated_at timestamptz NOT NULL DEFAULT now());
       CREATE TABLE hr_employee_master_register(id uuid PRIMARY KEY,site_id uuid,site_code text,site_name text,name text,data jsonb)`);
+    // The number of bank accounts (30 Dec 2026) is read from the Bank accounts list, by the employee number.
+    await pool.query(`CREATE TABLE hr_bank_accounts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),person_key text NOT NULL,account_no text NOT NULL,status text NOT NULL DEFAULT 'LISTED');
+      INSERT INTO hr_bank_accounts(person_key,account_no,status) VALUES('n:1000','39996200001','LISTED'),('n:1000','25480100009876','LISTED'),('n:1000','111122223333','REMOVED')`);
     await ensureEmployeeRegisterQuery(pool);
     assert.equal((await verifyEmployeeRegisterQuery(pool)).status,'ok');
     await pool.query(`INSERT INTO hr_records VALUES
@@ -47,6 +50,8 @@ test('fresh database migration and 10,000-employee register stay within the API 
     for(const result of [page,scoped])assert(result.sourceColumns.some(column=>column.key==='DETAILS'));
     const search=await service.employeeMasterRegister(admin,new URLSearchParams('search=Employee+01000'));
     assert.equal(search.total,1);assert.equal(search.rows[0].employeeId,'CMLL1000');
+    assert.equal(search.bankAccountsRead,true);assert.equal(search.rows[0].bankAccounts,'2','the listed accounts, never a removed one');
+    assert.equal(page.bankAccountsRead,true);assert.ok(page.rows.every(row=>row.bankAccounts==='0'),'no account in the list and no bank on record');
     // Smart Search (21 Dec 2026): any word order, dashes and capitals do not count, the site too, and the statement stays quick.
     const started=Date.now();
     for(const typed of ['01000 MECHANIC employee','site-a cmll-1000 01000','workshop (Employee01000)'])
