@@ -271,6 +271,8 @@ CREATE TABLE IF NOT EXISTS hr_bank_account_requests(
 );
 CREATE INDEX IF NOT EXISTS hr_bank_account_requests_person ON hr_bank_account_requests(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_bank_account_requests_asker ON hr_bank_account_requests(requested_by,otp_at DESC);
+-- The second bank account of a joining form is taken into the list once (joiningBankAccounts): added or not, and why. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_bank_account_joining(employee_id uuid PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}'::jsonb, done_at timestamptz NOT NULL DEFAULT now());
 
 -- A rejected candidate is taken again only with the Directors' OTP (candidate-block.mjs; owner, 30 Dec 2026).
 -- One line is one OTP request of a Site HR for one Aadhaar; a right OTP makes it OPEN: one form at that site, started

@@ -136,6 +136,8 @@ await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();
 // The joining form's Assets step: an employee made Active gets the assets chosen there, once (assets.mjs), every minute.
 let joiningAssetsGiving=false;const joiningAssetTimer=setInterval(async()=>{if(joiningAssetsGiving)return;joiningAssetsGiving=true;try{await issueJoiningAssets(pool);}catch{console.error('Joining assets failed');}finally{joiningAssetsGiving=false;}},60*1000);joiningAssetTimer.unref();
+// The second bank account of a joining form is taken into Bank accounts as Inactive once the employee is Active (bank-accounts.mjs), every minute.
+let joiningBanksAdding=false;const joiningBankTimer=setInterval(async()=>{if(joiningBanksAdding)return;joiningBanksAdding=true;try{await service.joiningBankAccounts();}catch{console.error('Joining bank accounts failed');}finally{joiningBanksAdding=false;}},60*1000);joiningBankTimer.unref();
 // A cleared trial candidate who joined through the normal joining form is linked to the trial by Aadhaar (trial-joining.mjs), every minute.
 let trialsLinking=false;const linkTrials=async()=>{if(trialsLinking)return;trialsLinking=true;try{await linkJoinedTrials(pool);}catch{console.error('Linking joined trial candidates failed');}finally{trialsLinking=false;}};
 void linkTrials();const trialLinkTimer=setInterval(linkTrials,60*1000);trialLinkTimer.unref();
