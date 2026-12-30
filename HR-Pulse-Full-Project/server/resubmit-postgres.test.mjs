@@ -64,6 +64,9 @@ export async function resubmitScenario(pool){
   rows=await approvals();
   assert.deepEqual(rows.map(r=>r.state),['RESUBMITTED','RESUBMITTED','PENDING']);
   assert.equal(rows[2].requested_by,'sitehr');
+  const after=await service.employeeApprovals(sitehr);
+  assert.deepEqual(after.map(row=>row.state),['PENDING']);
+  assert.deepEqual(after[0].rejections.map(h=>h.comments),['Wrong reference']);
   assert.equal((await record()).data.officeData['Reference Name'],'Right Reference');
   await assert.rejects(service.resubmitEmployee(otherhr,rows[1].id,{version:rows[1].version}),{status:409});
   const audit=(await pool.query("SELECT actor,action FROM hr_audit WHERE record_id=$1 AND action IN ('RESUBMIT','RESUBMIT_EDIT') ORDER BY id",[id(1)])).rows;

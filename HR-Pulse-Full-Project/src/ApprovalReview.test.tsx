@@ -30,7 +30,7 @@ it('has no permanent deletion on Completed Form, even when an older server offer
 
 /* Owner, 21 Nov 2026: Completed Form asks for every approved employee in the user's sites; Employee Verify asks
    only for employee forms, so other requests never hide them. */
-for(const [completed,path] of [[true,'/api/approvals/completed-employees'],[false,'/api/approvals/employees'],[undefined,'/api/approvals']] as const)it(`employee list ${String(completed)} reads ${path}`,async()=>{
+for(const [completed,path] of [[true,'/api/approvals/completed-employees'],[false,'/api/approvals/employees'],[undefined,'/api/approvals/employees']] as const)it(`employee list ${String(completed)} reads ${path}`,async()=>{
  const urls:string[]=[];
  vi.stubGlobal('fetch',async(url:string)=>{urls.push(String(url));return new Response('[]');});
  render(<Approvals grant="test" actor="reviewer" kind="employees" completed={completed} notice={()=>{}}/>);
@@ -94,4 +94,26 @@ it('shows the transfer employee by name in the sortable list and review heading,
  expect(screen.getByRole('button',{name:'Reject'})).toBeDisabled();
  fireEvent.change(screen.getByRole('textbox'),{target:{value:'Check the destination'}});
  expect(screen.getByRole('button',{name:'Reject'})).toBeEnabled();
+});
+
+it('splits Employee Verify, searches across pages and keeps searches separate',async()=>{
+ const pending=Array.from({length:202},(_,i)=>({id:String(i),kind:'employees',code:'EMP'+i,name:'Sample '+i,state:'PENDING',stage:0,approvers:['pm'],requested_by:'maker',history:[],data:{}}));
+ const rejected=[1,2].map(i=>({...pending[0],id:'r'+i,code:'REJ'+i,state:'REJECTED',history:[{actor:'lead',decision:'REJECTED',stage:1,comments:'Reason '+i,at:'2026-12-0'+i+'T08:00:00Z'}]}));
+ vi.stubGlobal('fetch',async()=>Response.json([...pending,...rejected]));
+ render(<Approvals grant="test" actor="maker" kind="employees" completed={false} notice={()=>{}}/>);
+ await screen.findByText('EMP0');
+ expect(screen.queryByText('REJ1')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Next'}));
+ expect(screen.getByText('EMP50')).toBeTruthy();
+ fireEvent.change(screen.getByRole('searchbox'),{target:{value:'EMP201'}});
+ expect(screen.getByText('EMP201')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:/Rejected 2/}));
+ expect(screen.queryByText('EMP201')).toBeNull();
+ expect(screen.getAllByRole('row')[1]).toHaveTextContent('Reason 2');
+ expect(screen.getByRole('searchbox')).toHaveValue('');
+ fireEvent.change(screen.getByRole('searchbox'),{target:{value:'REJ1'}});
+ expect(screen.queryByText('REJ2')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:/Pending 202/}));
+ expect(screen.getByRole('searchbox')).toHaveValue('EMP201');
+ expect(screen.getByText('EMP201')).toBeTruthy();
 });
