@@ -178,7 +178,7 @@ test('a site is cleared by its HR, sent, and passed only by the RHR of its regio
   assert.deepEqual((await told()).sites.map(x => [x.passed, x.passedBy]), [[true, 'viratsingh']]);
   // A passed site shows what was passed, without asking Pulse-II again.
   assert.equal((await s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA&fresh=1'))).status, 'PASSED');
-  assert.equal(calls.roster.length, 1);
+  assert.equal(calls.roster.length, 3); // worked out once; each of the two sends asked the rosters again (the light list held no site here)
   assert.deepEqual(pool.audit.map(a => a.action), ['ANSWER', 'SEND', 'SEND_BACK', 'ANSWER', 'SEND', 'PASS']);
   // Every other site is not passed; a month before the module began is never stopped; a wrong key is refused.
   const all = await s.misSalaryReconciliation(KEY, q('month=2026-12'));
@@ -211,4 +211,28 @@ test('a roster that is not final is refused from Pulse-II\'s light list, before 
   calls.list = async () => ({sites: [{site: 'Sasti OC', roster1: null, roster2: null}]});
   calls.state = {roster1: null, roster2: {by: 'hr'}};
   await refused(ask(), /Roster 1 \(drivers \/ operators\) is not marked final/, 409);
+});
+
+test('Send to RHR is refused when a roster is no longer final, and when the rosters cannot be checked', async () => {
+  const pool = standIn(), calls = {}, s = service(pool, calls), hr = P('sitehr', 'WCL-DHOPTALA');
+  const open = () => s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA&fresh=1'));
+  const act = body => s.salaryReconciliationAction(hr, {site: 'WCL-DHOPTALA', month: '2026-12', ...body});
+  const clear = async () => { const first = await open(); for (const line of first.lines.filter(one => !one.cleared)) await act({action: 'answer', key: line.key, choice: 'absent'}); };
+  await clear();
+  // The rosters cannot be checked: nothing is sent, the figures stay.
+  calls.list = async () => { throw Object.assign(new Error('Pulse-II did not answer in time.'), {status: 503}); };
+  await refused(act({action: 'send'}), /could not be checked with Pulse-II just now, so nothing was sent/, 503);
+  assert.equal((await s.salaryReconciliation(hr, q('month=2026-12'))).sites[0].status, 'OPEN');
+  // Not signed in to Pulse-II: its own message.
+  calls.list = async () => { throw Object.assign(new Error('Open Pulse-II once and sign in, then come back and press Refresh.'), {status: 403}); };
+  await refused(act({action: 'send'}), /Open Pulse-II once and sign in/, 403);
+  // A roster was opened again after the site was worked out: refused, and the kept figures go.
+  calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x'}, roster2: null}]});
+  await refused(act({action: 'send'}), /is not final yet: Roster 2 \(other staff\) is not marked final/, 409);
+  const list = await s.salaryReconciliation(hr, q('month=2026-12'));
+  assert.deepEqual([list.sites[0].status, list.sites[0].summary], ['OPEN', null]);
+  // Final again: worked out again (the reasons chosen are kept) and sent.
+  calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x'}, roster2: {by: 'x'}}]});
+  await open();
+  assert.equal((await act({action: 'send'})).status, 'SENT');
 });

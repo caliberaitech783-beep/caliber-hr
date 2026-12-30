@@ -185,25 +185,31 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
       can:{answer:open,send:open&&!check,pass:status==='SENT'&&isRhr(profile,code),back:status!=='OPEN'&&isRhr(profile,code)}};
   }
 
+  /* A roster that is not final: the figures kept for an OPEN site are dropped, and the request is refused. */
+  const notFinal=async(code,month,waits)=>{
+    if(!waits)return;
+    await pool.query("UPDATE hr_salary_recon SET lines='[]'::jsonb,summary=NULL,computed_at=NULL WHERE site_code=$1 AND month=$2 AND status='OPEN'",[code,month]);
+    fail(`The Final Attendance Roster of ${SITE_NAMES[code]} for ${monthWords(month)} is not final yet: ${waits} is not marked final. The differences are worked out only after both rosters are marked final (Payroll Management › Final Attendance Roster).`,409);
+  };
+  /* What Pulse-II's light list says of the site's rosters: '' both final (or locked), the rosters awaited, or null when the
+     list does not hold the site (or is not connected). It throws when the list cannot be read. */
+  const listedWaits=async(profile,code,month)=>{
+    if(!rosterStates)return null;
+    const one=((await rosterStates(profile,month))?.sites||[]).find(site=>siteDisplayName(text(site?.site))===SITE_NAMES[code]);
+    return one?rosterWaits({locked:Boolean(one.lockedAt),state:{roster1:one.roster1,roster2:one.roster2}}):null;
+  };
   /** Works the differences of a site out afresh and keeps them. No database connection is held while Pulse-II is asked. */
   async function compute(profile,code,month,fresh){
     const prev=monthsBack(month,2)[0],name=SITE_NAMES[code],mines=Object.entries(SITE_NAMES),read=new Map(),unread=[];
-    const notFinal=async waits=>{
-      if(!waits)return;
-      await pool.query("UPDATE hr_salary_recon SET lines='[]'::jsonb,summary=NULL,computed_at=NULL WHERE site_code=$1 AND month=$2 AND status='OPEN'",[code,month]);
-      fail(`The Final Attendance Roster of ${name} for ${monthWords(month)} is not final yet: ${waits} is not marked final. The differences are worked out only after both rosters are marked final (Payroll Management › Final Attendance Roster).`,409);
-    };
     /* Asked first, from Pulse-II's light list of sites (one small read): a site whose rosters are not final is refused in a
        second or two, and a login not signed in to Pulse-II is told so at once. Before, the sheets of seven mines and the whole
        roster were read first (37 s on live, 30 Dec 2026) only to refuse. Pulse-II names a mine its own way ("Dhoptala OC
        (2nd)"): siteDisplayName gives the final name. A list that cannot be read, or does not hold the site, decides nothing:
        the roster itself is asked below, as before. */
-    if(rosterStates){
-      let early=null;
-      try{early=((await rosterStates(profile,month))?.sites||[]).find(one=>siteDisplayName(text(one?.site))===name)||null;}
-      catch(error){if([401,403].includes(error?.status))throw error;log('Salary reconciliation: roster list not read: '+(error?.message||error));}
-      if(early)await notFinal(rosterWaits({locked:Boolean(early.lockedAt),state:{roster1:early.roster1,roster2:early.roster2}}));
-    }
+    let early=null;
+    try{early=await listedWaits(profile,code,month);}
+    catch(error){if([401,403].includes(error?.status))throw error;log('Salary reconciliation: roster list not read: '+(error?.message||error));}
+    await notFinal(code,month,early);
     const jobs=mines.map(([key,site])=>[key,site]);
     await Promise.all(Array.from({length:AT_ONCE},async()=>{for(let job=jobs.shift();job;job=jobs.shift()){
       try{read.set(job[0],await paidAt(job[1],prev));}
@@ -215,7 +221,7 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     if(!Array.isArray(got?.people))fail('Pulse-II did not give the Final Attendance Roster of this site and month.',502);
     /* Both rosters must be marked final (owner, 30 Dec 2026, after Dhoptala's first live read listed all 232 staff as dropped:
        the staff attendance of the month was not on the roster yet). Figures kept from before are dropped, never shown as differences. */
-    await notFinal(rosterWaits(got));
+    await notFinal(code,month,rosterWaits(got));
     const elsewhere=new Map();
     for(const [key,site] of mines)if(key!==code)for(const number of read.get(key)?.people.keys()||[])elsewhere.set(number,[...(elsewhere.get(number)||[]),site]);
     const base=await people(),codes=new Map(base.sites.map(site=>[site.id,canon(site.code)])),placeOf=person=>codes.get(person.siteId)||'';
@@ -289,6 +295,14 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
       if(!row.computed_at||now()-Date.parse(row.computed_at)>FRESH_MS)fail('The differences were worked out more than 30 minutes ago. Press Refresh, check them, then send.',409);
       const lines=withAnswers(code,row.lines,row.answers),left=lines.filter(line=>!line.cleared).length;
       if(left)fail(`${left} difference${left===1?' is':'s are'} still to be checked. Choose a reason for each first.`,409);
+      /* Both rosters must still be final at the moment of sending (owner, 30 Dec 2026: "make Send to RHR check the rosters
+         are final too"): a roster opened again after the site was worked out changes who is to be paid. Asked from Pulse-II's
+         light list, else from the roster itself. Not checked = not sent, never guessed. */
+      let waits;
+      try{waits=await listedWaits(profile,code,month);if(waits===null)waits=rosterWaits(await roster(profile,SITE_NAMES[code],month));}
+      catch(error){if([401,403].includes(error?.status))throw error;
+        fail('The rosters of this site could not be checked with Pulse-II just now, so nothing was sent. Wait a minute and press Send to RHR again.',503);}
+      await notFinal(code,month,waits);
       const saved=(await pool.query(`UPDATE hr_salary_recon SET status='SENT',snapshot=$3,summary=$4,sent_by=$5,sent_at=now(),back_by=NULL,back_at=NULL,back_reason=NULL
         WHERE site_code=$1 AND month=$2 AND status='OPEN' RETURNING *`,[code,month,JSON.stringify(lines),JSON.stringify(summaryOf(row.base||{},lines)),actor])).rows[0];
       if(!saved)fail('This site was changed meanwhile. Press Refresh.',409);
