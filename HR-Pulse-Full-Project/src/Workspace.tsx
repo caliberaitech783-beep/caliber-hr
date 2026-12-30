@@ -40,6 +40,7 @@ import Gratuity from './Gratuity';
 import SalaryReconciliation from './SalaryReconciliation';
 import OfficialCorrespondence from './OfficialCorrespondence';
 import ProbationEvaluation from './ProbationEvaluation';
+import EmployeeSeparation from './EmployeeSeparation';
 import SalaryHold,{salaryHoldRole} from './SalaryHold';
 import FinalRosterView from './FinalRosterView';
 /* Owner, 12 Dec 2026: these two are HR Pulse's own pages (src/pulse-salary), no longer Pulse-II's pages in a frame. */
@@ -140,7 +141,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const workflow=new URLSearchParams(window.location.search).get('hrWorkflow');
   const[employeeMenu,setEmployeeMenuState]=useState(()=>{
     /* A CALIBER HR bot message opens Probation Evaluation with ?employeeMenu=Probation%20Evaluation#Employee%20Master. */
-    if(new URLSearchParams(window.location.search).get('employeeMenu')==='Probation Evaluation')return 'Probation Evaluation';
+    const linked=new URLSearchParams(window.location.search).get('employeeMenu');if(linked==='Probation Evaluation'||linked==='Employee Separation')return linked;
     if(workflow==='trial')return 'Trial Form';
     if(workflow==='employee')return 'Employee Management';
     if(workflow==='leave')return LEAVE_VTC_MENU;
@@ -159,7 +160,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
      Gratuity and Salary Increment messages, Salary Headcount Reconciliation). A name the login may not open, or that is
      no payroll page, gives way to the first one it may (firstOpen below). */
   const[payrollMenu,setPayrollMenu]=useState(()=>new URLSearchParams(window.location.search).get('payrollMenu')||'Salary Scheme');
-  const[approvalMenu,setApprovalMenu]=useState<PmApprovalMenu>(()=>new URLSearchParams(window.location.search).get('employeeMenu')==='Probation Evaluation'?'Probation Approvals':'Trial Approvals');
+  const[approvalMenu,setApprovalMenu]=useState<PmApprovalMenu>(()=>{const linked=new URLSearchParams(window.location.search).get('employeeMenu');return linked==='Probation Evaluation'?'Probation Approvals':linked==='Employee Separation'?'Separation Approvals':'Trial Approvals';});
   /* The approval the pop-up's Open full form asked for: Employee Verify opens its review form (owner, 28 Dec 2026). */
   const[verifyId,setVerifyId]=useState('');const verifyOpened=useCallback(()=>setVerifyId(''),[]);
   const[employeeGroup,setEmployeeGroup]=useState<'Corporate / HO'|'OB / COAL'>(workflow==='trial'?'OB / COAL':'Corporate / HO');
@@ -215,7 +216,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const initials=profile.name?.split(' ').map(x=>x[0]).slice(0,2).join('')||'HR';
   const registerVisible=ua.governed?ua.subOpen('Employee Master','Employee Master'):access.has('Master Configuration')&&access.has('Employee Master');useEffect(()=>{if(employeeMenu==='Employee Master'&&!registerVisible)setEmployeeMenuState('Employee Management');},[registerVisible,employeeMenu]);
   const childrenFor=(name:string):string[]=>allChildrenFor(name).filter(item=>pmOnly||ua.subOpen(name,item));
-  const allChildrenFor=(name:string):string[]=>pmOnly?(name===PM_APPROVALS_PAGE?[...pmApprovalMenus]:[]):name==='Dashboard'?[...dashboardViews]:name==='Employee Master'?['Corporate / HO','OB / COAL',...(trialVisible?['Trial Form']:[]),'Talent Pool','Employee Management',LEAVE_VTC_MENU,'Employee Transfer','Official Correspondence','Probation Evaluation',...(registerVisible?['Employee Master']:[])]:name==='Attendance Management'?attendanceSidebarViews:name===OTHER_MASTERS?[...otherMastersMenus]:name==='Payroll Management'?(payrollAccess?['Payroll Dashboard','Salary Scheme','Payroll Processing','Final Attendance Roster','Other Income & Deductions','Salary Headcount Reconciliation','Salary Processing','LPC Salary','Salary Increment','Gratuity',...(salaryHoldLogin?['Salary Hold']:[]),'Loan and Advances','Expense Claims']:['Salary Hold']):[];
+  const allChildrenFor=(name:string):string[]=>pmOnly?(name===PM_APPROVALS_PAGE?[...pmApprovalMenus]:[]):name==='Dashboard'?[...dashboardViews]:name==='Employee Master'?['Corporate / HO','OB / COAL',...(trialVisible?['Trial Form']:[]),'Talent Pool','Employee Management',LEAVE_VTC_MENU,'Employee Transfer','Official Correspondence','Probation Evaluation','Employee Separation',...(registerVisible?['Employee Master']:[])]:name==='Attendance Management'?attendanceSidebarViews:name===OTHER_MASTERS?[...otherMastersMenus]:name==='Payroll Management'?(payrollAccess?['Payroll Dashboard','Salary Scheme','Payroll Processing','Final Attendance Roster','Other Income & Deductions','Salary Headcount Reconciliation','Salary Processing','LPC Salary','Salary Increment','Gratuity',...(salaryHoldLogin?['Salary Hold']:[]),'Loan and Advances','Expense Claims']:['Salary Hold']):[];
   function openSubmenu(name:string,item:string){if(name===PM_APPROVALS_PAGE&&pmOnly)setApprovalMenu(item as PmApprovalMenu);else if(name==='Dashboard')setDashboardTab(item as DashboardView);else if(name==='Employee Master')setEmployeeMenu(item);else if(name==='Attendance Management'){setAttendanceMenu(item);setExpandedAttendanceGroup(attendanceGroup(item));}else if(name==='Master Configuration')setMasterMenu(item);else if(name===OTHER_MASTERS)setOtherMenu(item as OtherMastersMenu);else{setPayrollMenu(item);if(isPulseIIPayrollPage(item))openPulseIIPage(item);}setNavQuery('');navigate(name);}
   /* What the top bar's search box offers: every menu and sub menu of this login whose name holds the typed words. */
   const headerNeedle=headerQuery.trim().toLowerCase();
@@ -229,6 +230,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
     :approvalMenu==='Transfer Approvals'?<Approvals key="transfers" grant={session.grant} actor={actor} notice={setNotice} kind="employeeTransfers"/>
     :approvalMenu==='Requisition Approvals'?<Recruitment key="requisitions" grant={session.grant} actor={actor} notice={setNotice}/>
     :approvalMenu==='Probation Approvals'?<ProbationEvaluation key="probation" grant={session.grant}/>
+    :approvalMenu==='Separation Approvals'?<EmployeeSeparation key="separation" grant={session.grant}/>
     :<Approvals key="all" grant={session.grant} actor={actor} notice={setNotice}/>;
   /* Employee Verify is under Employee Master › Employee Management; a login that cannot open it gets no Open full form for a new employee. */
   const verifyReachable=permitted.some(([name])=>name==='Employee Master')&&childrenFor('Employee Master').includes('Employee Management');
@@ -300,7 +302,7 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
         :masterMenu==='Paid Training Master'?<PaidTrainingMaster grant={session.grant}/>
         :masterMenu==='Holiday & Leave Master'?<LeaveMaster grant={session.grant} config={config} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice}/>
         :null}
-    </section>} {page==='Employee Master'&&<>{talentNote&&talentNote.menu===employeeMenu&&<p className="notice talent-note" role="status">Talent Pool: {talentNote.note} <button type="button" className="secondary" onClick={()=>setTalentNote(null)}>Done</button></p>}{employeeMenu==='Official Correspondence'&&<OfficialCorrespondence grant={session.grant}/>}{employeeMenu==='Talent Pool'&&<TalentPool grant={session.grant} onStep={step=>{if(step.menu==='Trial Form')updateSelection({...selection,employeeGroup:'OB / COAL'});setTalentNote(step);setEmployeeMenu(step.menu);}}/>}{employeeMenu==='Employee Master'&&registerVisible&&<EmployeeMasterRegister grant={session.grant}/>}{employeeMenu==='Probation Evaluation'&&<ProbationEvaluation grant={session.grant}/>}{employeeMenu===LEAVE_VTC_MENU&&<LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice} vtc/>} {employeeMenu==='Employee Transfer'&&<section className="transfer-management" aria-labelledby="employee-transfer-title">
+    </section>} {page==='Employee Master'&&<>{talentNote&&talentNote.menu===employeeMenu&&<p className="notice talent-note" role="status">Talent Pool: {talentNote.note} <button type="button" className="secondary" onClick={()=>setTalentNote(null)}>Done</button></p>}{employeeMenu==='Employee Separation'&&<EmployeeSeparation grant={session.grant}/>}{employeeMenu==='Official Correspondence'&&<OfficialCorrespondence grant={session.grant}/>}{employeeMenu==='Talent Pool'&&<TalentPool grant={session.grant} onStep={step=>{if(step.menu==='Trial Form')updateSelection({...selection,employeeGroup:'OB / COAL'});setTalentNote(step);setEmployeeMenu(step.menu);}}/>}{employeeMenu==='Employee Master'&&registerVisible&&<EmployeeMasterRegister grant={session.grant}/>}{employeeMenu==='Probation Evaluation'&&<ProbationEvaluation grant={session.grant}/>}{employeeMenu===LEAVE_VTC_MENU&&<LeaveRequests grant={session.grant} module={config.leaveRequests} odModule={config.outDutyRequests} gateModule={config.gatePasses} actor={profile.actor||''} canApprove={access.has('Approval Management')} notice={setNotice} vtc/>} {employeeMenu==='Employee Transfer'&&<section className="transfer-management" aria-labelledby="employee-transfer-title">
       <div className="page-title"><div>
         <h1 id="employee-transfer-title">Employee Transfer</h1>
         <p>Enter the employee's current and destination details, save the draft, then submit it for approval.</p>

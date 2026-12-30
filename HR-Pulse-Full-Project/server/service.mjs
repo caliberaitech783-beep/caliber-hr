@@ -37,6 +37,7 @@ import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createGratuity} from './gratuity.mjs';
 import {createProbation} from './probation.mjs';
+import {createSeparations} from './separation.mjs';
 import {createLoanFlows} from './loan-flow.mjs';
 import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
@@ -500,10 +501,11 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const loans=createLoans(pool);
   const gratuity=createGratuity(pool);
   const probation=createProbation(pool);
+  const separation=createSeparations(pool);
   /* Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs, owner 21 Dec 2026): the machines' "I am alive" call, hour by hour, and its alerts. */
   const esslPunches=createEsslPunches(pool);
   const bioLive=createBiometricLive(pool,{punchSummary:esslPunches.esslPunchSummary});
-  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,gratuityTap:gratuity.gratuityTap,probationTap:probation.probationTap,bioLiveTap:bioLive.bioLiveTap});
+  const telegramBase=createTelegram(pool,{salaryHoldTap:salaryHold.salaryHoldTap,recruitmentTap:recruitment.recruitmentTap,loanTap:loans.loanTap,gratuityTap:gratuity.gratuityTap,probationTap:probation.probationTap,separationTap:separation.separationTap,bioLiveTap:bioLive.bioLiveTap});
   /* Dashboard › Working now (working-now.mjs): the logins signed in right now, site by site, with Pulse-II's. */
   const working=createWorkingNow(pool);
   /* Task Management (tasks.mjs, owner 15 Dec 2026): an HR login joins the list of people tasks go to when it signs in. */
@@ -553,6 +555,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createCandidateBlock(pool),
     /* Employee Master › Probation Evaluation (probation.mjs, owner 23 Dec 2026). */
     ...probation,
+    /* Employee Master › Employee Separation (separation.mjs, owner 30 Dec 2026). */
+    ...separation,
     ...loans,
     /* Approval Master › Loan (loan-flow.mjs, owner 15 Dec 2026): Office HR → RHR → Director per site. */
     ...createLoanFlows(pool),

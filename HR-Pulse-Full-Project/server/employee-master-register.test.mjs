@@ -169,7 +169,7 @@ test('export returns every normalized and source column for the full filtered re
   const queries = [];
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     if ((sql.includes("kind='sites'")&&!sql.startsWith('WITH '))) return {rows:[{id:siteId}]};
-    if (/hr_bank_accounts/.test(sql)) return {rows:[]}; // the count of bank accounts is a read of its own
+    if (/hr_bank_accounts|FROM hr_separations/.test(sql)) return {rows:[]}; // the count of bank accounts and the separation marks are reads of their own
     queries.push({sql,params});
     return {rows:Array.from({length:51},(_,index)=>({
       id:String(index),site_name:'Sasti OB',site_code:'WCL-SASTI',data:{employeeId:`CMLL${index}`,name:'Test Operator',officeData:{Qualification:'ITI'},sources:[{label:'Sheet',fields:[['Bank Name','SBI'],['IFSC','SBIN0001234'],['A/C No.','00123'],['Bank Branch','Sasti'],['Father Name','Parent']]}]},
@@ -324,7 +324,7 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
   const joiner = {id:'j1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'joining',data:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',bankName:'SBI'}};
   const imported = {id:'r1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data:{employeeId:'CMLL101',name:'Imported One',sources:[{label:'Sheet',fields:[]}]}};
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
-    if (/hr_bank_accounts/.test(sql)) return {rows:[]}; // the count of bank accounts is a read of its own
+    if (/hr_bank_accounts|FROM hr_separations/.test(sql)) return {rows:[]}; // the count of bank accounts and the separation marks are reads of their own
     queries.push({sql,params});
     if (sql.includes('count(*)')) return {rows:[{total:2,rows:[imported,joiner],sites:[{site_code:'NAGPUR-CO',site_name:'Nagpur CO',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register'}]}]};
     return {rows:[imported,joiner]};
@@ -445,7 +445,7 @@ test('Employee Master status chips: each Status of the site and search with its 
   const queries = [];
   const row = {id:'r1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data:{employeeId:'CMLL101',name:'Imported One',status:'Authorised'}};
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
-    if (/hr_bank_accounts/.test(sql)) return {rows:[]}; // the count of bank accounts is a read of its own
+    if (/hr_bank_accounts|FROM hr_separations/.test(sql)) return {rows:[]}; // the count of bank accounts and the separation marks are reads of their own
     queries.push({sql,params});
     if (sql.includes('count(*) FROM matching')) return {rows:[{total:1,rows:[row],sites:[],statuses:[
       {key:'WORKING',label:'ACTIV',count:'8100'},{key:'SUSPENDED',label:'Suspended',count:'12'},{key:'NOTSET',label:'',count:'3'},
@@ -530,4 +530,14 @@ test('Employee Master counts the bank accounts of each line: the list, and the b
     assert.equal(got.bankAccountsRead,false);
     assert.deepEqual(got.rows.map(row=>row.bankAccounts),['Not read','Not read','Not read','Not read','Not read','']);
   }finally{console.error=error;}
+});
+
+// Employee Separation (30 Dec 2026): the highlight on the list. A done separation marks only a line that is LEFT, an open one only a working line.
+test('Employee Master marks a person whose separation is approved (F&F pending) or done, and never the reason', async () => {
+  const row=(id,employeeId,status)=>({id,site_name:'Majri OC',site_code:'WCL-MAJRI',source:'register',data:{employeeId,name:id,status}});
+  const rows=[row('a','CMPL1','ACTIVE'),row('b','CMLL2','LEFT'),row('c','CMLL3','ACTIVE'),row('d','CMLL4','ACTIVE')];
+  const mark=(number,status)=>({number,sepNo:1,addedAt:'2026-12-01T00:00:00Z',status,exitDate:'2026-12-17'});
+  const pool={query:async(sql)=>/FROM hr_separations/.test(sql)?{rows:[mark('1','APPROVED'),mark('2','CLOSED'),mark('3','CLOSED')]}:/hr_bank_accounts/.test(sql)?{rows:[]}:{rows:[{total:4,rows,sites:[]}]}};
+  const list=await createEmployeeMasterRegister(pool).employeeMasterRegister({permissions:{hrDesktopAccess:['Master Configuration','Employee Master']}},new URLSearchParams());
+  assert.deepEqual(list.rows.map(one=>one.separation?.words||''),['Exit 17-12-2026 · F&F pending','Separated · exit 17-12-2026','','']);
 });

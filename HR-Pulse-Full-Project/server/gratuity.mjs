@@ -15,6 +15,7 @@
 //   Payroll records the payment by hand (date and reference) for a person paid outside HR Pulse's payroll.
 import {randomUUID} from 'node:crypto';
 import {siteIds} from './scope.mjs';
+import {separationApproved} from './separation-marks.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {registerLines, employeeSourceFields, joiningDateIso, reportBankDetails, displayEmployeeId} from './employee-master-register.mjs';
 import {loadActiveEntries, headsFor} from './salary-heads.mjs';
@@ -247,6 +248,9 @@ export function createGratuity(pool, {today = indiaDay, closeMessages = closeTel
     const found = await peopleOf(db, scope, {number}, today());
     if (!found.length) throw fail(`Employee ID ${text(employeeId, 40)} is not in Employee Master, or is outside your sites.`, 404);
     if (found.length > 1) throw fail(`Employee ID ${text(employeeId, 40)} is on more than one line of Employee Master. Correct that first.`, 409);
+    // Employee Separation (30 Dec 2026): the F&F needs the approved claim, and the Status is LEFT only after the F&F. So an
+    // approved separation counts as left here.
+    if (!found[0].left && await separationApproved(db, number)) found[0].left = true;
     return found[0];
   };
   const nominationOf = async (db, number) => (await db.query(`SELECT nominees,witness1,witness2,coalesce(to_char(nominated_on,'YYYY-MM-DD'),'') AS "nominatedOn",saved_by AS "savedBy",saved_at AS "savedAt",version
@@ -406,7 +410,7 @@ export function createGratuity(pool, {today = indiaDay, closeMessages = closeTel
           await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['gratuity-claim:' + person.number]);
           const nominated = !!(await nominationOf(db, person.number));
           const form = checkClaim(input, person, day, {nominated});
-          if (send && !person.left) throw fail(`${person.name} is still ${person.status || 'working'} in Employee Master. Set Status LEFT with the leaving date there first, then send the claim (it can be kept as a draft until then).`, 409);
+          if (send && !person.left) throw fail(`${person.name} is still ${person.status || 'working'} in Employee Master. The claim is sent once the Employee Separation is approved, or the Status is LEFT with the leaving date (it can be kept as a draft until then).`, 409);
           const open = (await db.query(`SELECT ${COLUMNS} FROM hr_gratuity_claims c WHERE c.employee_number=$1 AND c.status NOT IN ('REJECTED','CANCELLED') FOR UPDATE OF c`, [person.number])).rows[0];
           if (open && open.status !== 'DRAFT') throw fail(`${person.name} already has gratuity claim ${claimNo(open.claimNo, iso(open.addedAt))} (${(STATUS_TEXT[open.status] || open.status).toLowerCase()}).`, 409);
           const w = form.worked, forfeited = w.forfeit, toCheck = w.position === 'CHECK', at = new Date().toISOString();
@@ -444,7 +448,7 @@ export function createGratuity(pool, {today = indiaDay, closeMessages = closeTel
           if (!inScope(scope, claim)) throw fail('This claim is not in your sites.', 404);
           if (claim.status !== 'DRAFT') throw fail(`This claim is ${(STATUS_TEXT[claim.status] || claim.status).toLowerCase()}.`, 409);
           const person = await onePerson(db, scope, claim.employeeId);
-          if (!person.left) throw fail(`${person.name} is still ${person.status || 'working'} in Employee Master. Set Status LEFT with the leaving date there first.`, 409);
+          if (!person.left) throw fail(`${person.name} is still ${person.status || 'working'} in Employee Master. The claim is sent once the Employee Separation is approved, or the Status is LEFT with the leaving date.`, 409);
           if (person.joiningDate !== claim.joiningDate) throw fail('The date of joining in Employee Master changed since the draft was kept. Save the claim form again.', 409);
           const route = await routeFor(db, person.siteId, person.site), status = firstStep(route, profile.actor), at = new Date().toISOString();
           const approval = {route, raisedBy: profile.actor, trail: [{step: 'OFFICE_HR', action: status === 'RHR' ? 'Raised by Office HR' : 'Raised', by: profile.actor, at}]};

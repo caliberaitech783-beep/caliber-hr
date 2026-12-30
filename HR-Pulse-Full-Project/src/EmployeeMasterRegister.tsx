@@ -54,7 +54,7 @@ const employeeTableColumns = [
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
   ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],bankAccountsColumn,
 ] as const;
-type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff' | 'employeeStatus' | 'bankAccounts', string> & {id:string;source?:'joining'|'trial'};
+type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff' | 'employeeStatus' | 'bankAccounts', string> & {separation?:{no:string;status:string;exitDate:string;words:string};id:string;source?:'joining'|'trial'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>;
   /** How many different values the line holds for a merged column (two workbooks, two Aadhaar numbers): HR keeps one in Edit. */
   sourceMulti?:Record<string,number>};
@@ -452,12 +452,12 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
             {consentShown&&<th scope="col" data-smart-print-skip>DL CHECK CONSENT</th>}
             <th scope="col" className="em-pin em-pin-end">ACTIONS</th>
           </tr></thead>
-          <tbody>{shownRows.map((row,index)=><tr key={row.id} className={ticked.has(row.id)?'em-ticked':undefined}>
+          <tbody>{shownRows.map((row,index)=><tr key={row.id} className={[ticked.has(row.id)?'em-ticked':'',row.separation?`em-sep sep-${row.separation.status}`:''].filter(Boolean).join(' ')||undefined}>
             {tickable&&<td className="em-tick">{row.source!=='trial'&&<input type="checkbox" aria-label={`Tick ${row.name} to delete`} checked={ticked.has(row.id)} onChange={event=>tick([row],event.target.checked)}/>}</td>}
             <td className="em-serial">{first+index+1}</td>
             {activeColumns.map(([key])=>key==='name'
               ? <td key={key}><span className="em-who"><span className="em-avatar" aria-hidden="true">{initials(row.name)}</span>
-                <span><b>{row.name}</b>{employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}</span></span></td>
+                <span><b>{row.name}</b>{employeeSection!=='Job & Posting Details'&&[row.designation,row.site].some(Boolean)&&<small>{[row.designation,row.site].filter(Boolean).join(' · ')}</small>}{row.separation&&<em className="em-sepmark" title={`Employee Separation ${row.separation.no}`}>{row.separation.words}</em>}</span></span></td>
               : key==='status'&&row.status
               ? <td key={key}><span className={`em-status tone-${statusTone(row.status)}`}><i aria-hidden="true"/>{row.status}</span></td>
               : key==='employeeStatus'&&row.employeeStatus

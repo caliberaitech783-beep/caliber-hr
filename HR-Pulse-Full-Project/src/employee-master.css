@@ -291,3 +291,7 @@ dialog.em-del{width:min(960px,calc(100vw - 32px));max-height:min(88vh,820px)}
 .excel-approval p{margin:6px 0 10px}
 .excel-approval button{margin:6px 8px 0 0}
 .excel-approval input{max-width:12em;letter-spacing:.22em}
+/* Employee Separation (30 Dec 2026): a person whose separation is in approval, approved with F&F pending, or done. */
+.em-page .em-sepmark{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:99px;background:#fff3d6;color:#8a5a00;font-size:11px;font-style:normal;font-weight:700;white-space:nowrap}
+.em-page .sep-APPROVED .em-sepmark{background:#d9630b;color:#fff}.em-page .sep-CLOSED .em-sepmark{background:#b3263b;color:#fff}
+.em-page .em-table tbody tr.sep-APPROVED>td{background:#fff5e8}.em-page .em-table tbody tr.sep-CLOSED>td{background:#fdf0f2}

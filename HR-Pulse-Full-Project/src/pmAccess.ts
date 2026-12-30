@@ -5,7 +5,8 @@ import type {Profile} from './api';
 export const PM_APPROVALS_PAGE='Approval Management';
 /* Requisition Approvals (15 Dec 2026): the recruitment openings waiting for the PM as PM / HOD (server/recruitment.mjs). */
 /* Probation Approvals (23 Dec 2026): the probation evaluations waiting for the PM as HOD (server/probation.mjs). */
-export const pmApprovalMenus=['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','Probation Approvals','All Approvals'] as const;
+/* Separation Approvals (30 Dec 2026): the employee separations waiting for the PM (server/separation.mjs). */
+export const pmApprovalMenus=['Trial Approvals','Employee Verify','Transfer Approvals','Requisition Approvals','Probation Approvals','Separation Approvals','All Approvals'] as const;
 export type PmApprovalMenu=typeof pmApprovalMenus[number];
 
 type Assignment={role?:unknown};
