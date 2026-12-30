@@ -343,7 +343,7 @@ const SECOND_BANK_BOXES:string[]=Object.values(SECOND_BANK);
 const BANK_BOXES=['Bank Name','IFSC Code','Branch Name','New Account No'];
 const bankOnRecord=(row:RecordRow)=>Boolean(String(corporateOfficeValue(row,'New Account No')).trim()||String(corporateOfficeValue(row,'Bank Account No')).trim());
 const bankBoxLocked=(row:RecordRow,header:string)=>BANK_BOXES.includes(header)&&bankOnRecord(row)&&(header==='New Account No'||Boolean(String(corporateOfficeValue(row,header)).trim()));
-function EmployeeDetailsEditor({row,sheets,initialSection,save,close,onBank}:{row:RecordRow;sheets:EmployeeSheet[];initialSection:string;save:(row:RecordRow,changes:Record<string,string>)=>Promise<void>;close:()=>void;onBank?:()=>void}){
+function EmployeeDetailsEditor({row,sheets,initialSection,save,close,onBank}:{row:RecordRow;sheets:EmployeeSheet[];initialSection:string;save:(row:RecordRow,changes:Record<string,string>)=>Promise<void>;close:()=>void;onBank?:(start?:'add')=>void}){
  const editableSheets=sheets.filter(sheet=>sheet.name!=='Document Checklist');
  const [section,setSection]=useState(initialSection),[changes,setChanges]=useState<Record<string,string>>({}),[saving,setSaving]=useState(false),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null);
@@ -363,7 +363,8 @@ function EmployeeDetailsEditor({row,sheets,initialSection,save,close,onBank}:{ro
   {group.name==='Job & Posting Details'&&<p>Use the master record name or code for department, designation, grade, and shift. Use Employee Transfer to change the site.</p>}
   {group.name==='Bank Details'&&<p role="note" aria-label="Bank accounts">{bankOnRecord(row)?'The bank on record is changed under Bank accounts, with the Site HR\'s and the RHR\'s OTP: more accounts are added there and one is made Active for salary. A blank bank box can still be filled here.'
     :'No bank account is on record yet: fill the bank here. More accounts are kept under Bank accounts.'}
-    {onBank&&<> <button type="button" className="employee-import" disabled={saving} onClick={()=>{dismiss();onBank();}}>Bank accounts</button></>}</p>}
+    {onBank&&<> <button type="button" className="employee-import" disabled={saving} onClick={()=>{dismiss();onBank();}}>Bank accounts</button>{/* A second account (30 Dec 2026), once a bank is on record: the same Add, with its passbook and both OTPs. */}
+    {bankOnRecord(row)&&<> <button type="button" className="employee-import" disabled={saving} title="Added as Inactive, with its passbook and the Site HR's and the RHR's OTP" onClick={()=>{dismiss();onBank('add');}}>Add second bank account</button></>}</>}</p>}
   <form onSubmit={async event=>{
    event.preventDefault();
    if(saving||!Object.keys(patch).length)return;
@@ -390,7 +391,7 @@ function ExistingEmployees({grant,rows,loading,error,employeeGroup,type,setType,
  const sheets=employeeSheetsFor(employeeGroup,rows),group=sheets.find(item=>item.name===type)||sheets[0];
  const corporate=employeeGroup==='Corporate / HO';
  const [editing,setEditing]=useState<RecordRow|null>(null);
- const [banking,setBanking]=useState<RecordRow|null>(null),bankGrant=grant||savedSession()?.grant;
+ const [banking,setBanking]=useState<RecordRow|null>(null),[bankStart,setBankStart]=useState<'add'>(),bankGrant=grant||savedSession()?.grant;
  const[preview,setPreview]=useState<{name:string;url:string;pdf:boolean;missing?:boolean;code?:string}|null>(null),documentColumns=new Set([...documents.map(([name])=>name),...Array.from({length:5},(_,i)=>`Family Aadhaar ${i+1}`),...Array.from({length:5},(_,i)=>`Education Certificate ${i+1}`)]),legacyUpload=useRef<HTMLInputElement>(null);
  function closePreview(){if(preview?.url)URL.revokeObjectURL(preview.url);setPreview(null);}
  const[uploading,setUploading]=useState(''),[uploadError,setUploadError]=useState('');
@@ -439,8 +440,8 @@ function ExistingEmployees({grant,rows,loading,error,employeeGroup,type,setType,
      </div>:preview.pdf?<object data={preview.url} type="application/pdf" aria-label={`${preview.name} PDF preview`}/>:<img src={preview.url} alt={`${preview.name} preview`}/>}
     </div>}
    </>}
-   {editing&&save&&<EmployeeDetailsEditor row={editing} sheets={sheets} initialSection={type} save={save} close={()=>setEditing(null)} onBank={bankGrant?()=>setBanking(editing):undefined}/>}
-   {banking&&bankGrant&&<BankAccounts key={banking.id} grant={bankGrant} person={banking.id} onClose={()=>setBanking(null)}/>}
+   {editing&&save&&<EmployeeDetailsEditor row={editing} sheets={sheets} initialSection={type} save={save} close={()=>setEditing(null)} onBank={bankGrant?start=>{setBankStart(start);setBanking(editing);}:undefined}/>}
+   {banking&&bankGrant&&<BankAccounts key={banking.id+(bankStart||'')} grant={bankGrant} person={banking.id} start={bankStart} onClose={()=>setBanking(null)}/>}
   </div>
  </div>;
 }

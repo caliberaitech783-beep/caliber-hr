@@ -242,12 +242,22 @@ describe('Employee Master tabs',()=>{
    await within(accounts).findByRole('cell',{name:'State Bank of India'});
    expect(asked.some(url=>/bank-accounts\?person=p-bank/.test(url))).toBe(true);
    fireEvent.click(within(accounts).getByRole('button',{name:'Close bank accounts'}));
+   // 30 Dec 2026: Add second bank account closes the editor and opens the accounts with Add bank account already open.
+   fireEvent.click(screen.getByRole('button',{name:'Edit Bank Person (EMP-B1)'}));
+   editor=within(screen.getByRole('dialog',{name:'Edit employee details'}));
+   fireEvent.click(editor.getByRole('button',{name:'Bank Details'}));
+   fireEvent.click(editor.getByRole('button',{name:'Add second bank account'}));
+   expect(screen.queryByRole('dialog',{name:'Edit employee details'})).toBeNull();
+   const adding=await screen.findByRole('dialog',{name:'Bank accounts'});
+   expect(await within(adding).findByRole('group',{name:'Add bank account'})).toBeTruthy();
+   fireEvent.click(within(adding).getByRole('button',{name:'Close bank accounts'}));
    // No account on record: every bank box is open, as before.
    fireEvent.click(screen.getByRole('button',{name:'Edit No Bank Person (EMP-B2)'}));
    editor=within(screen.getByRole('dialog',{name:'Edit employee details'}));
    fireEvent.click(editor.getByRole('button',{name:'Bank Details'}));
    for(const box of ['Bank Name','Bank Account No','New Account No','IFSC Code','Branch Name'])expect(editor.getByLabelText(box)).not.toHaveAttribute('readonly');
    expect(editor.getByRole('note',{name:'Bank accounts'})).toHaveTextContent(/No bank account is on record yet/);
+   expect(editor.queryByRole('button',{name:'Add second bank account'})).toBeNull();
   }finally{vi.unstubAllGlobals();}
  });
  it('explains how to recover when the browser blocks print or PDF export',()=>{

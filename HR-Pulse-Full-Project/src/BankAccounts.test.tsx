@@ -217,3 +217,18 @@ it('the printed lines: an account with its periods and approvers; a month with i
     {month:'Dec 2026',bank:'Bank of Baroda',account:'25480100009876',ifsc:'BARB0SINGRA',accountStatus:'Active',net:'41,000.50',status:'Saved'}]);
   expect(salaryLines(months,[old,used],false).every(line=>!('net' in line))).toBe(true);
 });
+
+// Owner, 30 Dec 2026: the second bank account from both edit screens opens the window on Add bank account.
+it('start="add" opens Add bank account at once, but not over a request that waits for its OTP',async()=>{
+  server();
+  const first=render(<BankAccounts grant={grant} person="p1" start="add" onClose={vi.fn()}/>);
+  const group=await screen.findByRole('group',{name:'Add bank account'});
+  fireEvent.change(within(group).getByLabelText(/^Bank name/),{target:{value:'Punjab National Bank'}});
+  first.unmount();
+  // A request waits: the OTP box is shown, never a second Add form.
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({person,minutes:60,stage:'SITE',siteHr:'Manohar Sheshrao Deoke',rhr:['Virat Singh'],payroll:true,accounts:[sbi,bob],
+    pending:pendingOf('ADD','SITE',{bankName:'Punjab National Bank',accountNo:'60512340098',ifsc:'PUNB0413000',branch:'Singrauli'})})));
+  render(<BankAccounts grant={grant} person="p1" start="add" onClose={vi.fn()}/>);
+  await screen.findByLabelText('OTP');
+  expect(screen.queryByRole('group',{name:'Add bank account'})).toBeNull();
+});

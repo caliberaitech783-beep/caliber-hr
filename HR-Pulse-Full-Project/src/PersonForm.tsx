@@ -142,8 +142,8 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   }
   const reload=()=>setAgain(count=>count+1);
   /* Bank accounts (30 Dec 2026): the accounts of the employee and which is Active; the form is read again after a change. */
-  const [bankOpen,setBankOpen]=useState(false);
-  const bankBox=bankOpen&&<BankAccounts grant={grant} person={person} onClose={changed=>{setBankOpen(false);if(changed)reload();}}/>;
+  const [bankOpen,setBankOpen]=useState<false|'list'|'add'>(false);
+  const bankBox=bankOpen&&<BankAccounts key={bankOpen} grant={grant} person={person} start={bankOpen==='add'?'add':undefined} onClose={changed=>{setBankOpen(false);if(changed)reload();}}/>;
   /* Owner, 25 Dec 2026: a kept change is edited before its OTP is asked (Edit details); never once an OTP was given. */
   const edit=editing&&Boolean(wait?.mayEdit),open=!wait||sentBack||edit;
   /* Asked only while the boxes are open: a change kept before this rule still gets its OTP. */
@@ -299,7 +299,8 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
         onFill={fields=>setTyped(current=>current?{...current,...fields}:current)} onLicence={onLicence}/>
       {BLOCKS.map(block=>{
         const drawn=block.fields.map(one=>one.length===3?box(one):shown(one[0],one[1])).filter(Boolean);
-        return drawn.length?<div key={block.title} ref={node=>{blockAt.current[block.title]=node;}}><h5>{block.title}{block.title==='Bank details'&&<> <button type="button" className="ba-open" disabled={Boolean(busy)} onClick={()=>setBankOpen(true)}>Bank accounts</button></>}</h5><div className="dash-pform-grid">{drawn}</div></div>:null;})}
+        return drawn.length?<div key={block.title} ref={node=>{blockAt.current[block.title]=node;}}><h5>{block.title}{block.title==='Bank details'&&<> <button type="button" className="ba-open" disabled={Boolean(busy)} onClick={()=>setBankOpen('list')}>Bank accounts</button>{/* A second account (30 Dec 2026), once a bank is on record: the same Add, with its passbook and both OTPs. */}
+          {view.bankLocked?.includes('accountNo')&&!view.person.gone&&<> <button type="button" className="ba-open" disabled={Boolean(busy)} title="Added as Inactive, with its passbook and the Site HR's and the RHR's OTP" onClick={()=>setBankOpen('add')}>Add second bank account</button></>}</>}</h5><div className="dash-pform-grid">{drawn}</div></div>:null;})}
       {onlyMissing&&<p className="dash-note">Only the boxes that are blank, wrong or changed are shown. Untick "Show only missing" to see every box.</p>}
       {/* The driving licence of a driver or operator: shown here, changed only in the Update licence box (one place, its own rules). */}
       {view.licence&&<><h5 ref={node=>{blockAt.current.licence=node;}}>Driving licence<b className="req" title="Mandatory for a driver or operator" aria-hidden="true"> *</b></h5>
