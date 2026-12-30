@@ -102,7 +102,7 @@ export async function sendResults(changed: Trial[], resultFiles: Map<string, Fil
 }
 
 /* Approval stages: PM → Office HR → Regional HR → Directors (final → "Joining approved" to everyone). */
-export async function sendApproval(changed: Trial[], reviewer: 'pm'|'ohr'|'rhr'|'director', approved: boolean, note: string, by: string, at: string, resultFiles: (id: string) => Promise<File | undefined>, scope: TrialScope): Promise<Delivery> {
+export async function sendApproval(changed: Trial[], reviewer: 'pm'|'ohr'|'rhr'|'director', approved: boolean, note: string, by: string, at: string, resultFiles: (id: string) => Promise<File | undefined>, scope: TrialScope, rejectKind: 'correction'|'candidate' = 'candidate'): Promise<Delivery> {
   const grant = grantOrThrow();
   const rows = await Promise.all(changed.map(async row => ({
     formNo: row.formNo, fields: fields(row), history: row.history, trialBy: row.outcome?.trainer || '',
@@ -118,7 +118,8 @@ export async function sendApproval(changed: Trial[], reviewer: 'pm'|'ohr'|'rhr'|
     xlsx = base64Of(await excelBuffer(Object.keys(lines[0]), lines, {title: 'Joining list', lines: [scope.site], sheetName: 'Joining list'}));
   }
   const out = await api<{telegram: Delivery}>(grant, 'telegram/trial-approval', 'POST', {
-    reviewer, approved, note, by, at, rows, xlsx, ...target(scope), department: scope.department, batchId: changed.length > 1 ? changed[0].batch : changed[0].batch || '',
+    /* rejectKind (owner, 30 Dec 2026): 'correction' sends the form back; 'candidate' blocks the person for 3 months, then the Directors' OTP. */
+    reviewer, approved, note, by, at, rows, xlsx, ...(approved ? {} : {rejectKind}), ...target(scope), department: scope.department, batchId: changed.length > 1 ? changed[0].batch : changed[0].batch || '',
   });
   return out.telegram;
 }

@@ -308,8 +308,16 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     updateBulkActions();
     showTab(tab);
   }
+  /* A rejected candidate waits 3 months, then needs the Directors' OTP (owner, 30 Dec 2026). The gate under the Aadhaar box
+     (CandidateGate.tsx) tells this form where that Aadhaar stands; the server refuses the save in any case. */
+  let candidateGate={aadhaar:'',state:'free'};
+  function setCandidateGate(aadhaar:string,state:string){candidateGate={aadhaar,state};}
   function createCandidates(candidates: Candidate[], batch: boolean) {
     if (role!=='hr' || !canAct('hr') || photoLoading || (!batch && (aadhaarScanPending||aadhaarHistoryPending))) return false;
+    if (!batch && candidates[0]?.aadhaar && candidates[0].aadhaar===candidateGate.aadhaar && (candidateGate.state==='blocked'||candidateGate.state==='otp')) {
+      toast(candidateGate.state==='blocked'?'This candidate was rejected less than 3 months ago and cannot be sent for a trial yet. See the note under the Aadhaar number.':'This candidate was rejected earlier: ask for the Directors\' OTP under the Aadhaar number first.');
+      return false;
+    }
     const name = signer();
     if (!name) return false;
     if (!candidates.length) {toast('Add at least one candidate.');return false;}
@@ -952,7 +960,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   $('#trVideoPicker').onchange=receiveTrialFile;
   $('#trSubmit').onclick=()=>void submitResults();
 
-  async function decide(approved: boolean, ids: string[], note: string) {
+  async function decide(approved: boolean, ids: string[], note: string, rejectKind: 'correction'|'candidate' = 'correction') {
     if(submittingApproval)return false;
     const reviewer=role;
     if (!canApprove(reviewer)||!canAct(reviewer)) return false;
@@ -967,7 +975,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       if(current.length!==ids.length){toast('The approval queue changed. Select the forms again.');return false;}
       const proposed=current.map(row=>({...row,stage:approved?NEXT[reviewer]:'rejected',history:[...row.history,{role:reviewer,action:approved?'Approved':'Rejected',by:name,at,note}]} as Trial));
       submittingApproval=true;
-      try{delivery=await sendApproval(proposed,reviewer,approved,note,name,at,getTrialResultFile,scope);}
+      try{delivery=await sendApproval(proposed,reviewer,approved,note,name,at,getTrialResultFile,scope,rejectKind);}
       catch(error){toast(error instanceof Error?error.message:'Could not save the approval. Try again.');return false;}
       finally{submittingApproval=false;}
       if(effects.signal.aborted)return false;
@@ -984,7 +992,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     })) return false;
     ids.forEach(id=>selected.delete(id));
     $<HTMLInputElement>('#apNote').value='';
-    toast(`${changed.length} form(s) ${approved?'approved':'rejected'} by ${ROLES[reviewer]}.`);
+    toast(`${changed.length} form(s) ${approved?'approved':rejectKind==='candidate'?'rejected: the candidate is blocked for 3 months, then only with the Directors\' OTP,':'sent back for correction (not blocked)'} by ${ROLES[reviewer]}.`);
     renderApprovals();
     /* The approver gets a short line only; the message goes to the next assigned users. Site HR opens Step 2 from All candidates. */
     if(delivery)notifySent(!approved?'Site HR, Driver Trainer and PM':reviewer==='director'?'everyone on the site hierarchy (cleared to join)':ROLES[NEXT[reviewer] as Role]||'the next step',delivery);
@@ -1047,7 +1055,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   };
   for (const [selector,approved] of [['#apApprove',true],['#apReject',false]] as const) {
     $(selector).onclick=async()=>{
-      if (!await decide(approved,[...selected],value('#apNote'))&&!approved) $('#apNote').focus();
+      if (!await decide(approved,[...selected],value('#apNote'),value('#apKind')==='candidate'?'candidate':'correction')&&!approved) $('#apNote').focus();
     };
   }
   function openDetails(id: string, source: HTMLElement) {
@@ -1326,5 +1334,5 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }
-  return {dispose, overviewRows, approvalRows, trainerRows, siteHrRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
+  return {dispose, setCandidateGate, overviewRows, approvalRows, trainerRows, siteHrRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
 }

@@ -41,9 +41,13 @@ export function additionDecisionMessage({record,siteName,state,actor,actorRole,c
 }
 export const additionMarkup=(approvalId,stage)=>({inline_keyboard:[[{text:'✅ Approve',callback_data:`ea:${approvalId}:${stage}:a`},{text:'❌ Reject',callback_data:`ea:${approvalId}:${stage}:r`}],[{text:'Open Caliber HR',url:HR_URL}]]});
 export function parseAdditionCallback(data){
- const m=String(data||'').match(/^ea:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,2}):(a|r)$/i);
- return m?{id:m[1].toLowerCase(),stage:Number(m[2]),approve:m[3]==='a'}:null;
+ const m=String(data||'').match(/^ea:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,2}):(a|r|b|c|k)$/i);
+ /* action: a approve · r reject (asks which kind) · b send back for correction · c reject the candidate · k back */
+ return m?{id:m[1].toLowerCase(),stage:Number(m[2]),approve:m[3].toLowerCase()==='a',action:m[3].toLowerCase()}:null;
 }
+/* Reject on a joining form asks which kind (owner, 30 Dec 2026): a correction goes back to Site HR as before; "Reject
+   the candidate" blocks the person for 3 months (candidate-block-rules.mjs). */
+export const rejectChoiceMarkup=(approvalId,stage)=>({inline_keyboard:[[{text:'↩️ Send back for correction',callback_data:`ea:${approvalId}:${stage}:b`}],[{text:'⛔ Reject the candidate (blocked 3 months)',callback_data:`ea:${approvalId}:${stage}:c`}],[{text:'« Back',callback_data:`ea:${approvalId}:${stage}:k`}]]});
 /* Telegram user id → Pulse username: linked accounts first, then the TELEGRAM_NAGPUR_RECIPIENTS list
    (a private chat id is the user's id). */
 export async function additionActor(db,telegramUserId){

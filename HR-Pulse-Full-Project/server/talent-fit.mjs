@@ -77,7 +77,10 @@ export const band = score => score >= 80 ? {name: 'Strong fit', tone: 'ok'} : sc
  */
 export function stopsOf(person, need, today) {
   const stops = [];
-  if (person.directorRejected) stops.push(`Directors rejected the trial${person.directorRejectedOn ? ' on ' + dmy(person.directorRejectedOn) : ''} (final)`);
+  // Owner, 30 Dec 2026: a rejection (a trial at any step, a FAIL, a joining form) blocks for 3 months, then the Directors' OTP
+  // opens the form (candidate-block-rules.mjs). `block` is set by the server; a line without it keeps the rule of before.
+  if (person.block === undefined) { if (person.directorRejected) stops.push(`Directors rejected the trial${person.directorRejectedOn ? ' on ' + dmy(person.directorRejectedOn) : ''} (final)`); }
+  else if (person.block?.state === 'blocked') stops.push(`Rejected on ${dmy(person.block.on)}: can be taken again from ${dmy(person.block.until)}, then only with the Directors' OTP`);
   const age = ageOn(person.dob, today);
   if (age !== null && age < 18) stops.push(`Under 18 years (${age})`);
   if (person.service?.left) {

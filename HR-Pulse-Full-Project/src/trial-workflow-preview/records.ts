@@ -106,8 +106,8 @@ export function candidateProblem(candidate: Candidate, records: Trial[]) {
   if (!candidate.name) return 'Enter the candidate name.';
   if (!/^\d{10}$/.test(candidate.mobile)) return 'Mobile number must be 10 digits.';
   if (!/^\d{12}$/.test(candidate.aadhaar)) return 'Enter the 12-digit Aadhaar number.';
-  if (candidate.aadhaar && records.some(row => row.aadhaar === candidate.aadhaar && directorDecided(row) && row.stage === 'rejected'))
-    return 'The Directors rejected this candidate. A new trial cannot be sent for approval.';
+  /* Owner, 30 Dec 2026: a rejected or failed candidate waits 3 months, then needs the Directors' OTP. The server decides it
+     (candidate-block-rules.mjs) and the gate under the Aadhaar box says it; a Directors' rejection is no longer for ever. */
   if (candidate.aadhaar && records.some(row => row.aadhaar === candidate.aadhaar && row.stage !== 'rejected' && row.result !== 'FAIL'))
     return 'This Aadhaar already has a pending or passed trial.';
   if (!candidate.vehicles.length || candidate.vehicles.includes('Other') && !candidate.otherVehicle) return 'Choose the vehicle or enter the other equipment.';

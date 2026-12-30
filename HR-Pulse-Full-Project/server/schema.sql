@@ -271,3 +271,16 @@ CREATE TABLE IF NOT EXISTS hr_bank_account_requests(
 );
 CREATE INDEX IF NOT EXISTS hr_bank_account_requests_person ON hr_bank_account_requests(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_bank_account_requests_asker ON hr_bank_account_requests(requested_by,otp_at DESC);
+
+-- A rejected candidate is taken again only with the Directors' OTP (candidate-block.mjs; owner, 30 Dec 2026).
+-- One line is one OTP request of a Site HR for one Aadhaar; a right OTP makes it OPEN: one form at that site, started
+-- within 30 days. The rejections themselves are read from the trial and joining forms. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_candidate_clearances(
+ id uuid PRIMARY KEY, aadhaar text NOT NULL, candidate_name text NOT NULL DEFAULT '', site_key text NOT NULL DEFAULT '', site_name text NOT NULL DEFAULT '',
+ form_kind text NOT NULL DEFAULT '', reason text NOT NULL, rejection jsonb NOT NULL DEFAULT '{}'::jsonb,
+ otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING', sent_to jsonb NOT NULL DEFAULT '[]'::jsonb, expires_at timestamptz NOT NULL,
+ requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(),
+ opened_by text, opened_at timestamptz, valid_till timestamptz, used_form text, used_at timestamptz, used_by text
+);
+CREATE INDEX IF NOT EXISTS hr_candidate_clearances_aadhaar ON hr_candidate_clearances(aadhaar,status);
+CREATE INDEX IF NOT EXISTS hr_candidate_clearances_asker ON hr_candidate_clearances(requested_by,requested_at DESC);

@@ -8,7 +8,7 @@ export type TalentPerson={
   trial:{result:'PASS'|'FAIL'|'';on:string;jobs:string[];stage:string;site:string;cleared:boolean;formNo:string}|null;
   service:{site:string;designation:string;joined:string;left:string;reason:string;attendance:{pct:number;days:number}|null}|null;
   dob:string;mobile:string;aadhaar:string;home:string;near:string[];docs:Record<string,boolean>;
-  directorRejected:boolean;directorRejectedOn?:string;retrialFrom?:string;referredBy?:string;remarks?:string;updated:string;addedBy?:string;
+  directorRejected:boolean;directorRejectedOn?:string;block?:{state:'blocked'|'otp';on:string;until:string}|null;retrialFrom?:string;referredBy?:string;remarks?:string;updated:string;addedBy?:string;
 };
 export type Need={site:string;job:string;licence:string;minYears:number;preferLocal:boolean};
 export type Fit={parts:Weights;why:Record<CriterionKey,string>;gaps:[Tone,string][];score:number|null;stops:string[]};

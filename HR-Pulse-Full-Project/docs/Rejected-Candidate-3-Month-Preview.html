@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · A rejected candidate waits 3 months, then joins only with the Directors' OTP</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:14px;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 16px;font-size:13px}
+.pick{display:flex;gap:8px;padding:12px 16px;background:#fff;border-bottom:1px solid #e3dcf2;flex-wrap:wrap;align-items:center}
+.pick span{color:#5a5470;margin-right:6px}
+button{font:inherit;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600}
+button.fill,.pick button.on{background:#5b3fa0;color:#fff}
+button.red{border-color:#b42318;color:#b42318}
+button.red.fill{background:#b42318;color:#fff}
+button:disabled{border-color:#c9c3d6;color:#9a94ab;background:#f3f1f7;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.wrap{padding:18px 22px;max-width:1180px;margin:0 auto}
+.hide{display:none!important}
+.crumb{color:#5b3fa0;font-weight:600;margin-bottom:10px}
+.crumb span{color:#6b6480;font-weight:400}
+.card{background:#fff;border:1px solid #e3dcf2;border-radius:14px;padding:18px 20px;margin-bottom:18px}
+.card h2{margin:0 0 12px;font-size:17px}
+i.new{font-style:normal;background:#5b3fa0;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;margin-left:6px;font-weight:600}
+.cols{display:grid;grid-template-columns:1fr 340px;gap:18px;align-items:start}
+label{display:block;font-weight:600;margin-bottom:5px}
+input[type=text],select,textarea{width:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535}
+.hint{font-size:12px;margin-top:4px;color:#6b6480;line-height:1.4}
+.opt{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #d5cfe3;border-radius:12px;padding:12px;margin-bottom:10px;cursor:pointer;font-weight:400}
+.opt input{margin-top:3px}
+.opt b{display:block;margin-bottom:2px}
+.opt.sel{border-color:#5b3fa0;background:#faf8fe}
+.opt.sel.bad{border-color:#b42318;background:#fdf1f0}
+.warn{background:#fdf1f0;border:1px solid #f1c4bf;border-radius:10px;padding:10px 12px;color:#8a1c12;line-height:1.5;margin:10px 0}
+.info{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:10px 12px;color:#4a4560;line-height:1.5;margin:10px 0}
+.amber{background:#fff9ee;border:1px solid #f0c36a;border-radius:10px;padding:10px 12px;color:#5c4300;line-height:1.5;margin:10px 0}
+.ok{background:#f1fbf5;border:1px solid #9ad3b3;border-radius:10px;padding:10px 12px;color:#17663a;line-height:1.5;margin:10px 0}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.side h4{margin:0 0 6px;font-size:12px;letter-spacing:.09em;color:#5a5470}
+.side .line{padding:8px 0;border-top:1px solid #eee9f6;line-height:1.45}
+.side .line:first-of-type{border-top:0}
+.tag{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.tag.o{background:#fff1d6;color:#8a5a00}.tag.g{background:#e3f6e8;color:#17663a}.tag.p{background:#ece6f8;color:#5b3fa0}.tag.r{background:#fde4e1;color:#8a1c12}
+.tg{background:#e7f0fb;border:1px solid #bcd3ee;border-radius:14px;padding:14px 16px;max-width:540px;white-space:pre-wrap;line-height:1.5}
+.tg b{color:#0d3b78}
+.tgbtn{display:inline-block;background:#fff;border:1px solid #bcd3ee;border-radius:8px;padding:5px 12px;margin:8px 6px 0 0;color:#0d3b78;font-weight:600}
+.otp{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.otp input{width:140px;letter-spacing:.3em;text-align:center;font-weight:700}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;background:#f0ecf8;padding:9px 10px;font-size:13px}
+td{padding:9px 10px;border-top:1px solid #eee9f6;vertical-align:top;line-height:1.5}
+td.q{font-weight:600;width:27%}
+td.n{width:34px;color:#5b3fa0;font-weight:700}
+.tablebox{overflow-x:auto}
+.know{background:#fdf1f0;border:1px solid #f1c4bf;border-radius:10px;padding:12px 14px;margin-top:12px;line-height:1.55}
+.now{background:#eef7ff;border:1px solid #bcd3ee;border-radius:10px;padding:12px 14px;line-height:1.55;margin-bottom:14px}
+.line3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;margin:14px 0;border-radius:12px;overflow:hidden;border:1px solid #e3dcf2}
+.line3 div{padding:12px 14px;line-height:1.45}
+.line3 .a{background:#fde4e1}.line3 .b{background:#fff1d6}.line3 .c{background:#e3f6e8}
+.line3 b{display:block;margin-bottom:3px}
+@media(max-width:900px){.cols,.line3{grid-template-columns:1fr}.wrap{padding:14px 12px}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> Nothing here is live and nothing is saved. The people, Aadhaar numbers, OTP and dates are samples. Today is taken as 30 Dec 2026. Press the buttons to walk through the steps.</div>
+<div class="pick"><span>Show:</span>
+  <button id="t1" class="on" onclick="tab(1)">1 · The rule</button>
+  <button id="t2" onclick="tab(2)">2 · Rejecting</button>
+  <button id="t3" onclick="tab(3)">3 · Site HR enters the Aadhaar</button>
+  <button id="t4" onclick="tab(4)">4 · Telegram to the Directors</button>
+  <button id="t5" onclick="tab(5)">5 · Rejected candidates list</button>
+  <button id="t6" onclick="tab(6)">6 · Points to decide</button>
+</div>
+
+<!-- 1 -->
+<div class="wrap" id="s1">
+  <div class="card">
+    <h2>The rule in one picture</h2>
+    <div class="line3">
+      <div class="a"><b>Day of rejection → 3 months</b>Blocked. No trial form, joining form or rejoining form can be saved for this Aadhaar, at any site or company. Nobody can open it, not even with an OTP.</div>
+      <div class="b"><b>After 3 months</b>Eligible, but locked. Site HR writes why the person is being taken again and asks for the Directors' OTP. Any one Director tells the OTP.</div>
+      <div class="c"><b>OTP accepted</b>The form opens for that one person. It then goes through the usual approval steps (Site HR → … → Directors) like any new candidate.</div>
+    </div>
+    <div class="now"><b>How it works today</b><br>
+      • A trial rejected by the <b>Directors</b> is closed for ever: the same Aadhaar can never be sent for a new trial.<br>
+      • A trial rejected by the PM, Office HR or Regional HR: a new trial can be filled the same day.<br>
+      • A trial marked <b>FAIL</b> by the Driver Trainer: a re-trial can be filled the same day.<br>
+      • A <b>joining form</b> that is rejected: any HR login of the site presses <b>Resubmit</b> and it goes for approval again the same day. A new joining form for the same Aadhaar is also not stopped.<br>
+      • An employee who <b>left</b>: can rejoin only 3 months after the exit date (this stays as it is).
+    </div>
+    <div class="know"><b>One thing to settle first.</b> Today "Reject" is also the only way an approver sends a form back when a detail is wrong (wrong bank number, missing document). If every Reject starts the 3 months, a spelling mistake would lock a good candidate out for 3 months. So the preview splits Reject into two choices: <b>Send back for correction</b> and <b>Reject the candidate</b>. See screen 2 and point 2.</div>
+  </div>
+</div>
+
+<!-- 2 -->
+<div class="wrap hide" id="s2">
+  <div class="crumb">Employee Verify › Review <span>› Reject (the same box on the trial form, the approvals pop-up and Telegram)</span></div>
+  <div class="cols">
+    <div class="card">
+      <h2>Reject · Sample Candidate F <i class="new">New: two choices</i></h2>
+      <label class="opt sel" id="o1"><input type="radio" name="k" checked onchange="kind(1)"><span><b>Send back for correction</b>A detail or document is wrong. Site HR corrects it and presses Resubmit. The candidate is <u>not</u> blocked.</span></label>
+      <label class="opt" id="o2"><input type="radio" name="k" onchange="kind(2)"><span><b>Reject the candidate</b>The person is not to be taken. The form is closed and the person cannot be put up again for 3 months.</span></label>
+      <label for="why">Reason <span style="color:#d92d20">*</span></label>
+      <select id="why"><option>Documents not genuine</option><option>Failed the vehicle trial</option><option>Police verification / past record</option><option>Medically unfit</option><option>Behaviour / discipline</option><option>Other (type it)</option></select>
+      <div class="info" id="k1">The form goes back to Site HR as today. Resubmit stays open.</div>
+      <div class="warn hide" id="k2"><b>Sample Candidate F (Aadhaar XXXX XXXX 2057) will be blocked until 30 Mar 2027.</b><br>No trial, joining or rejoining form can be saved for this Aadhaar at any site before that date. From that date it needs the Directors' OTP.</div>
+      <div class="btns"><button class="red fill" id="rej">Send back</button><button>Cancel</button></div>
+    </div>
+    <div class="card side">
+      <h4>WHAT STARTS THE 3 MONTHS</h4>
+      <div class="line"><span class="tag r">Counts</span> "Reject the candidate" on a joining form, by any approver</div>
+      <div class="line"><span class="tag r">Counts</span> "Reject the candidate" on a trial form, by PM, Office HR, Regional HR or a Director</div>
+      <div class="line"><span class="tag r">Counts</span> Driver Trainer's <b>FAIL</b> (point 3)</div>
+      <div class="line"><span class="tag g">Does not</span> "Send back for correction"</div>
+      <div class="line"><span class="tag g">Does not</span> Site HR cancelling their own draft</div>
+      <div class="line">On Telegram the Reject button asks the same two choices before it saves.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 3 -->
+<div class="wrap hide" id="s3">
+  <div class="crumb">Trial Form › Part 1 · Site HR <span>(the same check on Add New Employee, Rejoining Form, Resubmit and the Excel import)</span></div>
+  <div class="cols">
+    <div class="card">
+      <h2>Aadhaar check <i class="new">New</i></h2>
+      <label for="aad">Aadhaar number</label>
+      <input type="text" id="aad" value="" placeholder="12 digits" aria-describedby="aadh">
+      <div class="hint" id="aadh">Try a sample:</div>
+      <div class="btns">
+        <button onclick="sample('a')">Rejected 16 days ago</button>
+        <button onclick="sample('b')">Rejected more than 3 months ago</button>
+        <button onclick="sample('c')">Never rejected</button>
+      </div>
+
+      <div id="ra" class="hide">
+        <div class="warn"><b>This candidate cannot be taken before 14 Mar 2027.</b><br>
+        Sample Candidate A · Aadhaar XXXX XXXX 4821<br>
+        Rejected on 14 Dec 2026, 9:28 am at Jayant OB · joining form · by Project Manager<br>
+        Reason: Documents not genuine<br>
+        74 days left. From 14 Mar 2027 the Directors' OTP is needed.</div>
+        <div class="btns"><button disabled>Save and continue</button><button disabled>Ask Directors' OTP</button></div>
+        <div class="hint">Both buttons stay off. The server refuses the save too, so another site, the bulk form or an Excel file cannot get past it.</div>
+      </div>
+
+      <div id="rb" class="hide">
+        <div class="amber"><b>This candidate was rejected earlier. The 3 months are over (since 22 Dec 2026).</b><br>
+        Sample Candidate B · Aadhaar XXXX XXXX 7736<br>
+        Rejected on 22 Sep 2026 at Dudhichua OB East · vehicle trial · by Regional HR<br>
+        Reason: Behaviour / discipline · Rejected 1 time<br>
+        The form opens only with the Directors' OTP.</div>
+        <div id="b1">
+          <label for="again">Why is this person being taken again? <span style="color:#d92d20">*</span></label>
+          <textarea id="again" rows="2">Shortage of dumper operators; PM has met him and is satisfied.</textarea>
+          <div class="btns"><button class="fill" onclick="ask()">Ask Directors' OTP</button></div>
+        </div>
+        <div id="b2" class="hide">
+          <div class="info">OTP sent on CMLLHRBOT to Manish Chadda, Mohit Chadda and Rahul Chadda. Any one Director tells it to you. Valid till 11:02 am (15 minutes) · 5 tries.</div>
+          <div class="otp"><input type="text" id="code" maxlength="6" inputmode="numeric" aria-label="Directors' OTP" placeholder="······"><button class="fill" onclick="verify()">Verify and open the form</button><button onclick="alert('Preview: a new OTP can be asked once a minute; the earlier one stops working.')">Send again</button><button onclick="cancelAsk()">Cancel this request</button></div>
+          <div class="hint">Preview: type any 6 digits.</div>
+        </div>
+        <div id="b3" class="hide">
+          <div class="ok"><b>Directors' OTP accepted. The form is open for Sample Candidate B.</b><br>Opened for one form at Dudhichua OB East, till 29 Jan 2027. It now goes through the usual approval steps. If he is rejected again, a new 3 months start from that day.</div>
+          <div class="btns"><button class="fill">Save and continue</button></div>
+        </div>
+      </div>
+
+      <div id="rc" class="hide">
+        <div class="ok">No earlier rejection found for this Aadhaar. The form continues as today.</div>
+        <div class="btns"><button class="fill">Save and continue</button></div>
+      </div>
+    </div>
+    <div class="card side">
+      <h4>WHERE THE CHECK RUNS</h4>
+      <div class="line">Trial Form, Part 1 (single and bulk)</div>
+      <div class="line">Add New Employee (joining form), at Upload Aadhaar and again at Submit</div>
+      <div class="line">Rejoining Form</div>
+      <div class="line">Resubmit of a rejected form</div>
+      <div class="line">Employee import from Excel: the line is held with the reason</div>
+      <div class="line">Recruitment › Joining form, and Talent Pool › Next step (shows "Blocked till …")</div>
+      <h4 style="margin-top:14px">WHAT SITE HR SEES OF ANOTHER SITE</h4>
+      <div class="line">Name, last 4 of Aadhaar, date, site, which form, which step rejected, the reason. Nothing else of that form.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 4 -->
+<div class="wrap hide" id="s4">
+  <div class="card">
+    <h2>What each Director gets on CMLLHRBOT</h2>
+    <div class="tg"><b>🔐 OTP: take a rejected candidate again</b>
+
+Candidate: Sample Candidate B
+Aadhaar: XXXX XXXX 7736
+For: Vehicle trial form · Dumper Operator
+Site: Dudhichua OB East
+
+<b>Earlier rejection</b>
+22 Sep 2026 · Dudhichua OB East · vehicle trial
+Rejected by: Regional HR (sample name)
+Reason: Behaviour / discipline
+Rejected before: 1 time · 3 months over on 22 Dec 2026
+
+<b>Asked by:</b> Site HR (sample login), 30 Dec 2026, 10:47 am
+<b>Why again:</b> Shortage of dumper operators; PM has met him and is satisfied.
+
+OTP: <b>482 913</b>
+Valid 15 minutes. Tell it to the Site HR only if you agree. If you do not agree, do nothing.</div>
+    <div class="info" style="max-width:540px">The OTP only opens the form. The candidate still passes every approval step afterwards, and the Directors approve or reject at the end as today. Sent to the three Directors, never to the person who asked. When it is used, cancelled or replaced, the message loses its OTP line and says what happened.</div>
+  </div>
+</div>
+
+<!-- 5 -->
+<div class="wrap hide" id="s5">
+  <div class="crumb">Employee Management <span>› Rejected candidates</span> <i class="new">New tab, beside Completed Form</i></div>
+  <div class="card">
+    <h2>Rejected candidates · 4 of 4 records</h2>
+    <div class="btns" style="margin:0 0 12px"><button class="on fill">All 4</button><button>Blocked 2</button><button>3 months over, needs OTP 1</button><button>Opened by OTP 1</button></div>
+    <div class="tablebox"><table>
+      <tr><th>Sr.</th><th>Candidate</th><th>Aadhaar</th><th>Site</th><th>Form</th><th>Rejected on</th><th>Rejected by</th><th>Reason</th><th>Times</th><th>Eligible from</th><th>Status</th></tr>
+      <tr><td>1</td><td>Sample Candidate A</td><td>XXXX 4821</td><td>Jayant OB</td><td>Joining</td><td>14 Dec 2026, 9:28 am</td><td>Project Manager</td><td>Documents not genuine</td><td>1</td><td>14 Mar 2027</td><td><span class="tag r">Blocked · 74 days left</span></td></tr>
+      <tr><td>2</td><td>Sample Candidate D</td><td>XXXX 1190</td><td>Majri OB</td><td>Trial · FAIL</td><td>11 Dec 2026, 11:32 am</td><td>Driver Trainer</td><td>Unsafe handling</td><td>2</td><td>11 Mar 2027</td><td><span class="tag r">Blocked · 71 days left</span></td></tr>
+      <tr><td>3</td><td>Sample Candidate B</td><td>XXXX 7736</td><td>Dudhichua OB East</td><td>Trial</td><td>22 Sep 2026, 3:09 pm</td><td>Regional HR</td><td>Behaviour / discipline</td><td>1</td><td>22 Dec 2026</td><td><span class="tag o">Needs Directors' OTP</span></td></tr>
+      <tr><td>4</td><td>Sample Candidate E</td><td>XXXX 5502</td><td>Sasti OB</td><td>Joining</td><td>04 Sep 2026, 12:40 pm</td><td>Director</td><td>Medically unfit</td><td>1</td><td>04 Dec 2026</td><td><span class="tag g">Opened by OTP, 18 Dec 2026</span></td></tr>
+    </table></div>
+    <div class="hint" style="margin-top:10px">Each login sees its own sites. Smart Search, column filters and Print/Export as on every list. Employee Verify keeps its REJECTED lines; a line there shows "Sent back for correction" or "Candidate rejected · blocked till …".</div>
+  </div>
+</div>
+
+<!-- 6 -->
+<div class="wrap hide" id="s6">
+  <div class="card">
+    <h2>Points to decide</h2>
+    <div class="tablebox"><table>
+      <tr><th></th><th>Question</th><th>Suggested answer</th></tr>
+      <tr><td class="n">1</td><td class="q">How is the person recognised?</td><td>By the <b>Aadhaar number</b>, at every site and company. Aadhaar is already compulsory on the trial form and the joining form. A different person with the same name is never blocked.</td></tr>
+      <tr><td class="n">2</td><td class="q">Does every Reject start the 3 months?</td><td><b>No.</b> The approver chooses <b>Send back for correction</b> (not blocked, Resubmit as today) or <b>Reject the candidate</b> (3 months). Otherwise a wrong bank number would lock a good candidate out.</td></tr>
+      <tr><td class="n">3</td><td class="q">Does the Driver Trainer's FAIL count?</td><td><b>Yes</b>, a FAIL is 3 months and then the Directors' OTP, like any rejection. <i>Other way:</i> a FAIL stays as today (re-trial allowed any day). Sites that re-test a driver on another vehicle the same week would be stopped by "Yes".</td></tr>
+      <tr><td class="n">4</td><td class="q">From which day are the 3 months counted?</td><td>From the <b>day of rejection</b>, calendar months: rejected 14 Dec 2026 → eligible from 14 Mar 2027. The same way the rejoining rule counts.</td></tr>
+      <tr><td class="n">5</td><td class="q">Can anyone open it before 3 months?</td><td><b>Nobody</b>, not even with a Director's OTP. <i>Other way:</i> allow a Director's OTP early for a rejection made by mistake.</td></tr>
+      <tr><td class="n">6</td><td class="q">Who asks for the OTP and who gets it?</td><td>The <b>Site HR</b> filling the form asks, with a written reason. It goes to <b>Manish, Mohit and Rahul Chadda</b> on CMLLHRBOT; any one tells it. Six digits, 15 minutes, five tries, one request a minute, Cancel this request. (Rohit Karade gets the delete OTP today; say if he should get this one in place of or beside a Director.)</td></tr>
+      <tr><td class="n">7</td><td class="q">What does the OTP open?</td><td><b>One form for that one person at that site</b>, for 30 days. The form then goes through all the usual approval steps; the OTP does not approve the joining.</td></tr>
+      <tr><td class="n">8</td><td class="q">A trial the Directors rejected is closed for ever today. Does that change?</td><td><b>Yes</b>: it becomes 3 months and then the Directors' OTP, like every other rejection. This replaces the rule of 21 Nov 2026.</td></tr>
+      <tr><td class="n">9</td><td class="q">Rejected again after being taken back?</td><td>A fresh 3 months from the new date. The list and the Telegram message show how many times.</td></tr>
+      <tr><td class="n">10</td><td class="q">Rejections made before this goes live (the 7 on your screen)?</td><td>Trial rejections and FAILs of before <b>count</b> from their own date. Joining forms rejected before stay as today (Resubmit open), because nobody was asked then whether it was a correction or a rejection. A Director or Regional HR can mark any of them "Candidate rejected" from the list.</td></tr>
+      <tr><td class="n">11</td><td class="q">Where is the check?</td><td>On the server, so it cannot be bypassed: Trial Form (single and bulk), Add New Employee, Rejoining Form, Resubmit, Excel import, Recruitment's joining draft, Talent Pool.</td></tr>
+      <tr><td class="n">12</td><td class="q">A list of rejected candidates?</td><td><b>Yes</b>, the new tab of screen 5, with Print/Export.</td></tr>
+    </table></div>
+    <div class="know"><b>Not changed:</b> an employee who left still rejoins only 3 months after the exit date; Absconded / Terminated still need the Director in the approval. The approval steps themselves, the Employee ID and Pulse-II are not touched.<br><b>Known limit:</b> a person who comes back with no Aadhaar, or another person's Aadhaar, is not caught. The driving licence number can be added as a second check if you want it.</div>
+  </div>
+</div>
+
+<script>
+function tab(n){for(var i=1;i<=6;i++){document.getElementById('s'+i).classList.toggle('hide',i!==n);document.getElementById('t'+i).classList.toggle('on',i===n)}}
+function kind(n){document.getElementById('o1').className='opt'+(n===1?' sel':'');document.getElementById('o2').className='opt'+(n===2?' sel bad':'');
+ document.getElementById('k1').classList.toggle('hide',n!==1);document.getElementById('k2').classList.toggle('hide',n!==2);
+ document.getElementById('rej').textContent=n===1?'Send back':'Reject and block for 3 months'}
+function sample(k){var num={a:'5512 0098 4821',b:'6630 4471 7736',c:'7781 2205 3364'};document.getElementById('aad').value=num[k];
+ ['a','b','c'].forEach(function(x){document.getElementById('r'+x).classList.toggle('hide',x!==k)});cancelAsk()}
+function ask(){if(!document.getElementById('again').value.trim()){alert('Write why the person is being taken again.');return}
+ document.getElementById('b1').classList.add('hide');document.getElementById('b2').classList.remove('hide');document.getElementById('code').focus()}
+function cancelAsk(){document.getElementById('b1').classList.remove('hide');document.getElementById('b2').classList.add('hide');document.getElementById('b3').classList.add('hide');document.getElementById('code').value=''}
+function verify(){if(!/^\d{6}$/.test(document.getElementById('code').value)){alert('Enter the 6-digit OTP.');return}
+ document.getElementById('b2').classList.add('hide');document.getElementById('b3').classList.remove('hide')}
+</script>
+</body>
+</html>

@@ -11,15 +11,17 @@ const fields={'Name of candidate':'Vishal','Mobile no.':'1234567894','Aadhaar no
 const approvals=[{role:'pm',action:'Approved'},{role:'ohr',action:'Approved'},{role:'rhr',action:'Approved'}];
 const cleared={site:'Dudhichua OB East',stage:'CLEARED',fields,history:[...approvals,{role:'director',action:'Approved'}]};
 const rejected={site:'Dudhichua OB East',stage:'REJECTED',fields,history:[...approvals,{role:'director',action:'Rejected'}],lastDecision:{reviewer:'director'}};
-function api(saved,{rejectedCode=''}={}){
+function api(saved,{rejectedCode='',rejectedAt='',clearance=null}={}){
  const writes=[];
  const db={release(){},query:async(sql,values=[])=>{
   if(sql.includes("kind='joiningHierarchies'"))return {rows:[hierarchy]};
-  if(sql.includes("status='REJECTED' AND (data->'lastDecision'"))return {rows:rejectedCode?[{code:rejectedCode}]:[]};
+  /* the rejections of an Aadhaar, as candidate-block-rules.mjs reads them from the trial forms */
+  if(sql.includes("t.data->'lastDecision' AS last"))return {rows:rejectedCode?[{id:'r1',code:rejectedCode,name:'Vishal',status:'REJECTED',aadhaar:'123412341234',site:'Dudhichua OB East',stage:'REJECTED',last:{reviewer:'director',at:rejectedAt},history:[{role:'director',action:'Rejected',by:'Mohit Chadda',at:rejectedAt,note:'Not suitable'}],result:'PASS',candidate:'Vishal'}]:[]};
+  if(sql.includes('FROM hr_candidate_clearances'))return {rows:clearance?[clearance]:[]};
   if(sql.includes("kind='trialForms' AND code=$1"))return {rows:saved?[{id:'f1',data:saved}]:[]};
   if(sql.includes("code = ANY($1) OR data->>'batchId'=$2"))return {rows:saved?[{code:'TF/2026-27/0001',data:saved}]:[]};
   if(sql.includes("data->>'batchId'=$1 FOR UPDATE"))return {rows:saved?[{id:'f1',code:'TF/2026-27/0001',data:saved}]:[]};
-  if(/^(UPDATE|INSERT)/.test(sql.trim()))writes.push(sql);
+  if(/^(UPDATE|INSERT)/.test(sql.trim())){writes.push(sql);if(/RETURNING id/.test(sql))return {rows:[{id:'n1'}]};}
   return {rows:[]};
  }};
  return {writes,call:(route,input)=>createTelegram({query:db.query,connect:async()=>db}).telegramApi(profile,route,'POST',input)};
@@ -43,8 +45,22 @@ for(const [label,saved] of [['cleared',cleared],['rejected',rejected]]){
  });
 }
 
-test('a candidate the Directors rejected cannot be sent through a fresh Part 1 trial',async()=>{
- const {call,writes}=api(null,{rejectedCode:'TF/2026-27/0001'});
- await assert.rejects(call('trial-part1',{site:'Dudhichua OB East',region:'NCL',candidates:[{formNo:'TF/2026-27/0009',fields}]}),e=>e.status===409&&/Directors rejected/.test(e.message));
+/* Owner, 30 Dec 2026: a rejection is no longer for ever. 3 months, then the Directors' OTP opens one form. */
+const daysAgo=n=>new Date(Date.now()-n*86_400_000).toISOString();
+const part1={site:'Dudhichua OB East',region:'NCL',candidates:[{formNo:'TF/2026-27/0009',fields}]};
+test('a candidate rejected less than 3 months ago cannot be sent through a fresh Part 1 trial',async()=>{
+ const {call,writes}=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(20)});
+ await assert.rejects(call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_BLOCKED'&&/cannot be taken again before/.test(e.message)&&/by Director/.test(e.message));
  assert.equal(writes.length,0);
+});
+test('after 3 months the Part 1 trial needs the Directors\' OTP, and is saved once it opened the form',async()=>{
+ const locked=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(120)});
+ await assert.rejects(locked.call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_OTP_NEEDED'&&/Directors' OTP/.test(e.message));
+ assert.equal(locked.writes.length,0);
+ const opened=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(120),clearance:{id:'c1',status:'OPEN',opened_at:daysAgo(1),valid_till:new Date(Date.now()+29*86_400_000).toISOString(),site_key:'dudhichua ob east',site_name:'Dudhichua OB East',used_form:null}});
+ const out=await opened.call('trial-part1',part1);
+ assert.equal(out.saved,true);
+ assert.ok(opened.writes.some(sql=>sql.includes('UPDATE hr_candidate_clearances SET used_form')),'the clearance is kept for this one form');
+ const other=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(120),clearance:{id:'c1',status:'OPEN',opened_at:daysAgo(1),valid_till:new Date(Date.now()+29*86_400_000).toISOString(),site_key:'dudhichua ob east',site_name:'Dudhichua OB East',used_form:'TF/2026-27/0005'}});
+ await assert.rejects(other.call('trial-part1',part1),e=>e.status===409&&/opened one form/.test(e.message));
 });
