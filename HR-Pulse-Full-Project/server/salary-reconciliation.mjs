@@ -15,6 +15,7 @@
 import {keyMatches} from './attendance.mjs';
 import {siteIds,isAllSiteAdmin} from './scope.mjs';
 import {SITE_NAMES,hrSiteCode} from './mis-site-move.mjs';
+import {siteDisplayName} from './site-names.mjs';
 import {SITE_STAFF_DIRECTORS,siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {PERSON_FORM_SITE_HR,personFormSiteHr} from './person-form-approvers.mjs';
 import {employeeNumber,groupOf,istDay,monthOf,monthsBack,nextMonth} from './dashboard-data.mjs';
@@ -137,7 +138,7 @@ export const SALARY_RECON_SCHEMA=`CREATE TABLE IF NOT EXISTS hr_salary_recon(
 
 /** Which roster of a site and month is still not final: '' when both are (or the month is locked for salary). */
 export const rosterWaits=got=>got?.locked?'':[!got?.state?.roster1&&'Roster 1 (drivers / operators)',!got?.state?.roster2&&'Roster 2 (other staff)'].filter(Boolean).join(' and ');
-export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet,roster,leave=async()=>[],syncKey=process.env.MIS_SYNC_KEY,log=console.error}={}){
+export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet,roster,rosterStates,leave=async()=>[],syncKey=process.env.MIS_SYNC_KEY,log=console.error}={}){
   const kept=new Map();
   /* Who was paid at a mine for a month: number → line. Kept five minutes for everybody. */
   const paidAt=(site,month)=>{
@@ -187,6 +188,22 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
   /** Works the differences of a site out afresh and keeps them. No database connection is held while Pulse-II is asked. */
   async function compute(profile,code,month,fresh){
     const prev=monthsBack(month,2)[0],name=SITE_NAMES[code],mines=Object.entries(SITE_NAMES),read=new Map(),unread=[];
+    const notFinal=async waits=>{
+      if(!waits)return;
+      await pool.query("UPDATE hr_salary_recon SET lines='[]'::jsonb,summary=NULL,computed_at=NULL WHERE site_code=$1 AND month=$2 AND status='OPEN'",[code,month]);
+      fail(`The Final Attendance Roster of ${name} for ${monthWords(month)} is not final yet: ${waits} is not marked final. The differences are worked out only after both rosters are marked final (Payroll Management › Final Attendance Roster).`,409);
+    };
+    /* Asked first, from Pulse-II's light list of sites (one small read): a site whose rosters are not final is refused in a
+       second or two, and a login not signed in to Pulse-II is told so at once. Before, the sheets of seven mines and the whole
+       roster were read first (37 s on live, 30 Dec 2026) only to refuse. Pulse-II names a mine its own way ("Dhoptala OC
+       (2nd)"): siteDisplayName gives the final name. A list that cannot be read, or does not hold the site, decides nothing:
+       the roster itself is asked below, as before. */
+    if(rosterStates){
+      let early=null;
+      try{early=((await rosterStates(profile,month))?.sites||[]).find(one=>siteDisplayName(text(one?.site))===name)||null;}
+      catch(error){if([401,403].includes(error?.status))throw error;log('Salary reconciliation: roster list not read: '+(error?.message||error));}
+      if(early)await notFinal(rosterWaits({locked:Boolean(early.lockedAt),state:{roster1:early.roster1,roster2:early.roster2}}));
+    }
     const jobs=mines.map(([key,site])=>[key,site]);
     await Promise.all(Array.from({length:AT_ONCE},async()=>{for(let job=jobs.shift();job;job=jobs.shift()){
       try{read.set(job[0],await paidAt(job[1],prev));}
@@ -198,11 +215,7 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     if(!Array.isArray(got?.people))fail('Pulse-II did not give the Final Attendance Roster of this site and month.',502);
     /* Both rosters must be marked final (owner, 30 Dec 2026, after Dhoptala's first live read listed all 232 staff as dropped:
        the staff attendance of the month was not on the roster yet). Figures kept from before are dropped, never shown as differences. */
-    const waits=rosterWaits(got);
-    if(waits){
-      await pool.query("UPDATE hr_salary_recon SET lines='[]'::jsonb,summary=NULL,computed_at=NULL WHERE site_code=$1 AND month=$2 AND status='OPEN'",[code,month]);
-      fail(`The Final Attendance Roster of ${name} for ${monthWords(month)} is not final yet: ${waits} is not marked final. The differences are worked out only after both rosters are marked final (Payroll Management › Final Attendance Roster).`,409);
-    }
+    await notFinal(rosterWaits(got));
     const elsewhere=new Map();
     for(const [key,site] of mines)if(key!==code)for(const number of read.get(key)?.people.keys()||[])elsewhere.set(number,[...(elsewhere.get(number)||[]),site]);
     const base=await people(),codes=new Map(base.sites.map(site=>[site.id,canon(site.code)])),placeOf=person=>codes.get(person.siteId)||'';

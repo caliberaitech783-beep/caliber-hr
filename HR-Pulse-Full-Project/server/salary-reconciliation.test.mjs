@@ -101,6 +101,7 @@ function service(pool, calls = {}) {
   return createSalaryReconciliation(pool, {now: () => NOW, syncKey: KEY, log: () => {},
     sheet: async (site, month, scheme) => { calls.sheets = (calls.sheets || 0) + 1; const lines = sheets[site + '|' + month]; return scheme === 'HPC' && lines ? {run: {status: 'approved'}, lines} : {}; },
     roster: async (profile, site, month) => { calls.roster = [...(calls.roster || []), profile.actor + ':' + site + ':' + month]; return {state: calls.state || {roster1: {by: 'hr'}, roster2: {by: 'hr'}}, locked: Boolean(calls.locked), people: [rosterLine(1, 'Stays'), rosterLine(11, 'New Joiner'), rosterLine(12, 'Came In')]}; },
+    rosterStates: async (profile, month) => { calls.lists = (calls.lists || 0) + 1; return calls.list ? calls.list(profile, month) : {sites: []}; },
     people: async () => ({people, sites: [{id: 's-dhop', code: 'WCL-DHOPTALA'}, {id: 's-sasti', code: 'WCL-SASTI'}], byId: new Map(people.map(p => [p.id, p]))})});
 }
 const refused = (work, pattern, status) => assert.rejects(work, error => { assert.match(error.message, pattern); if (status) assert.equal(error.status, status); return true; });
@@ -189,4 +190,25 @@ test('a site is cleared by its HR, sent, and passed only by the RHR of its regio
 test('no saved sheet of last month: nothing to compare with', async () => {
   const s = service(standIn());
   await refused(s.salaryReconciliation(P('mohitchadda', 'WCL-SASTI'), q('month=2026-12&site=WCL-MAJRI')), /No salary sheet of Majri OB is saved/, 409);
+});
+
+test('a roster that is not final is refused from Pulse-II\'s light list, before any sheet or roster is read', async () => {
+  const pool = standIn(), calls = {}, s = service(pool, calls), hr = P('sitehr', 'WCL-DHOPTALA'), ask = () => s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA&fresh=1'));
+  // Pulse-II names the mine its own way.
+  calls.list = async () => ({sites: [{site: 'Sasti OC', roster1: {by: 'x'}, roster2: {by: 'x'}}, {site: 'Dhoptala OC (2nd)', roster1: {by: 'x'}, roster2: null, lockedAt: null}]});
+  await refused(ask(), /Dhoptala OB 2nd for Dec 2026 is not final yet: Roster 2 \(other staff\) is not marked final/, 409);
+  assert.deepEqual([calls.lists, calls.sheets || 0, (calls.roster || []).length], [1, 0, 0]);
+  // Not signed in to Pulse-II: said at once, nothing else read.
+  calls.list = async () => { throw Object.assign(new Error('Open Pulse-II once and sign in, then come back and press Refresh.'), {status: 403}); };
+  await refused(ask(), /Open Pulse-II once and sign in/, 403);
+  assert.deepEqual([calls.sheets || 0, (calls.roster || []).length], [0, 0]);
+  // The list says final (or locked): the site is worked out as before.
+  calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: null, roster2: null, lockedAt: '2027-01-03T00:00:00Z'}]});
+  assert.equal((await ask()).summary.dropped, 1);
+  // The list cannot be read, or does not hold the site: it decides nothing, the roster itself is asked.
+  calls.list = async () => { throw Object.assign(new Error('Pulse-II did not answer in time.'), {status: 503}); };
+  assert.equal((await ask()).summary.dropped, 1);
+  calls.list = async () => ({sites: [{site: 'Sasti OC', roster1: null, roster2: null}]});
+  calls.state = {roster1: null, roster2: {by: 'hr'}};
+  await refused(ask(), /Roster 1 \(drivers \/ operators\) is not marked final/, 409);
 });
