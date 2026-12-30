@@ -123,7 +123,7 @@ export const STARTING_ROLES = Object.freeze([
       'Employee Directory': 1, 'Attendance Management': 2, [k('Payroll Management', 'Loan and Advances')]: 1, 'Calendar': 1,
       'Approval Management': 2, 'Asset Management': 1, 'Reports & MIS': 1})},
   {name: 'Payroll', description: 'Payroll pages to edit; attendance and employees to view.',
-    access: build(0, {'Payroll Management': 2, 'Attendance Management': 1, [k('Employee Master', 'Employee Master')]: 1, 'Employee Directory': 1,
+    access: build(0, {'Payroll Management': 2, 'Attendance Management': 1, [k('Employee Master', 'Employee Master')]: 1, [k('Employee Master', 'Employee Separation')]: 2, 'Employee Directory': 1,
       'Dashboard': 1, 'Other Masters': 1, [k('Other Masters', 'Salary Head Master')]: 2, 'Task Management': 2, 'Reports & MIS': 1})},
 ]);
 /* The Driver Trainer login type (owner, 24 Dec 2026; login-types.mjs): fixed, never a role template. */

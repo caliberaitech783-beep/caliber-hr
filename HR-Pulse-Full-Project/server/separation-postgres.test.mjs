@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createSeparations} from './separation.mjs';
+import {seedUserAccess} from './user-access.mjs';
+import {keyOf} from './user-access-catalog.mjs';
 import {separationMarks, separationApproved} from './separation-marks.mjs';
 
 /* Employee Separation (owner, 30 Dec 2026) on a real PostgreSQL (CI's disposable service, never production): an Excel and a
@@ -163,6 +165,29 @@ export async function separationScenario(pool) {
   assert.equal((await act(junior, {action: 'cancel', id: d2.id})).deleted, true);
 }
 
+/** The one-time opening of the page to the roles already kept (user-access.mjs). */
+export async function separationRolesScenario(pool) {
+  await pool.query(`CREATE TABLE hr_schema_marks(name text PRIMARY KEY,done_at timestamptz NOT NULL DEFAULT now());CREATE TABLE IF NOT EXISTS hr_audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,actor text NOT NULL,action text NOT NULL,kind text NOT NULL,
+     record_id uuid,detail jsonb NOT NULL DEFAULT '{}',created_at timestamptz NOT NULL DEFAULT now())`);
+  await pool.query(await readFile(new URL('./user-access-schema.sql', import.meta.url), 'utf8'));
+  const key = keyOf('Employee Master', 'Employee Separation'), other = keyOf('Employee Master', 'Employee Transfer');
+  const add = (name, access) => pool.query('INSERT INTO hr_user_access_roles(name,access) VALUES($1,$2)', [name, JSON.stringify(access)]);
+  await add('Site HR', {[other]: {lv: 1}}); await add('Own role', {}); await add('Head', {[key]: {lv: 2, del: true, exp: true, imp: true}});
+  await pool.query('UPDATE hr_user_access_settings SET seeded=true');
+  await seedUserAccess(pool);
+  const roles = async () => Object.fromEntries((await pool.query('SELECT name,access,version FROM hr_user_access_roles')).rows.map(r => [r.name, r]));
+  let now = await roles();
+  assert.deepEqual([now['Site HR'].access, now['Site HR'].version], [{[other]: {lv: 1}, [key]: {lv: 2, del: false, exp: true, imp: false}}, 2]);
+  assert.equal(now['Own role'].access[key].lv, 2);
+  assert.deepEqual([now.Head.access[key].del, now.Head.version], [true, 1], 'a role that already edits is not touched');
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE action='SET_ACCESS_ROLE'")).rows[0].n, 2);
+  // A manager closes it for one role: the next start leaves that alone.
+  await pool.query("UPDATE hr_user_access_roles SET access=access||jsonb_build_object($1::text,'{\"lv\":0}'::jsonb) WHERE name='Own role'", [key]);
+  await seedUserAccess(pool);
+  now = await roles();
+  assert.equal(now['Own role'].access[key].lv, 0);
+}
+
 test('employee separation on PostgreSQL: approvals, exit date, F&F, inactive', {skip: process.env.HR_QUERY_TEST_DATABASE !== 'true', timeout: 60000}, async () => {
   assert.equal(process.env.PGDATABASE, 'hr_query_test');
   const {default: pg} = await import('pg');
@@ -170,6 +195,7 @@ test('employee separation on PostgreSQL: approvals, exit date, F&F, inactive', {
   try {
     await pool.query('DROP SCHEMA IF EXISTS separation_test CASCADE;CREATE SCHEMA separation_test');
     await separationScenario(pool);
+    await separationRolesScenario(pool);
   } finally {
     await pool.query('DROP SCHEMA IF EXISTS separation_test CASCADE').catch(() => {});
     await pool.end();

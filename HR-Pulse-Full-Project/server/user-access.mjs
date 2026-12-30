@@ -27,7 +27,7 @@ import {SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {modules} from './modules.mjs';
 import {queueTelegram} from './telegram.mjs';
 import {KIND_NAMES, LOGIN_KINDS, asKind, pulseKindOf} from './login-types.mjs';
-import {CATALOG, DRIVER_TRAINER_ACCESS, FIXED, KEYS, LEVELS, STARTING_ROLES, cleanAccess, effective, labelOf, refusal, routeNeed, sameCell} from './user-access-catalog.mjs';
+import {CATALOG, DRIVER_TRAINER_ACCESS, FIXED, KEYS, LEVELS, STARTING_ROLES, cleanAccess, effective, keyOf, labelOf, refusal, routeNeed, sameCell} from './user-access-catalog.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const lower = value => String(value ?? '').trim().toLowerCase();
@@ -52,11 +52,25 @@ export function changes(before, after) {
 
 export async function seedUserAccess(db) {
   const {rows} = await db.query('SELECT seeded FROM hr_user_access_settings WHERE id');
-  if (rows[0]?.seeded) return;
+  if (rows[0]?.seeded) return openSeparationToRoles(db);
   for (const role of STARTING_ROLES) await db.query('INSERT INTO hr_user_access_roles(name,description,access,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [role.name, role.description, JSON.stringify(role.access), 'system']);
   // Every HR login known so far is an existing login: "new logins need a role" never catches it.
   await db.query('INSERT INTO hr_user_access_logins(actor) SELECT actor FROM hr_task_people ON CONFLICT DO NOTHING').catch(() => {});
   await db.query('UPDATE hr_user_access_settings SET seeded=true WHERE id');
+  await openSeparationToRoles(db);
+}
+
+/* Owner, 30 Dec 2026: "give Employee Separation access to all HR roles". Once for the roles kept in the database, which do not
+   take a new page by themselves: Edit with Print / Export, nothing else of the role changed. The mark and the change are one
+   statement, so a second server or a later start never does it again, and a manager's later choice stands. */
+export const SEPARATION_ROLES_MARK = 'user-access-separation-roles';
+const SEPARATION = keyOf('Employee Master', 'Employee Separation');
+async function openSeparationToRoles(db) {
+  const {rows} = await db.query(`WITH mark AS (INSERT INTO hr_schema_marks(name) VALUES($1) ON CONFLICT DO NOTHING RETURNING name)
+    UPDATE hr_user_access_roles SET access=access||jsonb_build_object($2::text,$3::jsonb),version=version+1,updated_by='system',updated_at=now()
+    WHERE EXISTS(SELECT 1 FROM mark) AND coalesce((access->$2::text->>'lv')::int,0)<2 RETURNING name`, [SEPARATION_ROLES_MARK, SEPARATION, JSON.stringify({lv: 2, del: false, exp: true, imp: false})]);
+  for (const {name} of rows) await db.query("INSERT INTO hr_audit(actor,action,kind,detail) VALUES('system','SET_ACCESS_ROLE','userAccess',$1)",
+    [JSON.stringify({role: name, reason: 'Employee Separation opened to every HR role (owner, 30 Dec 2026)', changes: ['Employee Master › Employee Separation: Edit']})]);
 }
 
 export function createUserAccess(pool, {now = Date.now, notify = queueTelegram} = {}) {

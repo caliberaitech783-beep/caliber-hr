@@ -56,6 +56,8 @@ test('the catalogue: every line once, the fixed lists never kept, the starting r
   assert.equal(site[keyOf('Payroll Management', 'Payroll Processing')].lv, 0);
   assert.equal(site[keyOf('Employee Master', 'Trial Form')].lv, 2);
   assert.ok(CATALOG.every(m => m.label));
+  // Owner, 30 Dec 2026: every HR role opens Employee Separation to edit.
+  for (const role of STARTING_ROLES) assert.equal(role.access[keyOf('Employee Master', 'Employee Separation')].lv, 2, role.name);
 });
 test('a cell: Delete and Import only with Edit, Print / Export only with access', () => {
   assert.deepEqual(cell({lv: 1, del: true, imp: true}), {lv: 1, del: false, exp: true, imp: false});
