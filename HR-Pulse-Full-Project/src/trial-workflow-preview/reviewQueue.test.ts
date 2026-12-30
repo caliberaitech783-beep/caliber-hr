@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {approvalStage,isClearedForJoining,normalizeTrialApproval,type History} from './records';
+import {approvalStage,awaitsJoining,isCleared,isClearedForJoining,normalizeTrialApproval,type History} from './records';
 import {mergeReviewed,reviewTrial,type ReviewRecord} from './reviewQueue';
 import {overviewTable,detailView} from './views';
 it('shows Joined and removes Step 2 in both views after server sync, despite different UUIDs',()=>{
@@ -9,6 +9,9 @@ it('shows Joined and removes Step 2 in both views after server sync, despite dif
  const merged=mergeReviewed(local,remote);
  expect(merged.id).toBe('browser-trial-id');
  expect(isClearedForJoining(merged)).toBe(false);
+ // Owner, 29 Dec 2026: cleared is off All candidates; only one not joined yet is on the Cleared tab.
+ expect([isCleared(local),awaitsJoining(local)]).toEqual([true,true]);
+ expect([isCleared(merged),awaitsJoining(merged)]).toEqual([true,false]);
  for(const html of [overviewTable([merged],true),detailView(merged,'hr',true)]){
   expect(html).toContain('Joined · EMP-1');
   expect(html).not.toContain('Open Step 2');

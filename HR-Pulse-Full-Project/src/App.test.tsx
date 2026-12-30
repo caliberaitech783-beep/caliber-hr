@@ -94,8 +94,11 @@ it('finds candidates saved under the original sign-in and current HR account key
  const preview=container.querySelector('[aria-label="Trial workflow local preview"]')!.shadowRoot!;
  await waitFor(()=>expect(preview.querySelector('#v-aadhaar')).not.toHaveAttribute('hidden'));
  fireEvent.click(preview.querySelector('[data-tab="overview"]')!);
- expect(preview.querySelector('#ovList')).toHaveTextContent(trial.name);
+ expect(preview.querySelector('#ovList')).not.toHaveTextContent(trial.name);   // cleared by the Directors: on the Cleared tab
  expect(preview.querySelector('#ovList')).toHaveTextContent(failed.name);
+ fireEvent.click(preview.querySelector('[data-tab="cleared"]')!);
+ expect(preview.querySelector('#ovList')).toHaveTextContent(trial.name);
+ expect(preview.querySelector('#ovList')).not.toHaveTextContent(failed.name);
  expect(preview.querySelector('#ovList')).not.toHaveTextContent(other.name);
  expect(preview.querySelectorAll('#ovList [data-open="passed"]')).toHaveLength(1);
  fireEvent.click(preview.querySelector('[data-stage="done"]')!);

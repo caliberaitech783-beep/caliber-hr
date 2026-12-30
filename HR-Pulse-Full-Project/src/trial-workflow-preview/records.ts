@@ -68,6 +68,10 @@ export const normalizeTrialApproval=(row:Trial):Trial=>row.outcome&&row.result==
   ?{...row,stage:approvalStage(row.history,row.outcome.at)}:row;
 export const isClearedForJoining = (row: Trial): row is Trial & {stage: 'done'; result: 'PASS'; outcome: NonNullable<Trial['outcome']>} =>
   !row.joined && row.stage === 'done' && row.result === 'PASS' && approvalStage(row.history,row.outcome?.at)==='done' && (row.outcome?.post === 'Driver' || row.outcome?.post === 'Operator');
+/* Owner, 29 Dec 2026: "if the trial form is completed and he is approved finally by the director, that should not be shown in
+ * the trial form approval list". Cleared by the Directors: off All candidates. Not joined yet: on the Cleared tab. */
+export const isCleared = (row: Trial) => row.stage === 'done' && row.result === 'PASS';
+export const awaitsJoining = (row: Trial) => isCleared(row) && !row.joined;
 export const post = (value: string): Post => value === 'Operator' ? 'Operator' : 'Driver';
 export const equipment = (row: Candidate) => row.vehicles.map(item => item === 'Other' ? row.otherVehicle || item : item).join(', ');
 export const status = (row: Trial) => row.joined ? `Joined${row.joined.employeeCode?' · '+row.joined.employeeCode:''}` : row.stage === 'done'
