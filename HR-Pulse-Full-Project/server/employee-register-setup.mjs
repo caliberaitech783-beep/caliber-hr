@@ -4,7 +4,13 @@ import {createEmployeeMasterRegister} from './employee-master-register.mjs';
 const readinessSql=`SELECT
   to_regprocedure('public.hr_employee_register_visible(text,text,jsonb)') IS NOT NULL AS predicate_ready,
   EXISTS(SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('public.hr_employee_register_visible_number')
-    AND indisvalid AND indisready) AS index_ready`;
+    AND indisvalid AND indisready) AS index_ready,
+  (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure('public.hr_employee_register_visible(text,text,jsonb)')) AS source`;
+
+const schemaSql=()=>readFile(new URL('./employee-register-query-schema.sql',import.meta.url),'utf8');
+const plain=text=>String(text??'').replace(/\s+/g,' ').trim();
+/** The rule of hr_employee_register_visible as the schema file has it now. */
+export const predicateBody=sql=>plain(sql.slice(sql.indexOf('$predicate$')+11,sql.lastIndexOf('$predicate$')));
 
 // Concurrent index creation is outside a transaction. A dedicated connection
 // keeps its longer DDL timeout separate from the unchanged 5-second API limit.
@@ -13,14 +19,16 @@ export async function ensureEmployeeRegisterQuery(pool) {
   const query=(text,values)=>db.query({text,values,query_timeout:65000});
   let settings,locked=false;
   try {
-    const ready=async()=>{const {rows:[state]}=await query(readinessSql);return state.predicate_ready&&state.index_ready;};
+    // A rule that differs from the schema file (a release changed who is listed) is replaced and its index rebuilt:
+    // an index keeps the entries of the rule it was built with.
+    const sql=await schemaSql(),wanted=predicateBody(sql);
+    const ready=async()=>{const {rows:[state]}=await query(readinessSql);return state.predicate_ready&&state.index_ready&&plain(state.source)===wanted;};
     if(await ready())return;
     settings=(await query("SELECT current_setting('statement_timeout') AS statement_timeout,current_setting('lock_timeout') AS lock_timeout")).rows[0];
     await query("SELECT set_config('statement_timeout','60s',false),set_config('lock_timeout','5s',false)");
     await query("SELECT pg_advisory_lock(hashtext('hr-employee-register-query-v1'))");
     locked=true;
     if(await ready())return;
-    const sql=await readFile(new URL('./employee-register-query-schema.sql',import.meta.url),'utf8');
     const indexStart=sql.indexOf('CREATE INDEX CONCURRENTLY');
     if(indexStart<0)throw new Error('Employee register index migration is incomplete');
     await query(sql.slice(0,indexStart));

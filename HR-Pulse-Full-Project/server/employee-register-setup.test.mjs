@@ -1,14 +1,33 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery} from './employee-register-setup.mjs';
+import {readFile} from 'node:fs/promises';
+import {ensureEmployeeRegisterQuery,verifyEmployeeRegisterQuery,predicateBody} from './employee-register-setup.mjs';
+
+const source=predicateBody(await readFile(new URL('./employee-register-query-schema.sql',import.meta.url),'utf8'));
 
 test('normal restarts reuse the valid function and index without rebuilding or changing timeouts',async()=>{
   const calls=[];let released=false;
   await ensureEmployeeRegisterQuery({connect:async()=>({
-    query:async query=>{calls.push(query.text);return {rows:[{predicate_ready:true,index_ready:true}]};},
+    query:async query=>{calls.push(query.text);return {rows:[{predicate_ready:true,index_ready:true,source:'\r\n'+source.replace(/ /g,'\n  ')}]};},
     release:()=>{released=true;},
   })});
   assert.equal(calls.length,1);assert(released);
+});
+
+test('a rule that differs from the schema file is replaced and its index rebuilt (30 Dec 2026: Gauri Pauni Joining Form lines shown)',async()=>{
+  assert.doesNotMatch(source,/GOURI POUNI/);
+  const calls=[];let replaced=false;
+  await ensureEmployeeRegisterQuery({connect:async()=>({
+    query:async query=>{
+      calls.push(query.text);
+      if(query.text.includes('to_regprocedure'))return {rows:[{predicate_ready:true,index_ready:true,source:replaced?source:source+" AND NOT (site_code='WCL-GAURI')"}]};
+      if(query.text.includes('current_setting'))return {rows:[{statement_timeout:'5s',lock_timeout:'0'}]};
+      if(query.text.includes('CREATE OR REPLACE FUNCTION'))replaced=true;
+      return {rows:[]};
+    },release:()=>{},
+  })});
+  const at=start=>calls.findIndex(text=>text.includes(start));
+  assert(at('CREATE OR REPLACE FUNCTION')>0&&at('CREATE OR REPLACE FUNCTION')<at('DROP INDEX CONCURRENTLY')&&at('DROP INDEX CONCURRENTLY')<at('CREATE INDEX CONCURRENTLY'));
 });
 
 test('an interrupted index is repaired outside a transaction and client settings are restored',async()=>{
@@ -16,7 +35,7 @@ test('an interrupted index is repaired outside a transaction and client settings
   await ensureEmployeeRegisterQuery({connect:async()=>({
     query:async query=>{
       calls.push(query);
-      if(query.text.includes('to_regprocedure'))return {rows:[{predicate_ready:true,index_ready:++checks===3}]};
+      if(query.text.includes('to_regprocedure'))return {rows:[{predicate_ready:true,index_ready:++checks===3,source}]};
       if(query.text.includes('current_setting'))return {rows:[{statement_timeout:'5s',lock_timeout:'0'}]};
       return {rows:[]};
     },release:broken=>{released=broken;},
