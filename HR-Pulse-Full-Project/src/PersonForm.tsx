@@ -214,6 +214,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
           {!off&&<button type="button" onClick={()=>{set(field,was);setDesOpen(false);setDesWhy('');setDesText('');}}>Cancel designation change</button>}</>}
         {moved&&desStop?<em className="bad">{desStop}</em>:moved?<em className="chg">Changed · was {was||'blank'} · reason: {desReason}. {changed.length===1?'Needs only the RHR\'s OTP.':'Waits with the other boxes of this change.'}</em>
           :<em>Locked: this employee joined through the joining form. Changed only here, with a reason, and saved only after the RHR's OTP.</em>}
+        {/* Owner, 30 Dec 2026: "allow the driver or operator designation change with RHR OTP". The licence is asked after the OTP. */}
         {moved&&!view.licence&&/driver|operator/i.test(value)&&<em className="warn">A driver's or operator's designation. Once the RHR's OTP saves it, attendance comes from the trip card and the driving licence and its scan become mandatory: enter them on this form right after the OTP.</em>}
       </div>;
     }
