@@ -75,3 +75,5 @@ th.ba-num,td.ba-num:last-child,.ba-total td.ba-num{text-align:right}
 .bc-filters .bc-grow{flex:1 1 240px}
 .bc-table{min-width:1040px}
 .bc-table .ba-link{text-align:left;white-space:normal}
+/* The line under the bank boxes of the joining form (EmployeeLocation.tsx). */
+.joining-bank-note{margin:12px 0 0;padding:9px 12px;border-radius:10px;background:#f6f3fb;border:1px solid #e3dcf2;color:#4a4560;font-size:13.5px;line-height:1.45}
