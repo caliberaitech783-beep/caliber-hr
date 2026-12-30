@@ -14,6 +14,7 @@ import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
 import EmployeeView,{type ViewBlock} from './EmployeeView';
+import BankAccounts from './BankAccounts';
 import {ConsentCell,useConsents} from './LicenceConsent';
 import './employee-master.css';
 
@@ -32,6 +33,9 @@ const bankColumns = [
   ['bankName','Bank Name',28],['ifscCode','IFSC Code',18],['accountNo','Account No',22],['branch','Branch',28],
 ] as const;
 const aFormColumn = ['aFormNo','A-Form No',18] as const;
+/* The number of bank accounts on record for the person (owner, 30 Dec 2026): the Bank accounts list, and the bank on record when the
+   list does not hold it yet. Shown only, on Bank Details; the Bank accounts button of the line opens them. */
+const bankAccountsColumn = ['bankAccounts','Bank accounts',16] as const;
 /* Working Hours (owner, 28 Nov 2026) is shown and downloaded with the register. It is not one of `columns`, which is
    also the layout of the register's own Excel import. */
 const workingHoursColumn = ['workingHours','Working Hours',16] as const;
@@ -46,9 +50,9 @@ const registerColumns = [columns[0],aFormColumn,...columns.slice(1),employeeStat
 const employeeTableColumns = [
   ...registerColumns,['salaryScheme','Salary Scheme',22],['skill','Skill',18],
   ['monthlyGrossSalary','Monthly Gross Salary',22],['fixedSalary','Non-HPC Fixed Salary',23],
-  ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],
+  ['accountNo','Bank Account No',22],bankColumns[0],bankColumns[1],bankColumns[3],bankAccountsColumn,
 ] as const;
-type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff' | 'employeeStatus', string> & {id:string;source?:'joining'|'trial'};
+type Employee = Record<typeof columns[number][0] | typeof bankColumns[number][0] | 'aFormNo' | 'workingHours' | 'accommodation' | 'messPlan' | 'weeklyOff' | 'employeeStatus' | 'bankAccounts', string> & {id:string;source?:'joining'|'trial'};
 type EmployeeRow = Employee & {salaryScheme?:string;skill?:string;monthlyGrossSalary?:number|null;fixedSalary?:number|null;sourceValues?:Record<string,string>;
   /** How many different values the line holds for a merged column (two workbooks, two Aadhaar numbers): HR keeps one in Edit. */
   sourceMulti?:Record<string,number>};
@@ -61,6 +65,7 @@ type Register = {
   canDelete?:boolean;
   /** False when the automatic Employee Status was not read in time: the column then says "Not read". */
   employeeStatusRead?:boolean;
+  bankAccountsRead?:boolean;
   /** Each Status of the site and search with its count (the chips); '-' is a line with none. */
   statuses?:{key:string;label:string;count:number}[];
   /** The two Employee Status chips, Leave and Inactive, with their counts; absent when the status was not read. */
@@ -138,6 +143,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
      box that is open, and the OTP requests of this login that still wait. */
   const [ticked,setTicked] = useState<Map<string,Employee>>(new Map());
   const [deleting,setDeleting] = useState<{ids:string[];batch?:DeleteBatch}>();
+  const [banking,setBanking] = useState<Employee>();
   const [waitingDeletes,setWaitingDeletes] = useState<DeleteBatch[]>([]);
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
@@ -253,7 +259,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     'Joining & Personal Details':new Set(['employeeId','aFormNo','name','contact','email','status','employeeStatus']),
     'Job & Posting Details':new Set(['region','site','department','designation','category','reportingTo','workingHours','weeklyOff']),
     'Salary Details':new Set(['salaryScheme','skill','monthlyGrossSalary','fixedSalary','accommodation','messPlan']),
-    'Bank Details':new Set(['aFormNo','accountNo','bankName','ifscCode','branch']),
+    'Bank Details':new Set(['aFormNo','accountNo','bankName','ifscCode','branch','bankAccounts']),
   };
   const identityKeys=new Set(['employeeId','name']);
   const activeColumns=employeeTableColumns.filter(([key])=>identityKeys.has(key)||sectionFixedKeys[employeeSection]?.has(key));
@@ -319,7 +325,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     ...(ticked.size?[{key:'ticked',label:`Only the ticked lines: ${ticked.size.toLocaleString('en-IN')}`,read:()=>(narrowed?readSites():readEvery()).then(rows=>rows.filter(row=>ticked.has(row.id)))}]:[]),
   ];
   const done = (text:string)=>{setError('');setMessage(text);setRevision(value=>value+1);};
-  const columnKind = (key:string)=>/^(employeeId|aFormNo|contact|accountNo|ifscCode|monthlyGrossSalary|fixedSalary)$/.test(key)?' em-num':'';
+  const columnKind = (key:string)=>/^(employeeId|aFormNo|contact|accountNo|ifscCode|monthlyGrossSalary|fixedSalary|bankAccounts)$/.test(key)?' em-num':'';
   // The tick boxes of Delete permanently: on Employee Master's own lines, never on a trial line or the Assets section.
   const tickable=canDelete&&!assetsOpen;
   const pageTickable=tickable?shownRows.filter(row=>row.source!=='trial'):[];
@@ -406,6 +412,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       {!assetsOpen&&!!total&&!filled&&<button type="button" className="em-link" disabled={counting} onClick={()=>void countFilled()}>{counting?'Counting…':'Count filled'}</button>}
       {!assetsOpen&&!!total&&<span className="em-count">Showing <b>{(first+1).toLocaleString('en-IN')}–{Math.min(first+pageSize,total).toLocaleString('en-IN')}</b> of <b>{total.toLocaleString('en-IN')}</b></span>}
     </form>}
+    {data?.bankAccountsRead===false&&employeeSection===BANK_TAB&&<p role="status" aria-label="Bank accounts count" className="em-note warn"><span>The number of bank accounts could not be read just now, so its column says "Not read". Open the page again in a minute.</span></p>}
     {data?.employeeStatusRead===false&&employeeSection==='Joining & Personal Details'&&<p role="status" aria-label="Employee Status" className="em-note warn"><span>The Employee Status was not read in time, so its column says "Not read". It is being read now: open the page again in a minute.</span></p>}
     {canDelete&&waitingDeletes.map(batch=><p key={batch.id} role="status" className="em-note warn"><span><KeyRound aria-hidden="true"/> A delete OTP is waiting: {batch.rows.length} {batch.rows.length===1?'employee':'employees'} ({batch.rows.slice(0,3).map(row=>row.code||row.name).join(', ')}{batch.rows.length>3?'…':''}), sent to {batch.sentTo.join(' / ')}.</span>
       <button type="button" className="em-link" onClick={()=>setDeleting({ids:[],batch})}>Enter OTP</button></p>)}
@@ -457,6 +464,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
                 dialogButton.current = event.currentTarget;
                 setSelected(row);
               }}>View</button>}
+              {/* Bank accounts (30 Dec 2026): several accounts, one Active for salary; opened on the Bank Details tab. */}
+              {employeeSection===BANK_TAB&&row.source!=='trial'&&<button type="button" className="em-bank" aria-label={`Bank accounts of ${row.name}`} onClick={event=>{
+                dialogButton.current = event.currentTarget;
+                setBanking(row);
+              }}>Bank accounts</button>}
               <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} disabled title="Use HR Analytics with RHR OTP">Edit</button>
               {tickable&&row.source!=='trial'&&<button type="button" className="em-delete" aria-label={`Delete ${row.name} permanently`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
@@ -482,6 +494,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {selected && <EmployeeView key={selected.id} employee={selected} blocks={viewBlocks(selected)}
       tone={statusTone(selected.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
       onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}}/>}
+    {banking && <BankAccounts key={banking.id} grant={grant} person={banking.id} onClose={changed=>{
+      setBanking(undefined);
+      dialogButton.current?.focus?.();
+      if(changed)setRevision(value=>value+1);
+    }}/>}
     {deleting && <EmployeeDelete key={deleting.batch?.id||deleting.ids.join(',')} grant={grant} ids={deleting.ids} batch={deleting.batch}
       onClose={()=>{setDeleting(undefined);setRevision(value=>value+1);}}
       onDone={(text,deleted)=>{

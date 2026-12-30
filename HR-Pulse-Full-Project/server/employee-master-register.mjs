@@ -62,6 +62,21 @@ export function reportBankDetails(data={}) {
   return result;
 }
 
+/* Bank accounts (owner, 30 Dec 2026: "the old bank also should be there, but it should be inactive and new bank should be
+   active"; docs/Bank-Accounts-Preview.html, "Yes, build it"): once an account no. is on record, a bank box that holds a
+   value is changed only under Bank accounts (bank-accounts.mjs, the Site HR's and the RHR's OTP). A blank box is still filled
+   by every route, so a first entry and a missing branch are entered as before. */
+export const BANK_FIELDS = Object.freeze(['bankName','ifscCode','accountNo','branch']);
+export const BANK_LOCK = 'The bank on record is changed under Bank accounts (Employee Master › Bank Details), with the Site HR\'s and the RHR\'s OTP. A blank bank box can still be filled here.';
+const bankWord = value => String(value??'').replace(/\s+/g,' ').trim().toUpperCase();
+/** before: the bank as shown now ({bankName,ifscCode,accountNo,branch}); changes: the same keys to write. '' or the reason. */
+export function bankLockProblem(before={}, changes={}) {
+  if (!bankWord(before?.accountNo)) return '';
+  return BANK_FIELDS.some(field=>changes[field]!==undefined && bankWord(before[field]) && bankWord(changes[field])!==bankWord(before[field])) ? BANK_LOCK : '';
+}
+/** The bank boxes Edit shows read only: those that hold a value, once an account no. is on record. */
+export const bankLocks = bank => bankWord(bank?.accountNo) ? Object.fromEntries(BANK_FIELDS.filter(field=>bankWord(bank?.[field])).map(field=>[field,BANK_LOCK])) : {};
+
 const salaryLabels = new Map([
   ...SALARY_SCHEME_KEYS.map(key=>[key,'salaryScheme']),
   ['SKILL','skill'], ['SKILLS','skill'], ['SKILLCATEGORY','skill'], ['SKILLLEVEL','skill'], ['SKILLTYPE','skill'],
@@ -540,6 +555,30 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
     for (const row of rows) row.employeeStatus=row.source==='trial'||LEFT_WORDS.test(String(row.status||'').trim())?'':all?(all.has(row.id)?statusWords(all.get(row.id)):''):'Not read';
     return Boolean(all);
   };
+  /* The number of bank accounts as a column (owner, 30 Dec 2026: "add a column of Employee Master for the number of accounts"): the
+     accounts of the Bank accounts list (hr_bank_accounts, by the list's own key: the employee number, else the line), and the bank
+     on record when the list does not hold it yet (the list takes it in only when the window is opened). So a person never opened
+     with a bank on record is 1, with none 0. A trial line has none. Not read: the column says so, never a guess. */
+  const withBankAccounts=async rows=>{
+    const keyOf=row=>{const number=employeeNumber(row.employeeId);return number?'n:'+number:'id:'+row.id;};
+    const mine=rows.filter(row=>row.source!=='trial');
+    for (const row of rows) row.bankAccounts='';
+    if (!mine.length) return true;
+    let listed;
+    try {
+      listed=new Map((await pool.query(`SELECT person_key,array_agg(account_no) AS numbers FROM hr_bank_accounts
+        WHERE status='LISTED' AND person_key=ANY($1::text[]) GROUP BY person_key`,[[...new Set(mine.map(keyOf))]])).rows.map(row=>[row.person_key,row.numbers||[]]));
+    } catch (error) {
+      console.error('Bank accounts count not read:',error?.message||error);
+      for (const row of mine) row.bankAccounts='Not read';
+      return false;
+    }
+    for (const row of mine) {
+      const numbers=listed.get(keyOf(row))||[],onRecord=String(row.accountNo??'').replace(/[\s-]/g,'').toUpperCase();
+      row.bankAccounts=String(numbers.length+(onRecord&&!numbers.includes(onRecord)?1:0));
+    }
+    return true;
+  };
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -596,9 +635,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         // As the page: a fixed salary only on a Non-HPC line.
         const rows=formatRows(listing).map((row,index)=>withShown(row,listing.rows[index].data,listing.rows[index].joining_pay))
           .map(row=>salarySchemeCode(row.salaryScheme)==='FIX'?row:{...row,fixedSalary:null});
-        const employeeStatusRead=withEmployeeStatus(rows,reading);
+        const employeeStatusRead=withEmployeeStatus(rows,reading),bankAccountsRead=await withBankAccounts(rows);
         return {
-          complete:true,employeeStatusRead,
+          complete:true,employeeStatusRead,bankAccountsRead,
           rows,
           sourceColumns:employeeSourceColumns(sourceLabels(listing.rows)),
         };
@@ -639,9 +678,9 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         }));
       }
       for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
-      const employeeStatusRead=withEmployeeStatus(rows,reading);
+      const employeeStatusRead=withEmployeeStatus(rows,reading),bankAccountsRead=await withBankAccounts(rows);
       return {
-        rows,employeeStatusRead,
+        rows,employeeStatusRead,bankAccountsRead,
         // The page's own names too, so a column just imported shows before the kept names are read again.
         sourceColumns:employeeSourceColumns([...labels,...sourceLabels(listing.rows)]),
         total:Number(count.rows[0].total), page, pageSize,
@@ -672,7 +711,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           const sites = await formSites(pool,scope);
           return {name:row.name,version:row.version,siteCode:row.site_code||'',fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},
             sourceColumns:[],sourceValues:{},sites,canRemove:false,source:'joining',mandatory:EDIT_MANDATORY,
-            joined:{code:displayEmployeeId(row.code),status:row.status==='INACTIVE'?'LEFT':row.status,version:row.version},locked:{...JOINING_ONLY_LOCKS}};
+            joined:{code:displayEmployeeId(row.code),status:row.status==='INACTIVE'?'LEFT':row.status,version:row.version},locked:{...JOINING_ONLY_LOCKS,...bankLocks(fields)}};
         }
         const {aFormNo:_a,bankName:_b,ifscCode:_i,accountNo:_n,branch:_r,officeData:_o,...fields} = joined.rows[0].fields;
         return {name:joined.rows[0].name,fields:{...fields,employeeId:displayEmployeeId(fields.employeeId)},sources:[],source:'joining'};
@@ -697,7 +736,8 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         if(!fields.contact&&fallback.contact)fields.contact=fallback.contact;
         if(!fields.email&&fallback.email)fields.email=fallback.email;
         return {name,version:entry.version,siteCode:entry.siteCode,fields,sourceColumns,sourceValues,...(sourceMulti?{sourceMulti}:{}),sites,canRemove:false,mandatory:EDIT_MANDATORY,
-          ...(joined?{joined:{...joinedNote,version:joined.version},locked:{...EDIT_LOCKS}}:{})};
+          ...(joined?{joined:{...joinedNote,version:joined.version},locked:{...EDIT_LOCKS,...bankLocks(reportBankDetails(data))}}
+            :Object.keys(bankLocks(reportBankDetails(data))).length?{locked:bankLocks(reportBankDetails(data))}:{})};
       }
       const {officeData:_o,sourceOverrides:_s,...fields} = mergedData(entry.fields??{},joined);
       fields.employeeId=displayEmployeeId(fields.employeeId);
@@ -726,6 +766,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           if (form.version!==input.version) throw fail('The joining form of this employee changed while you were editing. Close and reopen Edit before saving.',409);
           if (Object.keys(sourceChanges).length) throw fail(NO_LINE,409);
           const office = {}, extra = {};
+          { const lock=bankLockProblem(form.data,changes); if (lock) throw fail(lock,409); }
           if (siteCode!==undefined && siteCode!==form.site_code) extra.siteCode=siteCode;
           for (const [field,value] of Object.entries(changes)) {
             if (String(value)===String(field==='employeeId'?displayEmployeeId(form.data?.[field]):form.data?.[field]??'')) continue;
@@ -745,6 +786,10 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
         // A line listed with a joined employee (JOINED_WRITES): its joining form's details are saved on the joining form.
         const joined = (await joinedMatches(db,[id])).get(String(id));
         const joinedOffice = {}, joinedExtra = {};
+        // The bank on record (as Bank Details shows it) is changed only under Bank accounts; a workbook's bank column too.
+        { const shownBank=reportBankDetails(mergedData(entry.data,joined));
+          const lock=bankLockProblem(shownBank,{...changes,...Object.fromEntries(Object.entries(sourceChanges).map(([key,value])=>[bankField(key),value]).filter(([field])=>BANK_FIELDS.includes(field)))});
+          if (lock) throw fail(lock,409); }
         if (joined) {
           if (input.joinedVersion!==joined.version) throw fail('The joining form of this employee changed while you were editing. Close and reopen Edit before saving.',409);
           // What the form holds is saved on the form (the list shows the form's); what it leaves blank is the line's.
@@ -891,6 +936,10 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
           const employee=matches[0],listed=listedWith.get(String(employee.id));
           if(entry.name&&!samePerson(employee.name,entry.name)&&!(listed&&samePerson(listed.data?.name,entry.name)))throw fail(`Bank Details row ${entry.row}: Name does not match Employee ID ${entry.employeeId}.`,409);
           const bank={aFormNo:entry.aFormNo,bankName:entry.bankName,ifscCode:entry.ifscCode,accountNo:entry.accountNo,branch:entry.branch};
+          // A bank on record is changed only under Bank accounts: the file fills blank boxes; a value sent back as saved is no change.
+          { const onRecord=listed?listed.data:reportBankDetails((await db.query('SELECT data FROM hr_employee_master_register WHERE id=$1',[employee.id])).rows[0]?.data);
+            if(bankLockProblem(onRecord,Object.fromEntries(Object.entries(bank).filter(([field,value])=>BANK_FIELDS.includes(field)&&value))))
+              throw fail(`Bank Details row ${entry.row} (${entry.employeeId}): ${BANK_LOCK}`,409); }
           // A line listed with a joined employee shows the joining form's bank details: the file's are saved there (JOINED_WRITES).
           if(listed){
             const office=Object.fromEntries(Object.entries(bank).filter(([,value])=>value).map(([field,value])=>[JOINED_WRITES[field],value]));

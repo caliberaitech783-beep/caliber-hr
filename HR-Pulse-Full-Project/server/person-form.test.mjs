@@ -158,16 +158,20 @@ test('an Excel person: nothing is written before the OTP; the RHR sees last 4 on
   const {service,audits,updates,sent,otpOf,forgot}=fake();
   const view=await service.personForm(hr,get('l1'));
   assert.equal(view.person.source,'Excel import in HR');assert.equal(view.line,3);assert.equal(view.values.uan,'100200300400');assert.deepEqual(view.rhr,['Virat Singh']);assert.equal(view.waiting,null);
-  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,fields:{...view.values,designation:'VOLVO DRIVER',accountNo:'40123456780',pan:'abcps9999k',vtcNo:'VT/26/0412',vtcTill:'2028-01-31',refType:'Employee'}});
-  assert.deepEqual(kept.fields,['Designation','PAN','Account no.','VT certificate no.','VTC valid upto','Reference type']);
+  // 30 Dec 2026: the bank on record is read only on the form; it is changed under Bank accounts. A blank bank box is still filled.
+  assert.deepEqual(view.bankLocked,['bankName','ifscCode','accountNo']);
+  await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{...view.values,accountNo:'40123456780'}}),/changed under Bank accounts/);
+  await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{...view.values,bankName:'Other Bank'}}),/changed under Bank accounts/);
+  const kept=await service.personFormSave(hr,{person:'l1',line:3,form:null,send:true,designationReason:'Change of work',fields:{...view.values,designation:'VOLVO DRIVER',uan:'100200300499',branch:'Wani',pan:'abcps9999k',vtcNo:'VT/26/0412',vtcTill:'2028-01-31',refType:'Employee'}});
+  assert.deepEqual(kept.fields,['Designation','UAN','PAN','Branch','VT certificate no.','VTC valid upto','Reference type']);
   assert.equal(kept.waiting,true);assert.deepEqual(kept.batch.sentTo,['Virat Singh']);assert.equal(kept.batch.count,1);
   assert.equal(updates.length,0,'nothing in the Employee Master yet');assert.equal(forgot(),0);
   // Telegram: to the RHR of WCL, with the numbers by their last 4 characters.
   assert.deepEqual(sent[0].usernames,['viratsingh']);
   assert.match(sent[0].message,/1\. CMLL90011 · SAMPLE DRIVER · Majri OB/);
-  assert.match(sent[0].message,/Designation: TIPPER DRIVER → VOLVO DRIVER/);assert.match(sent[0].message,/Account no\.: ••••6789 → ••••6780/);assert.match(sent[0].message,/PAN: ••••234K → ••••999K/);
+  assert.match(sent[0].message,/Designation: TIPPER DRIVER → VOLVO DRIVER/);assert.match(sent[0].message,/UAN: ••••0400 → ••••0499/);assert.match(sent[0].message,/PAN: ••••234K → ••••999K/);
   assert.match(sent[0].message,/VTC valid upto: 30-06-2027 → 31-01-2028/);
-  assert.ok(!sent[0].message.includes('40123456780')&&!sent[0].message.includes('ABCPS9999K'));
+  assert.ok(!sent[0].message.includes('100200300499')&&!sent[0].message.includes('ABCPS9999K'));
   // The form now shows the change as waiting, with its OTP out.
   const shown=await service.personForm(hr,get('l1'));
   assert.equal(shown.waiting.values.designation,'VOLVO DRIVER');assert.equal(shown.waiting.batch.id,kept.batch.id);assert.equal(shown.values.designation,'TIPPER DRIVER');
@@ -177,12 +181,12 @@ test('an Excel person: nothing is written before the OTP; the RHR sees last 4 on
   await assert.rejects(service.personFormSave(other,{action:'verify',batch:kept.batch.id,otp:right}),/Only the person who asked, or the RHR/);
   const out=await service.personFormSave(virat,{action:'verify',batch:kept.batch.id,otp:right});
   assert.deepEqual(out,{saved:[{code:'CMLL90011',name:'SAMPLE DRIVER'}],refused:[]});
-  assert.deepEqual(updates[0],{designation:'VOLVO DRIVER',accountNo:'40123456780',sourceOverrides:{PANNO:'ABCPS9999K',VTCERTIFICATENO:'VT/26/0412',VTCDATETO:'31-01-2028',REFERENCETYPE:'Employee'}});
+  assert.deepEqual(updates[0],{designation:'VOLVO DRIVER',branch:'Wani',sourceOverrides:{PANNO:'ABCPS9999K',UANNO:'100200300499',VTCERTIFICATENO:'VT/26/0412',VTCDATETO:'31-01-2028',REFERENCETYPE:'Employee'}});
   assert.equal(audits.find(one=>one.action==='UPDATE').detail.source,PERSON_OTP_SOURCE);
   const told=audits.find(one=>one.action==='PERSON_FORM_SAVED').detail;
   assert.deepEqual(told.changes.designation,{from:'TIPPER DRIVER',to:'VOLVO DRIVER'});assert.equal(told.requestedBy,'hr1');assert.deepEqual(told.rhr,['viratsingh']);
   assert.deepEqual(audits.map(one=>one.action),['PERSON_FORM_KEPT','PERSON_FORM_OTP_REQUEST','UPDATE','PERSON_FORM_SAVED','PERSON_FORM_OTP_ACCEPTED']);
-  assert.ok(!JSON.stringify(audits).includes('40123456780')&&!JSON.stringify(audits).includes('ABCPS9999K'));
+  assert.ok(!JSON.stringify(audits).includes('100200300499')&&!JSON.stringify(audits).includes('ABCPS9999K'));
   assert.equal(forgot(),1,'the Dashboard reads the people again');
   await assert.rejects(service.personFormSave(hr,{action:'verify',batch:kept.batch.id,otp:right}),/already used/);
   assert.equal((await service.personForm(hr,get('l1'))).waiting,null);
@@ -266,9 +270,11 @@ test('refused: no change, a stale form, an emptied box, half a bank, another sit
 
 test('a person with a joining form: after the OTP, saved on the form under its own headings, and on the line too',async()=>{
   const form={id:'f1',version:7,status:'ACTIVE',designation:'',data:{officeData:{'Designation *':'TIPPER DRIVER'}}};
-  const {service,joined,updates,otpOf}=fake({form});
+  const {service,joined,updates,otpOf,lines}=fake({form});
+  // No bank on record yet: a first entry is filled on the form (a bank on record is changed under Bank accounts, 30 Dec 2026).
+  lines.l1.data={...lines.l1.data,sources:[{fields:line.data.sources[0].fields.filter(([label])=>!/bank|ifsc|account/i.test(label))}]};
   const view=await service.personForm(hr,get('l1'));
-  assert.equal(view.person.source,'Joining form');assert.equal(view.form,7);
+  assert.equal(view.person.source,'Joining form');assert.equal(view.form,7);assert.deepEqual(view.bankLocked,[]);
   const kept=await service.personFormSave(hr,{person:'l1',line:3,form:7,send:true,fields:{...view.values,bankName:'Bank of India',ifscCode:'BKID0008765',accountNo:'876510110001234',refName:'R Sharma (CMLL4021)'}});
   assert.equal(joined.length,0);
   await service.personFormSave(hr,{action:'verify',batch:kept.batch.id,otp:otpOf(kept.batch.id)});
@@ -551,7 +557,9 @@ test('boxes that contradict each other stop the change when one of them is being
 test('one number, one employee: Aadhaar, UAN and account no. on another employee stop the change, a shared mobile only warns',async()=>{
   const others=[{id:'x1',code:'CMLL70001',name:'OTHER ONE',site:'Sasti OC',aadhaar:'2345 6789 0124',uan:'700800900100',accountNo:'40555666777',mobile:'9000000009',gone:false},
     {id:'x2',code:'CMLL70002',name:'LEFT ONE',site:'Sasti OC',aadhaar:'555544443333',accountNo:'99887766554',gone:true}];
-  const {service,requests}=fake({mobiles:others});
+  const {service,requests,lines}=fake({mobiles:others});
+  // No bank on record, so the account typed below is a first entry (30 Dec 2026).
+  lines.l1.data={...lines.l1.data,sources:[{fields:line.data.sources[0].fields.filter(([label])=>!/bank|ifsc|account/i.test(label))}]};
   const view=await service.personForm(hr,get('l1')),base={person:'l1',line:view.line,form:view.form};
   // The form asks while the numbers are typed: nothing is changed, and the other employee is named.
   const asked=await service.personFormSave(hr,{action:'check',person:'l1',fields:{aadhaar:'234567890124',uan:'100200300401',accountNo:'40555666777',mobile:'9000000009'}});
@@ -623,7 +631,7 @@ test('the designation of a joined employee is locked: only with a reason, alone 
   const view=await service.personForm(hr,get('l1'));
   assert.equal(view.designationLocked,true);assert.equal(view.siteHr,'Manohar Sheshrao Deoke','any other box of this junior goes to the Site HR first');
   // Without the reason it is refused, alone or with other boxes; nothing is kept.
-  await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:7,fields:{designation:'VOLVO DRIVER'}}),/designation of an employee who joined through the joining form is locked/);
+  await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:7,fields:{designation:'VOLVO DRIVER'}}),/The designation is locked/);
   await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:7,designationReason:'ok',fields:{designation:'VOLVO DRIVER',branch:'CHANDRAPUR MAIN'}}),/is locked/);
   await assert.rejects(service.personFormSave(hr,{person:'l1',line:3,form:7,designationReason:'x'.repeat(201),fields:{designation:'VOLVO DRIVER'}}),/too long/);
   assert.equal(requests.length,0);
@@ -631,7 +639,7 @@ test('the designation of a joined employee is locked: only with a reason, alone 
   const kept=await service.personFormSave(hr,{person:'l1',line:3,form:7,send:true,designationReason:'  Promotion  ',fields:{designation:'VOLVO DRIVER'}});
   assert.equal(kept.stage,'RHR');assert.equal(kept.siteHr,null);assert.equal(kept.batch.step,'RHR');assert.deepEqual(kept.batch.sentTo,['Virat Singh']);
   assert.deepEqual(sent[0].usernames,['viratsingh']);
-  assert.match(sent[0].message,/⚠ DESIGNATION CHANGE \(joined employee\)\n   Designation: TIPPER DRIVER → VOLVO DRIVER\n   Reason: Promotion/);
+  assert.match(sent[0].message,/⚠ DESIGNATION CHANGE\n   Designation: TIPPER DRIVER → VOLVO DRIVER\n   Reason: Promotion/);
   assert.equal(joined.length,0,'nothing on the joining form before the OTP');
   const shown=await service.personForm(hr,get('l1'));
   assert.deepEqual(shown.waiting.designation,{from:'TIPPER DRIVER',to:'VOLVO DRIVER',reason:'Promotion'});assert.equal(shown.values.designation,'TIPPER DRIVER');
@@ -642,34 +650,35 @@ test('the designation of a joined employee is locked: only with a reason, alone 
   assert.equal(audits.find(one=>one.action==='PERSON_FORM_SAVED').detail.designationReason,'Promotion');
 });
 
-test('a designation change kept with other boxes waits with them on their route; an Excel person\'s designation stays open',async()=>{
+test('a designation change kept with other boxes waits with them on their route; an Excel person\'s designation is locked too',async()=>{
   const form={id:'f1',version:7,status:'ACTIVE',designation:'',data:{officeData:{'Designation *':'TIPPER DRIVER'}}};
   const {service,requests}=fake({form,siteHr:personFormSiteHr});
   const mixed=await service.personFormSave(hr,{person:'l1',line:3,form:7,designationReason:'Change of work',fields:{designation:'VOLVO DRIVER',branch:'CHANDRAPUR MAIN'}});
   assert.equal(mixed.stage,'SITE','the other box keeps the Site HR\'s OTP first');
   assert.equal(requests.find(row=>row.id===mixed.id).changes.designation.reason,'Change of work');assert.equal(requests.find(row=>row.id===mixed.id).changes.branch.reason,undefined);
-  // No joining form: the box is open as before, no reason asked.
+  // No joining form (owner, 30 Dec 2026: "Lock for everyone"): locked the same way; alone, straight to the RHR.
   const excel=fake({siteHr:personFormSiteHr});
-  assert.equal((await excel.service.personForm(hr,get('l1'))).designationLocked,false);
-  const plain=await excel.service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{designation:'VOLVO DRIVER'}});
-  assert.equal(plain.stage,'SITE');assert.equal(excel.requests.find(row=>row.id===plain.id).changes.designation.reason,undefined);
+  assert.equal((await excel.service.personForm(hr,get('l1'))).designationLocked,true);
+  await assert.rejects(excel.service.personFormSave(hr,{person:'l1',line:3,form:null,fields:{designation:'VOLVO DRIVER'}}),/The designation is locked/);assert.equal(excel.requests.length,0);
+  const plain=await excel.service.personFormSave(hr,{person:'l1',line:3,form:null,designationReason:'Promotion',fields:{designation:'VOLVO DRIVER'}});
+  assert.equal(plain.stage,'RHR');assert.equal(excel.requests.find(row=>row.id===plain.id).changes.designation.reason,'Promotion');
 });
 
-test('in the RHR\'s message the designation changes of joined employees stand first',()=>{
+test('in the RHR\'s message the designation changes stand first',()=>{
   const row=(code,changes)=>({employee_code:code,employee_name:'N '+code,site_name:'Majri OB',changes});
   const [message]=personOtpMessages({otp:'123456',requestedBy:'HR One',rows:[row('A1',{branch:{from:'',to:'MAIN'}}),row('A2',{designation:{from:'Executive',to:'Senior Executive',reason:'Promotion'}}),row('A3',{designation:{from:'HELPER',to:'FITTER'}})]});
-  assert.match(message,/1\. A2 · N A2 · Majri OB\n   ⚠ DESIGNATION CHANGE \(joined employee\)\n   Designation: Executive → Senior Executive\n   Reason: Promotion\n2\. A1 /);
-  assert.match(message,/3\. A3 · N A3 · Majri OB\n   Designation: HELPER → FITTER\n/,'an Excel person\'s designation is a plain line');
+  assert.match(message,/1\. A2 · N A2 · Majri OB\n   ⚠ DESIGNATION CHANGE\n   Designation: Executive → Senior Executive\n   Reason: Promotion\n2\. A1 /);
+  assert.match(message,/3\. A3 · N A3 · Majri OB\n   Designation: HELPER → FITTER\n/,'a change kept before the lock (no reason) is a plain line');
 });
 
 /* Owner, 30 Dec 2026: "allow the driver or operator designation change with RHR OTP". Before, the form refused it for a
    person who is not a driver or operator today ("Update the designation in Employee Master … first"). */
 test('a helper can be made a driver: the change is kept and goes for its OTPs, and the approver is told the licence comes after',async()=>{
-  // A helper from Excel (no joining form): the box is open, the route is the usual one. It was refused outright before.
+  // A helper from Excel: with the reason, straight to the RHR. It was refused outright before.
   const {service,sent,requests}=fake({required:['designation'],siteHr:personFormSiteHr});
-  const kept=await service.personFormSave(hr,{person:'l2',line:1,form:null,send:true,fields:{designation:'TIPPER DRIVER'}});
+  const kept=await service.personFormSave(hr,{person:'l2',line:1,form:null,send:true,designationReason:'Change of work',fields:{designation:'TIPPER DRIVER'}});
   assert.equal(kept.waiting,true);assert.equal(kept.notSent,undefined);assert.equal(requests.length,1);
-  assert.match(sent[0].message,/Designation: HELPER → TIPPER DRIVER\n   ⚠ Becomes a driver \/ operator: the driving licence and its scan are entered after this OTP/);
+  assert.match(sent[0].message,/Designation: HELPER → TIPPER DRIVER\n   Reason: Change of work\n   ⚠ Becomes a driver \/ operator: the driving licence and its scan are entered after this OTP/);
   // A joined employee: with the reason, in the RHR's list.
   const [locked]=personOtpMessages({otp:'123456',requestedBy:'HR One',rows:[{employee_code:'A2',employee_name:'N',site_name:'Majri OB',changes:{designation:{from:'Executive',to:'Dozer Operator',reason:'Change of work'}}}]});
   assert.match(locked,/Reason: Change of work\n   ⚠ Becomes a driver \/ operator/);

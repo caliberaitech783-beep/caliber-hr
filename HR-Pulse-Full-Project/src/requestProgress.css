@@ -60,3 +60,9 @@
 .transfer-picker-menu [role="option"],.transfer-picker-menu [role="status"]{padding:8px 12px}
 .transfer-picker-menu [role="option"]{cursor:pointer}
 .transfer-picker-menu [role="option"]:hover,.transfer-picker-menu [data-active="true"]{background:#ede5f6;color:#28163b}
+
+/* Keep the results in the review dialog's scroll area, above the decision buttons. */
+.leave-handover{display:grid;gap:6px;min-width:0}
+.leave-handover>span{font-size:.9rem;font-weight:600}
+.leave-handover .transfer-picker-menu{position:static;margin-top:4px;max-height:min(14rem,32vh)}
+.leave-handover .transfer-picker input{min-height:42px;padding:8px 42px 8px 12px;border:1px solid #bcb2cf;border-radius:8px;background:Canvas;color:CanvasText}

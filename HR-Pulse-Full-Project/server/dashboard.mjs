@@ -22,6 +22,7 @@ import {createSalaryReconciliation} from './salary-reconciliation.mjs';
 import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createPersonScans} from './person-scans.mjs';
+import {createBankAccounts} from './bank-accounts.mjs';
 import {loadEmployeeStatuses,statusWords} from './employee-status.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
@@ -227,9 +228,15 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
     const away=awayOf(active,await ctx.statusSoon());
     if(away?.Inactive)warn.push({tone:'warn',text:away.Inactive===1?'1 active employee is Inactive: absent 90 days or more in a row':`${away.Inactive} active employees are Inactive: absent 90 days or more in a row`,sub:'Automatic Employee Status. Their Status on the Employee Master is not changed',n:away.Inactive,list:{k:'people',f:'statusInactive'}});
     if(away?.Leave)warn.push({tone:'warn',text:away.Leave===1?'1 active employee is on Leave: absent 31 days or more in a row':`${away.Leave} active employees are on Leave: absent 31 days or more in a row`,sub:'Automatic Employee Status. Inactive from 90 days',n:away.Leave,list:{k:'people',f:'statusLeave'}});
+    /* HR mistakes of the Salary Headcount Reconciliation (owner, 30 Dec 2026), for the Directors and an all-site Admin only. */
+    const mistakes=await salaryRecon.headcountMistakes(ctx.profile);
+    const mistakesLine=!mistakes?.lines.length?null:({tone:'bad',text:mistakes.lines.length===1?`1 HR mistake in the salary headcount of ${mistakes.monthLabel}`:`${mistakes.lines.length} HR mistakes in the salary headcount of ${mistakes.monthLabel}`,
+      sub:top(tally(mistakes.lines,line=>line.who),4).map(([who,count])=>`${who} ${count}`).join(' · ')+` · ${mistakes.worked} of ${mistakes.sites} sites worked out`,n:mistakes.lines.length,list:{k:'hrMistakes'}});
     const noBank=active.filter(person=>!person.bank).length;
     if(noBank)warn.push({tone:'warn',text:noBank===1?'1 active employee has no bank account on record':`${noBank} active employees have no bank account on record`,sub:'Salary cannot be paid into a bank for them',n:noBank,list:{k:'people',f:'noBank'}});
     warn.sort((a,b)=>(a.tone==='bad'?0:1)-(b.tone==='bad'?0:1));
+    // First, so it is never cut off by the eight lines shown.
+    if(mistakesLine)warn.unshift(mistakesLine);
     const needs=alerts('Needs your attention',warn.slice(0,8),{width:'wide',empty:'Nothing needs action just now.',note:'Most serious first.'});
     out.push(meter('Approvals waiting, by type',top(tally(waiting,row=>kindName(row.kind))).map(([label,value])=>({label,value,list:{k:'waiting',kind:label}})),{width:'half',empty:'No approval is waiting.'}));
     const mix=donut('Who we have',['Drivers','Operators','Helpers','Other staff'].map(label=>({label,value:active.filter(person=>person.group===label).length,list:{k:'people',f:'active',group:label}})),{width:'narrow',center:'active',note:'Active employees by kind of work, from the words of the designation and category.'});
@@ -915,6 +922,13 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
       sections:[{title:'Request',items}],timeline,timelineNote:row.sent_at?'':'No approval is recorded for this request.',links:person?[{label:'Open '+person.name,open:{k:'person',id:person.id}}]:[]}};
   }
   async function listOf(profile,params,ctx,spec){
+    if(spec.k==='hrMistakes'){
+      const got=await salaryRecon.headcountMistakes(profile);
+      if(!got)fail('This list is for the Directors.',403);
+      return answer(`HR mistakes in the salary headcount, ${got.monthLabel}`,[['who','HR person'],['id','Caliber ID'],['site','Site'],['what','Mistake'],['code','Employee ID'],['name','Employee'],['why','Named because']],
+        got.lines.sort((a,b)=>a.who.localeCompare(b.who)||a.site.localeCompare(b.site)||a.what.localeCompare(b.what)),
+        `${got.worked} of ${got.sites} sites are worked out for ${got.monthLabel}, ${got.passed} passed by the RHR. Open Payroll Management › Salary Headcount Reconciliation for the reasons.`);
+    }
     const driverList=await driverMaster.list(ctx,spec);
     if(driverList)return driverList;
     const licenceList=await licenceCompliance.list(ctx,spec);
@@ -987,6 +1001,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   // The Aadhaar card and driving licence scans of the form (person-scans.mjs): Send OTP waits for them.
   const personScans=createPersonScans(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool))});
   const personForm=createPersonForm(pool,{now,scans:personScans,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');},writeJoined,status:async person=>(await statuses()).get(person.id)});
+  // Bank accounts of an employee (bank-accounts.mjs): the Active one is written through the form's own write; the people are read again after.
+  const bankAccounts=createBankAccounts(pool,{now,log,form:personForm,sheet:salarySheet,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
   const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');}});
   /* Employee Master's column: the same kept reading. Its list never waits long for it: after 4 seconds the column says "Not read"
@@ -1000,5 +1016,5 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   /* Payroll Management › Salary Headcount Reconciliation (salary-reconciliation.mjs, owner 30 Dec 2026): the same kept reading of the people. */
   const salaryRecon=createSalaryReconciliation(pool,{now,log,sheet:salarySheet,roster:roster||(async()=>fail('The Final Attendance Roster is not connected on this server.',503)),
     people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),leave:from=>keep('requests:'+from,LIVE_KEEP_MS,()=>loadRequests(pool,from,log)).then(all=>all.leave||[])});
-  return {...salaryRecon,dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
+  return {...salaryRecon,dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,personForm:personForm.personForm,personFormSave:personForm.personFormSave,...bankAccounts,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
 }

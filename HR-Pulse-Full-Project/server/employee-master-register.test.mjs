@@ -169,6 +169,7 @@ test('export returns every normalized and source column for the full filtered re
   const queries = [];
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
     if ((sql.includes("kind='sites'")&&!sql.startsWith('WITH '))) return {rows:[{id:siteId}]};
+    if (/hr_bank_accounts/.test(sql)) return {rows:[]}; // the count of bank accounts is a read of its own
     queries.push({sql,params});
     return {rows:Array.from({length:51},(_,index)=>({
       id:String(index),site_name:'Sasti OB',site_code:'WCL-SASTI',data:{employeeId:`CMLL${index}`,name:'Test Operator',officeData:{Qualification:'ITI'},sources:[{label:'Sheet',fields:[['Bank Name','SBI'],['IFSC','SBIN0001234'],['A/C No.','00123'],['Bank Branch','Sasti'],['Father Name','Parent']]}]},
@@ -323,6 +324,7 @@ test('Employee Master lists the employees who joined through HR Pulse with the i
   const joiner = {id:'j1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'joining',data:{employeeId:'CMLL22501',name:'New Joiner',designation:'Tipper Driver',workingHours:'12 hours',bankName:'SBI'}};
   const imported = {id:'r1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data:{employeeId:'CMLL101',name:'Imported One',sources:[{label:'Sheet',fields:[]}]}};
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
+    if (/hr_bank_accounts/.test(sql)) return {rows:[]}; // the count of bank accounts is a read of its own
     queries.push({sql,params});
     if (sql.includes('count(*)')) return {rows:[{total:2,rows:[imported,joiner],sites:[{site_code:'NAGPUR-CO',site_name:'Nagpur CO',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri',source:'joining'},{site_code:'WCL-MAJRI',site_name:'Majri OB',source:'register'}]}]};
     return {rows:[imported,joiner]};
@@ -383,7 +385,8 @@ test('a joined employee with no Excel line is viewed with work details only and 
   assert.equal(edit.fields.accountNo,'00123');
   // Aadhaar and the rest of the joining form never leave the server.
   assert.equal(edit.fields.officeData,undefined);
-  assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId','fixedSalary']);
+  // 30 Dec 2026: the bank on record is read only too; it is changed under Bank accounts.
+  assert.deepEqual(Object.keys(edit.locked).sort(),['accountNo','bankName','branch','employeeId','fixedSalary','ifscCode']);
   // Every active site of the login, not only the seven mines.
   assert.deepEqual(edit.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'CMLL-CO',label:'Nagpur Corporate Office'}]);
 
@@ -442,6 +445,7 @@ test('Employee Master status chips: each Status of the site and search with its 
   const queries = [];
   const row = {id:'r1',site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data:{employeeId:'CMLL101',name:'Imported One',status:'Authorised'}};
   const service = createEmployeeMasterRegister({query:async(sql,params)=>{
+    if (/hr_bank_accounts/.test(sql)) return {rows:[]}; // the count of bank accounts is a read of its own
     queries.push({sql,params});
     if (sql.includes('count(*) FROM matching')) return {rows:[{total:1,rows:[row],sites:[],statuses:[
       {key:'WORKING',label:'ACTIV',count:'8100'},{key:'SUSPENDED',label:'Suspended',count:'12'},{key:'NOTSET',label:'',count:'3'},
@@ -491,4 +495,39 @@ test('Employee Master: the headings of one detail are one column, and an Edit of
   assert.ok(!columns.some(column=>['AADHARNO','MOBILE','MOBILENUMBER'].includes(column.key)));
   assert.deepEqual(['Activ','PRESENT','authorised','Leave','LEFT','Trial – under approval','','Prepared','Suspended'].map(statusGroup),
     ['WORKING','WORKING','WORKING','WORKING','LEFT','TRIAL','NOTSET','NOTSET','SUSPENDED']);
+});
+
+/* Owner, 30 Dec 2026: "add a column of Employee Master for the number of accounts". The list's accounts, and the bank on record
+   when the list does not hold it yet; a trial line has none; not read is said, never guessed. */
+test('Employee Master counts the bank accounts of each line: the list, and the bank on record the list does not hold yet',async()=>{
+  const line=(id,data)=>({id,site_name:'Majri OB',site_code:'WCL-MAJRI',source:'register',data});
+  const rows=[
+    line('1',{employeeId:'CMLL0101',name:'Two Listed',accountNo:'39996200001'}),
+    line('2',{employeeId:'CMLL102',name:'Never Opened',accountNo:'1234 5678-901'}),
+    line('3',{employeeId:'CMLL103',name:'No Bank'}),
+    line('4',{employeeId:'CMPL104',name:'Changed By Another Road',accountNo:'777700001111'}),
+    line('5',{employeeId:'',name:'No Number',sources:[{fields:[['Account No','555500001111']]}]}),
+    {...line('6',{employeeId:'TF/2026-27/014',name:'Trial Person'}),source:'trial'},
+  ];
+  let asked;
+  const pool={query:async(sql,params)=>{
+    if(/hr_bank_accounts/.test(sql)){asked=params[0];assert.match(sql,/status='LISTED'/);
+      return {rows:[{person_key:'n:101',numbers:['39996200001','25480100009876']},{person_key:'n:104',numbers:['111100002222']}]};}
+    return {rows:[{total:rows.length,rows,sites:[]}]};
+  }};
+  const result=await createEmployeeMasterRegister(pool).employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}));
+  assert.deepEqual(asked,['n:101','n:102','n:103','n:104','id:5']);
+  assert.deepEqual(result.rows.map(row=>row.bankAccounts),['2','1','0','2','1','']);
+  assert.equal(result.bankAccountsRead,true);
+  // The download reads the lines themselves.
+  const whole={query:async(sql,params)=>/hr_bank_accounts/.test(sql)?pool.query(sql,params):{rows}};
+  const download=await createEmployeeMasterRegister(whole).employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI',export:'1'}));
+  assert.deepEqual(download.rows.map(row=>row.bankAccounts),['2','1','0','2','1','']);
+  const failing={query:async sql=>{if(/hr_bank_accounts/.test(sql))throw new Error('down');return {rows:[{total:rows.length,rows,sites:[]}]};}};
+  const error=console.error;console.error=()=>{};
+  try{
+    const got=await createEmployeeMasterRegister(failing).employeeMasterRegister(admin,new URLSearchParams({site:'WCL-MAJRI'}));
+    assert.equal(got.bankAccountsRead,false);
+    assert.deepEqual(got.rows.map(row=>row.bankAccounts),['Not read','Not read','Not read','Not read','Not read','']);
+  }finally{console.error=error;}
 });

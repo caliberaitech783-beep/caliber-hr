@@ -44,7 +44,7 @@ import {siteDisplayName} from './site-names.mjs';
 import {isProjectManager} from './pm-access.mjs';
 import {effective, refusal, routeNeed} from './user-access-catalog.mjs';
 import {loadPeople, isoDate, needsLicence} from './dashboard-data.mjs';
-import {reportBankDetails} from './employee-master-register.mjs';
+import {reportBankDetails, bankLockProblem, bankLocks} from './employee-master-register.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {PERSON_FORM_RHR, PERSON_FORM_SITE_HR, mobileOf, officeRhr, personFormSiteHr} from './person-form-approvers.mjs';
 import {mainBotConnected, queueTelegram} from './telegram.mjs';
@@ -159,7 +159,7 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
   const site = step === STAGE_SITE, valid = minutes % 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
   const blocks = [(site ? '🧾 Employee details: your OTP as Site HR is needed (1st OTP)\n' : '🧾 Employee details: your OTP is needed\n') + `${rows.length} employee${rows.length === 1 ? '' : 's'} · asked by ${requestedBy}\n`,
     ...rows.map((row, index) => [`${index + 1}. ${row.employee_code} · ${row.employee_name} · ${row.site_name}`,
-      ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (field === 'designation' && change.reason ? '   ⚠ DESIGNATION CHANGE (joined employee)\n' : '')
+      ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (field === 'designation' && change.reason ? '   ⚠ DESIGNATION CHANGE\n' : '')
         + `   ${PERSON_FORM_FIELDS[field].label}: ${told(field, change.from)} → ${told(field, change.to)}` + (field === 'designation' && change.reason ? `\n   Reason: ${change.reason}` : '')
         + (field === 'designation' && becomesDriver(change) ? '\n   ⚠ Becomes a driver / operator: the driving licence and its scan are entered after this OTP' : ''))].join('\n')),
     `\nOTP: ${otp}\nValid for ${valid}. Tell the OTP only if the list is right. ` + (site ? 'After your OTP the change goes to the RHR for his OTP; nothing changes in the Employee Master before that.' : 'Nothing changes in the Employee Master until it is entered in HR Pulse.')];
@@ -383,7 +383,9 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const resume = own && own.line_version === (line?.version ?? null) && own.form_version === (form?.version ?? null) && own.request_id === (kept?.id || null);
     const batch = !correction && kept?.batch_id ? (await liveBatches(pool)).get(kept.batch_id) : null;
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, gone: Boolean(person.gone), source: form ? 'Joining form' : 'Excel import in HR'},
-      designationLocked: Boolean(form),
+      designationLocked: true,
+      // Bank accounts (30 Dec 2026): the bank boxes that hold a value are read only once an account no. is on record.
+      bankLocked: Object.keys(bankLocks(values)),
       approved, draft: resume ? own.fields : null, staleDraft: Boolean(own && !resume), values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, residentTypes: RESIDENT_TYPES,
       // 26 Dec 2026: the boxes that are mandatory (starred; a blank one is listed, it never stops a save) and the lists of the boxes.
       mandatory: MANDATORY_FIELDS, lists: {marital: MARITAL_TYPES, category: SKILL_TYPES, accommodation: ACCOMMODATION_TYPES, local: LOCAL_TYPES, caste: CASTE_TYPES, policeVerification: POLICE_VERIFICATION_TYPES, cspRun: YES_NO, cspEligible: YES_NO, blood: BLOOD_GROUPS},
@@ -410,6 +412,8 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (value !== before[field]) changed[field] = value;
     }
     if (!Object.keys(changed).length) fail('Make a change before saving.');
+    // Bank accounts (30 Dec 2026): a bank box that holds a value is changed only under Bank accounts; a blank one is filled here.
+    { const lock = bankLockProblem(before, changed); if (lock) fail(lock.replace(' here.', ' on this form.')); }
     bankWhole(before, changed);
     // 29 Dec 2026: two boxes that contradict each other stop the change when either of them is being changed.
     for (const [field, message] of Object.entries(pairProblems({...before, ...changed}))) if (field in changed || PAIRED_FIELDS[field] in changed) fail(message);
@@ -446,12 +450,12 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   }
 
   /** Writes the changed boxes where the Employee Master reads them, with the audit; returns what was written. */
-  async function write(db, profile, person, siteName, {line, form}, before, keys, changed, more = {}) {
+  async function write(db, profile, person, siteName, {line, form}, before, keys, changed, more = {}, extra = undefined) {
     const written = [];
     if (form) {
       if (!writeJoined) fail('Saving the joining form from here is not available on this server.', 503);
       const office = Object.fromEntries(Object.entries(changed).map(([field, value]) => [PERSON_FORM_FIELDS[field].office[0], value]));
-      await writeJoined(db, profile, form.id, form.version, office);
+      await (extra ? writeJoined(db, profile, form.id, form.version, office, extra) : writeJoined(db, profile, form.id, form.version, office));
       written.push('joining form');
     }
     if (line) {
@@ -485,11 +489,11 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       const {before, changed} = plan(line, form, typed, allowed);
       await completeness(db, person, {...before,...changed}, (await scans.lacking([person.id])).get(String(person.id)) || []);
       const changes = Object.fromEntries(Object.entries(changed).map(([field, to]) => [field, {from: before[field], to}]));
-      // The locked Designation of a joined employee: only with its reason; alone, it needs only the RHR's OTP. Other boxes
+      // The locked Designation of every employee, joined or from Excel (owner, 30 Dec 2026: "Lock for everyone"): only with its reason; alone, it needs only the RHR's OTP. Other boxes
       // in the same change keep their route (the Site HR's OTP first when a junior fills it), and the designation waits with them.
-      if (form && 'designation' in changed) {
+      if ('designation' in changed) {
         const reason = text(input.designationReason).replace(/\s+/g, ' ');
-        if (reason.length < DESIGNATION_REASON_MIN) fail('The designation of an employee who joined through the joining form is locked. Press Change designation and give the reason; it is saved only after the RHR\'s OTP.');
+        if (reason.length < DESIGNATION_REASON_MIN) fail('The designation is locked. Press Change designation and give the reason; it is saved only after the RHR\'s OTP.');
         if (reason.length > DESIGNATION_REASON_MAX) fail(`The reason for the designation change is too long (${DESIGNATION_REASON_MAX} letters at most).`);
         changes.designation.reason = reason;
         if (Object.keys(changed).length === 1) stage = STAGE_RHR;
@@ -573,6 +577,8 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       changed[field] = change.to;
     }
     if (!Object.keys(changed).length) fail('has nothing to save.');
+    // A change kept before Bank accounts that writes over a bank on record is not saved: it is made under Bank accounts.
+    if (bankLockProblem(before, changed)) fail('holds a change of the bank on record. Remove this change, and change the bank under Bank accounts.');
     bankWhole(before, changed);
     const written = await write(db, profile, person, row.site_name, found, before, keys, changed, {requestedBy: row.requested_by, rhr: batch.rhr.map(r => r.username), otpRequest: batch.id, ...(lockedDesignation(row) ? {designationReason: row.changes.designation.reason} : {})});
     await db.query(`UPDATE hr_person_form_requests SET status='SAVED',note='',saved_at=$2 WHERE id=$1`, [row.id, new Date(now())]);
@@ -710,5 +716,18 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     if (action === 'check') return check(profile, input);
     return fail('This action is not known.');
   }
-  return {personForm, personFormSave};
+  /* Bank accounts (bank-accounts.mjs): the account made Active is written where the Employee Master reads the bank, inside the
+     caller's transaction, as this form writes a box. The one route that changes a bank on record. */
+  async function writeBank(db, profile, person, siteName, bank, more = {}) {
+    const found = await records(db, person, 'FOR UPDATE'), {values: before, keys} = personFormValues(found.line, found.form), changed = {};
+    for (const field of ['bankName', 'ifscCode', 'branch', 'accountNo']) if (text(bank[field]) && text(bank[field]) !== before[field]) changed[field] = text(bank[field]);
+    if (!Object.keys(changed).length) fail('This account is already the bank on record.', 409);
+    return write(db, profile, person, siteName, found, before, keys, changed, {...more, bankAccounts: true}, {bankChange: true});
+  }
+  /** The bank on record of a person, as the form shows it: {bankName, ifscCode, branch, accountNo}. */
+  async function bankOf(db, person) {
+    const {line, form} = await records(db, person), {values} = personFormValues(line, form);
+    return {bankName: values.bankName, ifscCode: values.ifscCode, branch: values.branch, accountNo: values.accountNo};
+  }
+  return {personForm, personFormSave, writeBank, bankOf};
 }

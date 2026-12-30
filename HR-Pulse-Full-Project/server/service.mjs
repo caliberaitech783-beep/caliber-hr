@@ -17,7 +17,7 @@ import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
 import {createHolidayDocuments,holidayAliases} from './holiday-documents.mjs';
 import {createEmployeeDocuments} from './employee-documents.mjs';
-import {createEmployeeMasterRegister,isEmployeeEntry,joinedMatches} from './employee-master-register.mjs';
+import {createEmployeeMasterRegister,isEmployeeEntry,joinedMatches,bankLockProblem} from './employee-master-register.mjs';
 import {createEmployeeScans} from './person-scans.mjs';
 import {createWorkingHoursImport} from './working-hours-import.mjs';
 import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
@@ -115,8 +115,15 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(changes.some(([key])=>lockedEmployeeDetails.has(key)))throw problem('Use Employee Transfer for posting site changes. Employee code and status cannot be edited here.');
     return officeData;
   }
-  async function writeEmployeeDetails(db,profile,record,officeData,action){
+  async function writeEmployeeDetails(db,profile,record,officeData,action,{bankChange=false}={}){
     const id=record.id;
+    // Bank accounts (30 Dec 2026): the bank of an employee is changed only under Bank accounts, which says bankChange.
+    if(!bankChange&&['ACTIVE','APPROVED','INACTIVE'].includes(record.status)){
+      const office=record.data.officeData??{};
+      const before={bankName:office['Bank Name'],ifscCode:office['IFSC Code'],branch:office['Branch Name'],accountNo:String(office['New Account No']??'').trim()||office['Bank Account No']};
+      const lock=bankLockProblem(before,{bankName:officeData['Bank Name'],ifscCode:officeData['IFSC Code'],branch:officeData['Branch Name'],accountNo:officeData['New Account No']});
+      if(lock)throw problem(lock,409);
+    }
     const savedAccount=String(record.data.officeData?.['Bank Account No']??'').trim();
     if(savedAccount&&Object.hasOwn(officeData,'Bank Account No')&&officeData['Bank Account No'].trim()!==savedAccount)throw problem('Bank account number is locked after it is saved.');
     if(Object.hasOwn(officeData,'Site / Project')){const mismatch=siteProjectMismatch({...record.data.officeData,...officeData});if(mismatch)throw problem(mismatch);}
@@ -160,7 +167,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(record.version!==Number(version))throw problem('The joining form of this employee changed. Close and reopen it before saving.',409);
     let saved=record;
     if(details){
-      saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
+      saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE',{bankChange:extra.bankChange===true});
       const titles={};
       if(Object.hasOwn(officeData,'Designation *')&&String(saved.data.designationTitle??'').trim())titles.designationTitle=officeData['Designation *'];
       if(Object.hasOwn(officeData,'Reporting To')&&String(saved.data.reportingManagerName??'').trim())titles.reportingManagerName=officeData['Reporting To'];
@@ -1048,16 +1055,23 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const odFlow=record.kind==='outDutyRequests'?approval.record_snapshot?.odFlow:null;
         /* Owner, 21 Nov 2026: at the Directors' step a Director may approve directly; the OTP through Regional HR is the backup. */
         let handoverActor='';
-        if(flow&&input.decision==='APPROVED'&&next.state==='APPROVED'){
-          if(!uuid(input.chargeEmployeeId)||input.chargeEmployeeId===record.data.employeeId)throw problem('Select another active employee to take charge',422);
-          const handover=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' AND status IN ('ACTIVE','APPROVED') FOR SHARE",[input.chargeEmployeeId])).rows[0];
+        // A submitted handover is authoritative. Never infer a Telegram recipient from a typed name.
+        const finalLeave=flow&&input.decision==='APPROVED'&&next.state==='APPROVED';
+        const submittedHandover=finalLeave&&record.kind==='leaveRequests'&&typeof record.data.chargeHandedOverTo==='string'
+          ?record.data.chargeHandedOverTo.trim():'';
+        const chargeId=submittedHandover?record.data.chargeEmployeeId:input.chargeEmployeeId;
+        if(finalLeave&&(!submittedHandover||chargeId)){
+          if(!uuid(chargeId)||chargeId===record.data.employeeId)throw problem('Select another active employee to take charge',422);
+          const handover=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' AND status IN ('ACTIVE','APPROVED') FOR SHARE",[chargeId])).rows[0];
           if(!handover||/exited|terminated|inactive/i.test(String(handover.data.employmentStatus||handover.data.officeData?.Status||'')))throw problem('Choose an active employee to take charge',422);
           await locationAccess(db,profile,'employees',handover.data,handover.id);
           handoverActor=await employeeActor(db,handover.id);
           if(!handoverActor)throw problem('Link the selected employee to their Pulse username in Telegram Hierarchy first',422);
-          record.data={...record.data,chargeEmployeeId:handover.id,chargeHandedOverTo:handover.name};
-          await db.query('UPDATE hr_records SET data=$1 WHERE id=$2',[record.data,record.id]);
-          await db.query("UPDATE hr_approvals SET record_snapshot=jsonb_set(record_snapshot,'{data,chargeHandedOverTo}',to_jsonb($1::text)) WHERE id=$2",[handover.name,id]);
+          if(!submittedHandover){
+            record.data={...record.data,chargeEmployeeId:handover.id,chargeHandedOverTo:handover.name};
+            await db.query('UPDATE hr_records SET data=$1 WHERE id=$2',[record.data,record.id]);
+            await db.query("UPDATE hr_approvals SET record_snapshot=jsonb_set(record_snapshot,'{data,chargeHandedOverTo}',to_jsonb($1::text)) WHERE id=$2",[handover.name,id]);
+          }
         }
         const stage=next.stage;
         const state=next.state;
@@ -1095,7 +1109,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
           await queueTelegram(db,id+':decision:'+approval.version,recipients,leaveMessage(record,state,{siteName,firstRole:flow.firstRole,stageRole,nextRole,actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments}));
         }
-        await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(rejectKind?{rejectKind,...(blocked?{blockedTill:blocked.until}:{})}:{}),...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
+        await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(rejectKind?{rejectKind,...(blocked?{blockedTill:blocked.until}:{})}:{}),...(submittedHandover?{chargeHandedOverTo:submittedHandover}:{}),...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
         /* A Director decided the OTP step (a tap or in HRMS): every Director's OTP message of it is closed with the result. */
         if(approvalSteps(approval)[approval.stage]?.otp)afterCommit(()=>closeOtpMessages({like:otpKeyPrefix(record.kind,id)+'%',note:otpClosedNote({approved:input.decision==='APPROVED',by:profile.name||profile.actor,active:state==='APPROVED'&&record.kind==='employees',at:istNow()})}));
         if(record.kind==='employees'&&approvalSteps(approval)[approval.stage]?.otp){
