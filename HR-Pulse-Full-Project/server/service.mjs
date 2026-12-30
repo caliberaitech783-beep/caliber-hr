@@ -17,7 +17,7 @@ import {officeStaffHierarchy} from './office-staff-routing.mjs';
 import {createHierarchies,employeeHierarchy,approvalSteps,nextApproval,isDriverOperator,joiningSiteReference} from './joining-hierarchy.mjs';
 import {createHolidayDocuments,holidayAliases} from './holiday-documents.mjs';
 import {createEmployeeDocuments} from './employee-documents.mjs';
-import {createEmployeeMasterRegister,isEmployeeEntry,joinedMatches} from './employee-master-register.mjs';
+import {createEmployeeMasterRegister,isEmployeeEntry,joinedMatches,bankLockProblem} from './employee-master-register.mjs';
 import {createEmployeeScans} from './person-scans.mjs';
 import {createWorkingHoursImport} from './working-hours-import.mjs';
 import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
@@ -113,8 +113,15 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(changes.some(([key])=>lockedEmployeeDetails.has(key)))throw problem('Use Employee Transfer for posting site changes. Employee code and status cannot be edited here.');
     return officeData;
   }
-  async function writeEmployeeDetails(db,profile,record,officeData,action){
+  async function writeEmployeeDetails(db,profile,record,officeData,action,{bankChange=false}={}){
     const id=record.id;
+    // Bank accounts (30 Dec 2026): the bank of an employee is changed only under Bank accounts, which says bankChange.
+    if(!bankChange&&['ACTIVE','APPROVED','INACTIVE'].includes(record.status)){
+      const office=record.data.officeData??{};
+      const before={bankName:office['Bank Name'],ifscCode:office['IFSC Code'],branch:office['Branch Name'],accountNo:String(office['New Account No']??'').trim()||office['Bank Account No']};
+      const lock=bankLockProblem(before,{bankName:officeData['Bank Name'],ifscCode:officeData['IFSC Code'],branch:officeData['Branch Name'],accountNo:officeData['New Account No']});
+      if(lock)throw problem(lock,409);
+    }
     const savedAccount=String(record.data.officeData?.['Bank Account No']??'').trim();
     if(savedAccount&&Object.hasOwn(officeData,'Bank Account No')&&officeData['Bank Account No'].trim()!==savedAccount)throw problem('Bank account number is locked after it is saved.');
     if(Object.hasOwn(officeData,'Site / Project')){const mismatch=siteProjectMismatch({...record.data.officeData,...officeData});if(mismatch)throw problem(mismatch);}
@@ -158,7 +165,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     if(record.version!==Number(version))throw problem('The joining form of this employee changed. Close and reopen it before saving.',409);
     let saved=record;
     if(details){
-      saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
+      saved=await writeEmployeeDetails(db,profile,record,officeData,'UPDATE',{bankChange:extra.bankChange===true});
       const titles={};
       if(Object.hasOwn(officeData,'Designation *')&&String(saved.data.designationTitle??'').trim())titles.designationTitle=officeData['Designation *'];
       if(Object.hasOwn(officeData,'Reporting To')&&String(saved.data.reportingManagerName??'').trim())titles.reportingManagerName=officeData['Reporting To'];

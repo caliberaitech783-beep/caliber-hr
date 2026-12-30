@@ -22,6 +22,7 @@ import {createSalaryReconciliation} from './salary-reconciliation.mjs';
 import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createPersonScans} from './person-scans.mjs';
+import {createBankAccounts} from './bank-accounts.mjs';
 import {loadEmployeeStatuses,statusWords} from './employee-status.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
@@ -987,6 +988,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   // The Aadhaar card and driving licence scans of the form (person-scans.mjs): Send OTP waits for them.
   const personScans=createPersonScans(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool))});
   const personForm=createPersonForm(pool,{now,scans:personScans,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');},writeJoined,status:async person=>(await statuses()).get(person.id)});
+  // Bank accounts of an employee (bank-accounts.mjs): the Active one is written through the form's own write; the people are read again after.
+  const bankAccounts=createBankAccounts(pool,{now,log,form:personForm,sheet:salarySheet,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
   const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');}});
   /* Employee Master's column: the same kept reading. Its list never waits long for it: after 4 seconds the column says "Not read"
@@ -1000,5 +1003,5 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   /* Payroll Management › Salary Headcount Reconciliation (salary-reconciliation.mjs, owner 30 Dec 2026): the same kept reading of the people. */
   const salaryRecon=createSalaryReconciliation(pool,{now,log,sheet:salarySheet,roster:roster||(async()=>fail('The Final Attendance Roster is not connected on this server.',503)),
     people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),leave:from=>keep('requests:'+from,LIVE_KEEP_MS,()=>loadRequests(pool,from,log)).then(all=>all.leave||[])});
-  return {...salaryRecon,dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
+  return {...salaryRecon,dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,personForm:personForm.personForm,personFormSave:personForm.personFormSave,...bankAccounts,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
 }

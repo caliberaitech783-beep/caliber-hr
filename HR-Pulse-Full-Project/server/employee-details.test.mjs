@@ -53,11 +53,15 @@ test('saved bank account cannot be replaced or cleared, but empty accounts can b
  await service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{'Bank Account No':'00123456789','Bank Name':'SBI'}});
 });
 
-test('new account number saves separately without changing the frozen original',async()=>{
+test('a first account number is saved; an account on record is changed only under Bank accounts',async()=>{
  const {service,record}=fixture();
  record.data.officeData['Bank Account No']='00123456789';
+ // 30 Dec 2026: an account on record is not written over here; Bank accounts, with the OTPs, changes it.
+ await assert.rejects(service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{'New Account No':'00987654321'}}),/changed under Bank accounts/);
+ assert.equal(record.data.officeData['New Account No'],undefined);
+ // No account on record: the first one is entered as before.
+ record.data.officeData['Bank Account No']='';
  const saved=await service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{'New Account No':'00987654321'}});
- assert.equal(saved.data.officeData['Bank Account No'],'00123456789');
  assert.equal(saved.data.officeData['New Account No'],'00987654321');
  for(const value of ['abc','1234567890123456789'])await assert.rejects(service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{'New Account No':value}}),/up to 18 digits/);
 });
