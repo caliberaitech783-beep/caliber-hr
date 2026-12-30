@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
-import BankAccounts from './BankAccounts';
+import BankAccounts,{accountLines,salaryLines} from './BankAccounts';
 
 /* Bank accounts of an employee (owner, 30 Dec 2026): several accounts, one Active for salary; Add and Make Active wait for
    the Site HR's OTP, then the RHR's; Salary by bank. The server is a stand-in and the people are made up. */
@@ -179,4 +179,41 @@ it('Salary by bank without Payroll Management shows the months, never an amount;
   expect(screen.queryByText(/Total credited/)).toBeNull();
   expect(screen.getByRole('alert').textContent).toMatch(/could not be read from Pulse-II/);
   expect(screen.getByText(/Amounts are shown to a login with Payroll Management/)).toBeTruthy();
+});
+
+/* Owner, 30 Dec 2026: "add print/export on the bank accounts window also". The shared toolbar over both tables; the lines
+   are made from the answer, so the Actions buttons are not printed and every salary month names its account. */
+it('both tables have Actions and Print/Export; Smart Print lists every account, and every salary month with its account',async()=>{
+  server();open();
+  await screen.findByRole('cell',{name:'State Bank of India'});
+  const bar=screen.getByRole('toolbar',{name:'Bank accounts actions'});
+  expect(bar).toHaveTextContent(/2\s*records/);
+  expect(within(bar).getByRole('button',{name:/Actions/})).toBeTruthy();
+  fireEvent.click(within(bar).getByRole('button',{name:/Print\/Export/}));
+  expect(screen.getByRole('menuitem',{name:'Download as PDF'})).toBeTruthy();expect(screen.getByRole('menuitem',{name:'Download as Excel'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem',{name:'Smart Print'}));
+  const print=await screen.findByRole('dialog',{name:/Smart Print/});
+  await waitFor(()=>expect(print).toHaveTextContent(/Bank\s*of\s*Baroda/));
+  expect(print).toHaveTextContent(/RAMESH\s*YADAV/);expect(print).toHaveTextContent(/Never\s*used\s*for\s*salary/);
+  expect(print).not.toHaveTextContent(/Make\s*Active/);
+  // Escape closes Smart Print only: the Bank accounts window under it stays.
+  fireEvent.keyDown(print,{key:'Escape'});
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:/Smart Print/})).toBeNull());
+  expect(screen.getByRole('dialog',{name:'Bank accounts'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab',{name:'Salary by bank'}));
+  await screen.findByText('Nov 2026');
+  expect(screen.getByRole('toolbar',{name:'Salary by bank actions'})).toHaveTextContent(/1\s*records/);
+});
+
+it('the printed lines: an account with its periods and approvers; a month with its account; no amount without Payroll Management',()=>{
+  const used={...bob,active:true,used:[{from:'Dec 2026',to:'',known:true,reason:'',by:'',at:''}]},old={...sbi,active:false,used:[{...sbi.used[0],to:'Nov 2026'}]};
+  expect(accountLines([old,used])).toEqual([
+    {bank:'State Bank of India',account:'39996200001',ifsc:'SBIN0003360',branch:'Chainpur',status:'Inactive',used:'Not known to Nov 2026',addedBy:'On record',addedAt:'',approvedBy:'',passbook:'Not uploaded here'},
+    {bank:'Bank of Baroda',account:'25480100009876',ifsc:'BARB0SINGRA',branch:'Singrauli',status:'Active',used:'Dec 2026 to now',addedBy:'Majri HR',addedAt:'12-12-2026, 15:20',approvedBy:'Manohar Sheshrao Deoke, Virat Singh',passbook:'bob.png'}]);
+  const months=[{month:'2026-12',label:'Dec 2026',account:'a2',net:41000.5,status:'Saved',by:'list'},{month:'2026-11',label:'Nov 2026',account:'a1',net:44180,status:'Approved',by:'list'},{month:'2026-10',label:'Oct 2026',account:null,net:100,status:'Approved',by:'list'}];
+  expect(salaryLines(months,[old,used],true)).toEqual([
+    {month:'Oct 2026',bank:'Not known',account:'',ifsc:'',accountStatus:'',net:'100',status:'Approved'},
+    {month:'Nov 2026',bank:'State Bank of India',account:'39996200001',ifsc:'SBIN0003360',accountStatus:'Inactive',net:'44,180',status:'Approved'},
+    {month:'Dec 2026',bank:'Bank of Baroda',account:'25480100009876',ifsc:'BARB0SINGRA',accountStatus:'Active',net:'41,000.50',status:'Saved'}]);
+  expect(salaryLines(months,[old,used],false).every(line=>!('net' in line))).toBe(true);
 });
