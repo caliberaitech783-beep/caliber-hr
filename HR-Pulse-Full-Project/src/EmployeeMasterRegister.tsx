@@ -14,6 +14,7 @@ import {siteChoices} from './offeredSites';
 import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
 import EmployeeView,{type ViewBlock} from './EmployeeView';
+import BankAccounts from './BankAccounts';
 import {ConsentCell,useConsents} from './LicenceConsent';
 import './employee-master.css';
 
@@ -138,6 +139,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
      box that is open, and the OTP requests of this login that still wait. */
   const [ticked,setTicked] = useState<Map<string,Employee>>(new Map());
   const [deleting,setDeleting] = useState<{ids:string[];batch?:DeleteBatch}>();
+  const [banking,setBanking] = useState<Employee>();
   const [waitingDeletes,setWaitingDeletes] = useState<DeleteBatch[]>([]);
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
@@ -457,6 +459,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
                 dialogButton.current = event.currentTarget;
                 setSelected(row);
               }}>View</button>}
+              {/* Bank accounts (30 Dec 2026): several accounts, one Active for salary; opened on the Bank Details tab. */}
+              {employeeSection===BANK_TAB&&row.source!=='trial'&&<button type="button" className="em-bank" aria-label={`Bank accounts of ${row.name}`} onClick={event=>{
+                dialogButton.current = event.currentTarget;
+                setBanking(row);
+              }}>Bank accounts</button>}
               <button type="button" className="em-edit" aria-label={`Edit details for ${row.name}`} disabled title="Use HR Analytics with RHR OTP">Edit</button>
               {tickable&&row.source!=='trial'&&<button type="button" className="em-delete" aria-label={`Delete ${row.name} permanently`} onClick={event=>{
                 dialogButton.current = event.currentTarget;
@@ -482,6 +489,11 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {selected && <EmployeeView key={selected.id} employee={selected} blocks={viewBlocks(selected)}
       tone={statusTone(selected.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
       onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}}/>}
+    {banking && <BankAccounts key={banking.id} grant={grant} person={banking.id} onClose={changed=>{
+      setBanking(undefined);
+      dialogButton.current?.focus?.();
+      if(changed)setRevision(value=>value+1);
+    }}/>}
     {deleting && <EmployeeDelete key={deleting.batch?.id||deleting.ids.join(',')} grant={grant} ids={deleting.ids} batch={deleting.batch}
       onClose={()=>{setDeleting(undefined);setRevision(value=>value+1);}}
       onDone={(text,deleted)=>{

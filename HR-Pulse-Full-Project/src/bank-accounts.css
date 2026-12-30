@@ -1,0 +1,71 @@
+/* Bank accounts of an employee (BankAccounts.tsx). Every rule starts with ba-. */
+.ba-shade{position:fixed;inset:0;z-index:70;background:#170c2c88;backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:18px}
+.ba-box{position:relative;background:#fff;color:#1f1535;border-radius:16px;width:min(1180px,100%);max-height:calc(100dvh - 36px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 70px #170c2c55;font-size:14px;text-align:left}
+.ba-head{display:flex;align-items:center;gap:12px;padding:14px 20px;color:#fff;background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d)}
+.ba-head svg{width:26px;height:26px;flex:none}
+.ba-head h2{margin:0;font-size:19px;color:#fff}
+.ba-head p{margin:2px 0 0;font-size:13px;color:#f3e9ff}
+.ba-head .ba-close{margin-left:auto;background:#ffffff26;border:1px solid #ffffff66;color:#fff;border-radius:9px;padding:6px;cursor:pointer;display:flex}
+.ba-head .ba-close svg{width:18px;height:18px}
+.ba-tabs{display:flex;gap:4px;padding:8px 20px 0;border-bottom:1px solid #e3dcf2;background:#faf8fe}
+.ba-tabs button{font:inherit;font-weight:600;border:0;background:none;color:#5a5470;padding:9px 14px;border-bottom:3px solid transparent;cursor:pointer;width:auto}
+.ba-tabs button.on{color:#522e90;border-bottom-color:#522e90}
+.ba-body{padding:16px 20px 20px;overflow:auto}
+.ba-body p{margin:8px 0;line-height:1.45}
+.ba-scroll{overflow-x:auto;border:1px solid #e3dcf2;border-radius:12px}
+.ba-table{width:100%;border-collapse:collapse;min-width:900px}
+.ba-table th{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:#5a5470;text-align:left;padding:9px 10px;background:#faf8fe;border-bottom:2px solid #e3dcf2;white-space:nowrap}
+.ba-table td{padding:9px 10px;border-bottom:1px solid #eee9f6;vertical-align:top;overflow-wrap:normal;word-break:normal}
+.ba-table tr:last-child td{border-bottom:0}
+.ba-table tr.on td{background:#f6fbf7}
+.ba-table small{display:block;color:#6b6480;font-size:12px;margin-top:2px}
+.ba-num{font-variant-numeric:tabular-nums}
+th.ba-num,td.ba-num:last-child,.ba-total td.ba-num{text-align:right}
+.ba-group td{background:#efe9fa;font-weight:700;color:#3d2a78}
+.ba-total td{background:#f6f3fb;font-weight:700}
+.ba-pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.ba-pill.on{background:#e3f6e8;color:#17663a}
+.ba-pill.off{background:#eceaf1;color:#55506a}
+.ba-pill.wait{background:#fff1d6;color:#7a4b00}
+.ba-used{display:block;white-space:nowrap}
+.ba-quiet{color:#6b6480;font-size:13px}
+.ba-rule{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:9px 12px;color:#4a4560;font-size:13px}
+.ba-note{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:9px 12px}
+.ba-note.bad{background:#fdf1f0;border-color:#f1c4bf;color:#8a1c12}
+.ba-note.ok{background:#f1fbf5;border-color:#a9dcc0;color:#17663a}
+.ba-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.ba-acts{display:flex;gap:6px;flex-wrap:wrap}
+.ba-box button{font:inherit;font-weight:600;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;width:auto}
+.ba-box button svg{width:15px;height:15px}
+.ba-box button.ba-go{background:#5b3fa0;color:#fff}
+.ba-box button:disabled{border-color:#c9c3d6;color:#9a94ab;background:#f3f1f7;cursor:not-allowed}
+.ba-box button.ba-link{border:0;background:none;padding:0;text-decoration:underline}
+.ba-box .ba-tabs button,.ba-box .ba-tabs button:disabled{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 14px}
+.ba-box .ba-tabs button.on{border-bottom-color:#522e90}
+.ba-box .ba-head .ba-close{background:#ffffff26;border:1px solid #ffffff66;color:#fff;padding:6px}
+.ba-box button:focus-visible,.ba-box input:focus-visible,.ba-box select:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.ba-panel{margin-top:14px;border:1.5px solid #5b3fa0;border-radius:12px;padding:12px 14px;background:#faf8fe}
+.ba-panel.warn{border-color:#d92d20;background:#fff8f7}
+.ba-panel h3{margin:0 0 8px;font-size:13px;letter-spacing:.07em;text-transform:uppercase;color:#5a5470}
+.ba-otp{margin-top:14px;border:1.5px solid #f0a530;border-radius:12px;padding:12px 14px;background:#fff9ee}
+.ba-otp>b{display:flex;gap:8px;align-items:center}
+.ba-otp>b svg{width:17px;height:17px}
+.ba-otp input{width:140px;letter-spacing:.25em;font-weight:700}
+.ba-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 14px}
+.ba-field{display:flex;flex-direction:column;gap:5px;font-weight:600}
+.ba-box input:not([type=file]),.ba-box select{font:inherit;padding:9px 11px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535;min-width:0}
+.ba-req{color:#d92d20}
+.ba-file{position:absolute;inset:0;background:#fff;padding:14px 18px;display:flex;flex-direction:column;gap:10px;z-index:2}
+.ba-file .ba-row{margin:0;justify-content:space-between}
+.ba-file img{max-width:100%;max-height:100%;object-fit:contain;margin:auto;min-height:0}
+.ba-file iframe{flex:1;border:1px solid #e3dcf2;border-radius:10px;width:100%}
+/* The button on the employee form's Bank details block and on Employee Master › Bank Details. */
+.ba-open{display:inline-flex;align-items:center;gap:6px}
+@media(max-width:820px){.ba-shade{padding:0;align-items:stretch}.ba-box{border-radius:0;max-height:100dvh}.ba-grid{grid-template-columns:1fr}}
+@media print{.ba-shade{display:none}}
+/* The Actions stay in view when the list is wider than the window. */
+.ba-table.ba-acting th:last-child,.ba-table.ba-acting td:last-child{position:sticky;right:0;background:#fff;box-shadow:-8px 0 10px -8px #170c2c33}
+.ba-table.ba-acting th:last-child{background:#faf8fe}
+.ba-table.ba-acting tr.on td:last-child{background:#f6fbf7}
+.ba-box button{white-space:nowrap}
+.ba-acts{flex-direction:column;align-items:flex-start}

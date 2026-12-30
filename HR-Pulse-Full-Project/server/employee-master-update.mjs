@@ -14,7 +14,7 @@ import {excelApproval} from './excel-approval.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {employeeNumber,samePerson,heldNumbers,typedIdProblem} from './employee-number.mjs';
 import {allowedText,loadWorkingHours,normalizeWorkingHours,workingHoursNumber} from './working-hours.mjs';
-import {isEmployeeEntry,reportBankDetails,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS,
+import {isEmployeeEntry,reportBankDetails,BANK_FIELDS,bankLockProblem,employeeSourceFields,joiningDateText,joiningDateIso,JOINING_DATE_KEY,JOINING_DATE_KEYS,
   JOINED_WRITES,joinedLocks,joinedMatches,mergedData} from './employee-master-register.mjs';
 import {UPDATE_FIELDS,sectionFields,OTHER_TARGET,otherColumnKey} from './employee-master-update-sheet.mjs';
 import {forgetEmployeeRegisterLabels} from './employee-register-page.mjs';
@@ -257,6 +257,8 @@ export function createEmployeeMasterUpdate(pool,{writeJoined=null,mandatory=null
           const {changes,ignored:notes} = lineChanges(current,single?sectionValues:row.values,allowed,messMaster,extra);
           const locks = listed ? joinedLocks(listed.data) : {}, kept = [], joinedOffice = {};
           for (const change of changes) {
+            // A bank on record is changed only under Bank accounts (30 Dec 2026): the cell is left, with a note.
+            if (BANK_FIELDS.includes(change.field) && bankLockProblem(current,{[change.field]:change.to})) { notes.push(`${change.label} "${change.to}" not changed: a bank on record is changed under Bank accounts (OTP)`); continue; }
             if (locks[change.field]) { notes.push(`${change.label} "${change.to}" not changed: joined through HR Pulse. ${locks[change.field]}`); continue; }
             if (listed && JOINED_WRITES[change.field]) joinedOffice[JOINED_WRITES[change.field]]=change.to;
             kept.push(change);

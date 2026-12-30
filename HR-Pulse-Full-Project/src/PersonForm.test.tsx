@@ -19,10 +19,13 @@ function server({form=true,refuse='',licence=false,start='',absent=0,more={},tak
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('person-scans'))return Response.json({missing:[],aadhaar:null,bank:null});
+    if(url.includes('bank-accounts'))return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false},minutes:60,stage:'RHR',siteHr:null,rhr:['Virat Singh'],payroll:false,pending:null,
+      accounts:[{id:'a1',bankName:'State Bank',accountNo:'30123456789',ifsc:'SBIN0001234',branch:'',active:true,used:[],file:false,fileName:'',origin:'RECORD',addedBy:'On record',at:'',approvedBy:[]}]});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[{text:'Active',tone:'good'}],
       sections:[{title:'Identity and statutory',items:[{label:'Bank account',value:saved?'On record':'Missing',tone:saved?'good':'warn'}]}],...(form?{form:'p1'}:{})}});
     if(url.includes('person-form')&&url.includes('status=1'))return Response.json(absent>30?{status:'Leave',absent,lastPresent:'2026-11-10',note:absent+' days absent in a row, last at work on 10-11-2026.'}:{status:'Working',absent:0,lastPresent:'2026-12-20',note:'0 days absent in a row, last at work on 20-12-2026.'});
     if(url.includes('person-form')&&method==='GET')return Response.json({mandatory:absent||more.fatherName?MANDATORY:["designation"],lists:LISTS,person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',gone:false,source:'Excel import in HR'},
+      bankLocked:more.accountNo?Object.keys(more).filter(key=>['bankName','ifscCode','accountNo','branch'].includes(key)):[],
       values:saved?{...values,...more,...bank}:{...values,...more},line:3,form:null,referenceTypes:['Regional HR Manager','Supervisor','Driver','Employee','Walk-in'],residentTypes:['CAMP','LOCAL','Non-local'],workingHours:['8 hours','12 hours'],today:'2026-12-21',rhr:['Virat Singh'],
       waiting:kept?{id:'r1',fields:['Bank name','IFSC code','Account no.'],values:bank,requestedBy:'HR One',at:'21-12-2026, 11:30',note:'',mayEdit:kept==='kept',batch:kept==='sent'?batch:null}:null,...(licence&&!licensed?{licence:{dlNo:'',dlTillLabel:'',expired:false}}:{})});
     if(url.includes('licence-updates')&&method==='GET'&&url.includes('person='))return Response.json({person:{id:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',site:'Dhoptala OB 2nd',designation:'TIPPER DRIVER',dlNo:'',dlTill:'',dlTillLabel:''},rhr:['Virat Singh'],pending:null,minutes:15,today:'2026-12-21',firstEntry:true});
@@ -313,4 +316,22 @@ it.each(['Regional HR Manager','Site manager'])('accepts the joining reference t
   for(const name of ['Keep in waiting list','Send OTP to RHR'])expect((screen.getByRole('button',{name}) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(type,{target:{value:'Supervisor'}});
   expect(mandatory.textContent).not.toContain('Reference type');
+});
+
+/* Bank accounts (owner, 30 Dec 2026): a bank on record is read only on the form; it is changed under Bank accounts, with
+   the OTPs. A bank box that is still blank is filled on the form as before. */
+it('the bank on record is read only on the form, a blank bank box is still filled, and Bank accounts opens the accounts',async()=>{
+  const calls=server({more:{bankName:'State Bank',ifscCode:'SBIN0001234',accountNo:'30123456789'}});panel();
+  const form=await screen.findByRole('region',{name:'Employee form'});
+  await within(form).findByLabelText(/^Bank name/);
+  for(const label of [/^Bank name/,/^Account no\./,/^IFSC code/])expect((within(form).getByLabelText(label) as HTMLInputElement).disabled).toBe(true);
+  expect(within(form).getAllByText('On record: changed under Bank accounts (OTP)')).toHaveLength(3);
+  expect((within(form).getByLabelText(/^Branch/) as HTMLInputElement).disabled).toBe(false);
+  fireEvent.click(within(form).getByRole('button',{name:'Bank accounts'}));
+  const box=await screen.findByRole('dialog',{name:'Bank accounts'});
+  await within(box).findByRole('cell',{name:'State Bank'});
+  expect(within(box).getByText('Active')).toBeTruthy();
+  expect(calls.some(call=>call.url.includes('bank-accounts?person=p1'))).toBe(true);
+  fireEvent.click(within(box).getByRole('button',{name:'Close bank accounts'}));
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Bank accounts'})).toBeNull());
 });

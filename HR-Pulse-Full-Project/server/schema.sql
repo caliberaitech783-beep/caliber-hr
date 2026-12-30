@@ -247,6 +247,30 @@ ALTER TABLE hr_person_form_requests ADD COLUMN IF NOT EXISTS stage text NOT NULL
 ALTER TABLE hr_person_form_requests ADD COLUMN IF NOT EXISTS site_hr_ok jsonb;
 ALTER TABLE hr_person_form_requests ADD COLUMN IF NOT EXISTS rejected jsonb;
 ALTER TABLE hr_person_form_batches ADD COLUMN IF NOT EXISTS step text NOT NULL DEFAULT 'RHR';
+-- Bank accounts of an employee (bank-accounts.mjs, owner 30 Dec 2026): several accounts, one Active for salary. The Active one is
+-- the bank on the Employee Master itself; a period is written each time another account becomes the bank on record. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_bank_accounts(
+ id uuid PRIMARY KEY, seq bigserial, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',
+ bank_name text NOT NULL DEFAULT '', account_no text NOT NULL, ifsc text NOT NULL DEFAULT '', branch text NOT NULL DEFAULT '', origin text NOT NULL DEFAULT 'ADDED',
+ status text NOT NULL DEFAULT 'LISTED', mime text, file_name text, file_size integer, file_data bytea,
+ added_by text NOT NULL, added_name text NOT NULL DEFAULT '', added_at timestamptz NOT NULL DEFAULT now(), approval jsonb NOT NULL DEFAULT '{}'::jsonb, removed jsonb
+);
+CREATE INDEX IF NOT EXISTS hr_bank_accounts_person ON hr_bank_accounts(person_key) WHERE status='LISTED';
+CREATE INDEX IF NOT EXISTS hr_bank_accounts_number ON hr_bank_accounts(account_no) WHERE status='LISTED';
+CREATE TABLE IF NOT EXISTS hr_bank_account_periods(
+ id uuid PRIMARY KEY, seq bigserial, person_key text NOT NULL, account_id uuid NOT NULL, from_month text NOT NULL DEFAULT '', reason text NOT NULL DEFAULT '',
+ set_by text NOT NULL, set_name text NOT NULL DEFAULT '', set_at timestamptz NOT NULL DEFAULT now(), approval jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS hr_bank_account_periods_person ON hr_bank_account_periods(person_key,seq);
+CREATE TABLE IF NOT EXISTS hr_bank_account_requests(
+ id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',
+ site_id text NOT NULL DEFAULT '', site_code text NOT NULL DEFAULT '', site_name text NOT NULL DEFAULT '', kind text NOT NULL, detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+ mime text, file_name text, file_data bytea, stage text NOT NULL DEFAULT 'RHR', status text NOT NULL DEFAULT 'WAITING', otp_hash text, wrong integer NOT NULL DEFAULT 0,
+ round integer NOT NULL DEFAULT 0, expires_at timestamptz NOT NULL, sent_to jsonb NOT NULL DEFAULT '[]'::jsonb, site_hr_ok jsonb, rhr_ok jsonb,
+ requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(), otp_at timestamptz, done_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_bank_account_requests_person ON hr_bank_account_requests(person_key,requested_at DESC);
+CREATE INDEX IF NOT EXISTS hr_bank_account_requests_asker ON hr_bank_account_requests(requested_by,otp_at DESC);
 
 -- A rejected candidate is taken again only with the Directors' OTP (candidate-block.mjs; owner, 30 Dec 2026).
 -- One line is one OTP request of a Site HR for one Aadhaar; a right OTP makes it OPEN: one form at that site, started

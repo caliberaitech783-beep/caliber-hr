@@ -383,7 +383,8 @@ test('a joined employee with no Excel line is viewed with work details only and 
   assert.equal(edit.fields.accountNo,'00123');
   // Aadhaar and the rest of the joining form never leave the server.
   assert.equal(edit.fields.officeData,undefined);
-  assert.deepEqual(Object.keys(edit.locked).sort(),['employeeId','fixedSalary']);
+  // 30 Dec 2026: the bank on record is read only too; it is changed under Bank accounts.
+  assert.deepEqual(Object.keys(edit.locked).sort(),['accountNo','bankName','branch','employeeId','fixedSalary','ifscCode']);
   // Every active site of the login, not only the seven mines.
   assert.deepEqual(edit.sites,[{code:'WCL-MAJRI',label:'Majri OB'},{code:'CMLL-CO',label:'Nagpur Corporate Office'}]);
 
