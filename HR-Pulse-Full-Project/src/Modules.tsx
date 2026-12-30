@@ -274,20 +274,28 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
       else if(list)notice('That form is no longer waiting here. It may have been approved, rejected or resubmitted meanwhile.');
       onOpened?.();});
     return()=>{live=false;};},[openId]);
+  const canDecide=!!selected&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
+  const [chargeSite,setChargeSite]=useState('');
+  const [chargeLoading,setChargeLoading]=useState(false);
   const needsHandover=(a:Approval|null)=>!!a?.telegram_flow&&a.stage===stepsFor(a).length-1&&
     !(a.kind==='leaveRequests'&&typeof a.data?.chargeHandedOverTo==='string'&&a.data.chargeHandedOverTo.trim());
   const[otp,setOtp]=useState(''),[otpNote,setOtpNote]=useState('');
   useEffect(()=>{
     setOtp('');setOtpNote('');setChargeEmployeeId('');setChargeEmployees([]);
-    if(!needsHandover(selected))return;
+    setChargeSite('');setChargeLoading(false);
+    if(!selected||!canDecide||!needsHandover(selected))return;
     let active=true;
-    void api<Lookup[]>(grant,'lookups').then(rows=>{
-      if(active)setChargeEmployees(rows.filter(r=>r.kind==='employees').map(r=>({
-        value:r.id,employeeCode:r.code,label:`${r.code} · ${r.name}`
-      })));
-    }).catch(e=>{if(active)setError(e.message);});
+    setChargeLoading(true);
+    const roster=selected.kind==='leaveRequests'
+      ?api<{site:string;rows:Pick<Lookup,'id'|'name'|'code'>[]}>(grant,'approvals/'+selected.id+'/handover')
+      :api<Lookup[]>(grant,'lookups').then(rows=>({site:'',rows:rows.filter(r=>r.kind==='employees')}));
+    void roster.then(({site,rows})=>{
+      if(!active)return;
+      setChargeSite(site);
+      setChargeEmployees(rows.map(r=>({value:r.id,employeeCode:r.code,label:r.code+' · '+r.name})));
+    }).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setChargeLoading(false);});
     return ()=>{active=false;};
-  },[selected?.id,selected?.stage,grant]);
+  },[selected?.id,selected?.stage,grant,canDecide]);
 
   /* Leave at the Directors' step: Regional HR requests the OTP and enters it once a Director tells it (owner, 20 Nov 2026). */
   const otpStep=!!selected&&selected.state==='PENDING'&&!!stepsFor(selected)[selected.stage]?.otp;
@@ -307,7 +315,6 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
   /* Only the submitter may correct pending or rejected joining forms. */
   const canResubmit=!!selected&&selected.kind==='employees'&&selected.requested_by===actor&&['PENDING','REJECTED'].includes(selected.state);
   async function resubmitEmployee(changes:Record<string,string>){if(!selected)return;setBusy(true);setError('');try{const r=await api<{changed:string[]}>(grant,`approvals/${selected.id}/resubmit`,'POST',{version:selected.version,officeData:changes});const name=`${selected.code} · ${selected.name}`;setSelected(null);notice(`${name} resubmitted${r?.changed?.length?` with ${r.changed.length} changed detail${r.changed.length>1?'s':''}`:''}. It is back with the first approver.`);setVerifyTab('PENDING');await load();}finally{setBusy(false);}}
-  const canDecide=!!selected&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
 
   const employeeApprovals=kind==='employees';
   const transferApprovals=kind==='employeeTransfers';
@@ -385,10 +392,12 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
         </div>}
         {canDecide&&needsHandover(selected)&&<div className="leave-handover">
           <span>Charge handed over to (required for approval)</span>
+          {selected.kind==='leaveRequests'&&<small role="status">{chargeLoading?'Loading site employees…':chargeSite&&
+            (chargeSite+' · '+chargeEmployees.length+' eligible employees')}</small>}
           <TransferPicker key={selected.id} label="Charge handed over to (required for approval)"
             placeholder="Search by name or employee ID" options={chargeEmployees}
-            value={chargeEmployeeId} onChange={setChargeEmployeeId} disabled={busy}
-            clearable clearOnType resultLimit={50}/>
+            value={chargeEmployeeId} onChange={setChargeEmployeeId} disabled={busy||chargeLoading}
+            clearable clearOnType resultLimit={selected.kind==='leaveRequests'?undefined:50}/>
         </div>}
         {canDecide&&<label className="comments-label">Comments (required for rejection)<textarea maxLength={2000} value={comments} onChange={e=>setComments(e.target.value)}/></label>}
         {canDecide&&selected.kind==='employees'&&<RejectKindChoice name={`reject-kind-${selected.id}`} value={rejectKind} onChange={setRejectKind}/>}

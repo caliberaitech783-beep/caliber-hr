@@ -1,3 +1,4 @@
+import {PAYROLL_SITES} from './payroll-sites.mjs';
 const inactive = new Set(['LEFT','INACTIVE','RESIGNED','TERMINATED','RETIRED','DELETED']);
 export const isCurrentRequestEmployee = data => !inactive.has(String(data?.status||'').trim().toUpperCase());
 // The kinds whose Employee may be an Employee Master line as well as a joining record. Leave Allocation joined them on
@@ -52,4 +53,28 @@ export async function registerRequestEmployee(db,id,{lock=false}={}) {
       department:String(data.department||''),designationTitle:String(data.designation||''),
       reportingManagerName:String(data.reportingTo||'')},
   };
+}
+
+// The leave site is taken from the saved request or, for older forms, the applicant.
+// Only return identification fields. Re-check the same roster on final approval.
+export async function leaveHandoverRoster(db,scope,data){
+  const applicant=(await db.query(`SELECT code,data->>'siteId' AS site_id FROM hr_records WHERE kind='employees' AND id=$1
+    UNION ALL SELECT data->>'employeeId',site_id::text FROM hr_employee_master_register WHERE id=$1`,[data.employeeId])).rows[0];
+  const siteId=data.siteId||applicant?.site_id;
+  const sites=(await db.query("SELECT id,code,name FROM hr_records WHERE kind='sites' AND ($1::uuid[] IS NULL OR id=ANY($1))",[scope])).rows;
+  const site=sites.find(s=>s.id===siteId);
+  if(!site||!applicant)throw Object.assign(new Error('The leave employee or site could not be verified. Check the leave location.'),{status:403});
+  const groups=[...PAYROLL_SITES.map(s=>s.codes),['NCL-JAYANT','NCL-JAYANT-W']];
+  const codes=groups.find(g=>g.includes(site.code));
+  const ids=sites.filter(s=>s.id===site.id||codes?.includes(s.code)).map(s=>s.id);
+  const joined=(await db.query(`SELECT id,code,name,data->>'siteId' AS site_id,
+    COALESCE(NULLIF(data->>'employmentStatus',''),data->'officeData'->>'Status') AS employment
+    FROM hr_records WHERE kind='employees' AND status IN ('ACTIVE','APPROVED') AND data->>'siteId'=ANY($1::text[])`,[ids])).rows;
+  const imported=(await db.query(`SELECT id,name,site_id::text AS site_id,
+    jsonb_build_object('employeeId',data->>'employeeId','status',data->>'status') AS data
+    FROM hr_employee_master_register WHERE site_id=ANY($1::uuid[]) AND hr_employee_register_visible(site_code,name,data)`,[ids])).rows;
+  const current=status=>isCurrentRequestEmployee({status})&&!/exited|terminated|inactive|absconded/i.test(status||'');
+  const people=mergeRequestEmployees(joined.filter(r=>current(r.employment)),imported.filter(r=>current(r.data.status)));
+  return {site:site.name,rows:people.filter(r=>ids.includes(r.site_id)&&r.id!==data.employeeId&&number(r.code)!==number(applicant.code))
+    .map(({id,code,name})=>({id,code,name}))};
 }

@@ -1,5 +1,5 @@
 import {resolveLegacyJoiningCompany} from './joining-company.mjs';
-import {requestEmployeeLookups,registerRequestEmployee,registerEmployeeKinds} from './request-employees.mjs';
+import {leaveHandoverRoster,requestEmployeeLookups,registerRequestEmployee,registerEmployeeKinds} from './request-employees.mjs';
 const registerRequestKinds=['leaveRequests','outDutyRequests'];
 import {managementModules} from './management-modules.mjs';
 import {createTelegram,telegramLeaveFlow,odSiteFlow,telegramSteps,queueTelegram,leaveMessage,employeeActor,queueLeaveStep,leaveBot} from './telegram.mjs';
@@ -1037,6 +1037,16 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(result.wrong!==undefined)throw problem(`Wrong OTP (${result.wrong} attempt${result.wrong===1?'':'s'} left).`,400);
       return result;
     },
+    async handoverEmployees(profile,id){
+      if(!uuid(id)||!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
+      const approval=(await pool.query('SELECT * FROM hr_approvals WHERE id=$1',[id])).rows[0];
+      if(!approval||approval.state!=='PENDING'||!approval.record_snapshot?.telegramFlow||
+          nextApproval(approval,profile.actor,'APPROVED').state!=='APPROVED')throw problem('Only the final leave approver can select the handover.',403);
+      const record=(await pool.query("SELECT data FROM hr_records WHERE kind='leaveRequests' AND id=$1",[approval.record_id])).rows[0];
+      if(!record||String(record.data.chargeHandedOverTo||'').trim())throw problem('Reload the leave request to check the handover.',409);
+      await locationAccess(pool,profile,'leaveRequests',record.data,approval.record_id);
+      return leaveHandoverRoster(pool,await siteIds(pool,profile),record.data);
+    },
     async decide(profile,id,input,trusted=false) {
       if(!trusted&&!grantedMenus(profile).has('Approval Management'))throw problem('Approval Management permission required',403);
       if(!uuid(id)||!['APPROVED','REJECTED'].includes(input.decision))throw problem('Invalid approval decision');
@@ -1062,11 +1072,16 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const chargeId=submittedHandover?record.data.chargeEmployeeId:input.chargeEmployeeId;
         if(finalLeave&&(!submittedHandover||chargeId)){
           if(!uuid(chargeId)||chargeId===record.data.employeeId)throw problem('Select another active employee to take charge',422);
-          const handover=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' AND status IN ('ACTIVE','APPROVED') FOR SHARE",[chargeId])).rows[0];
-          if(!handover||/exited|terminated|inactive/i.test(String(handover.data.employmentStatus||handover.data.officeData?.Status||'')))throw problem('Choose an active employee to take charge',422);
+          const siteLeave=record.kind==='leaveRequests'&&!submittedHandover;
+          const handover=(await db.query("SELECT * FROM hr_records WHERE id=$1 AND kind='employees' AND status IN ('ACTIVE','APPROVED') FOR SHARE",[chargeId])).rows[0]||(siteLeave?await registerRequestEmployee(db,chargeId,{lock:true}):null);
+          if(!handover||handover.status==='INACTIVE'||/exited|terminated|inactive/i.test(String(handover.data.employmentStatus||handover.data.officeData?.Status||'')))throw problem('Choose an active employee to take charge',422);
+          if(siteLeave){
+            const roster=await leaveHandoverRoster(db,await siteIds(db,profile),record.data);
+            if(!roster.rows.some(row=>row.id===chargeId))throw problem('Select a current employee of the leave site.',422);
+          }
           await locationAccess(db,profile,'employees',handover.data,handover.id);
           handoverActor=await employeeActor(db,handover.id);
-          if(!handoverActor)throw problem('Link the selected employee to their Pulse username in Telegram Hierarchy first',422);
+          if(!handoverActor&&!siteLeave)throw problem('Link the selected employee to their Pulse username in Telegram Hierarchy first',422);
           if(!submittedHandover){
             record.data={...record.data,chargeEmployeeId:handover.id,chargeHandedOverTo:handover.name};
             await db.query('UPDATE hr_records SET data=$1 WHERE id=$2',[record.data,record.id]);
@@ -1109,7 +1124,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
           await queueTelegram(db,id+':decision:'+approval.version,recipients,leaveMessage(record,state,{siteName,firstRole:flow.firstRole,stageRole,nextRole,actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments}));
         }
-        await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(rejectKind?{rejectKind,...(blocked?{blockedTill:blocked.until}:{})}:{}),...(submittedHandover?{chargeHandedOverTo:submittedHandover}:{}),...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
+        await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(rejectKind?{rejectKind,...(blocked?{blockedTill:blocked.until}:{})}:{}),...(submittedHandover?{chargeHandedOverTo:submittedHandover}:{}),...(finalLeave&&record.data.chargeEmployeeId?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
         /* A Director decided the OTP step (a tap or in HRMS): every Director's OTP message of it is closed with the result. */
         if(approvalSteps(approval)[approval.stage]?.otp)afterCommit(()=>closeOtpMessages({like:otpKeyPrefix(record.kind,id)+'%',note:otpClosedNote({approved:input.decision==='APPROVED',by:profile.name||profile.actor,active:state==='APPROVED'&&record.kind==='employees',at:istNow()})}));
         if(record.kind==='employees'&&approvalSteps(approval)[approval.stage]?.otp){
