@@ -12,6 +12,7 @@ import {loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './work
 import {accommodationValue,accommodationLabel,messPlanValue,messPlanLabel} from './mess-rule.mjs';
 import {loadMessMaster} from './mess-master.mjs';
 import {weeklyOffValue} from './weekly-off.mjs';
+import {separationMarks} from './separation-marks.mjs';
 import {deleteOnlyHere, mayDeleteEmployee} from './employee-delete-rules.mjs';
 import {PERSONAL_LABELS,POSTING_LABELS,PAY_LABELS,BANK_LABELS} from './employee-master-update-sheet.mjs';
 
@@ -579,6 +580,17 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
     }
     return true;
   };
+  /* Employee Separation (owner, 30 Dec 2026: "it should highlight"): the mark of a person whose separation is in approval,
+     approved (F&F pending) or done. A line opened again after a separation (rejoined, corrected) has none. Not read: no mark. */
+  const withSeparations=async rows=>{
+    try {
+      const marks=await separationMarks(pool,[...new Set(rows.map(row=>employeeNumber(row.employeeId)).filter(Boolean))]);
+      for (const row of rows) {
+        const mark=marks.get(employeeNumber(row.employeeId)),left=LEFT_WORDS.test(String(row.status||'').trim());
+        if (mark&&row.source!=='trial'&&(mark.status==='CLOSED')===left) row.separation=mark;
+      }
+    } catch (error) { console.error('Separation marks not read:',error?.message||error); }
+  };
   return {
     async employeeMasterRegister(profile, params, grant) {
       const scope = await access(pool, profile);
@@ -679,6 +691,7 @@ export function createEmployeeMasterRegister(pool,{readPayrollClassification=pay
       }
       for (const row of rows) if (salarySchemeCode(row.salaryScheme)!=='FIX') row.fixedSalary=null;
       const employeeStatusRead=withEmployeeStatus(rows,reading),bankAccountsRead=await withBankAccounts(rows);
+      await withSeparations(rows);
       return {
         rows,employeeStatusRead,bankAccountsRead,
         // The page's own names too, so a column just imported shows before the kept names are read again.

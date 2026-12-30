@@ -16,6 +16,7 @@ import {keyMatches} from './attendance.mjs';
 import {siteIds,isAllSiteAdmin} from './scope.mjs';
 import {SITE_NAMES,hrSiteCode} from './mis-site-move.mjs';
 import {siteDisplayName} from './site-names.mjs';
+import {separationMarks,FNF_SOURCE} from './separation-marks.mjs';
 import {SITE_STAFF_DIRECTORS,siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {PERSON_FORM_SITE_HR,personFormSiteHr} from './person-form-approvers.mjs';
 import {employeeNumber,groupOf,istDay,monthOf,monthsBack,nextMonth} from './dashboard-data.mjs';
@@ -60,7 +61,7 @@ const loginOf=by=>{const hr=PERSON_FORM_SITE_HR.find(one=>lower(one.username)===
  * elsewhere: Map number → [sites paid at last month, other than this]; people: everybody on the Employee Master;
  * placeOf: person → canonical site code; siteName: code → name; leave: Map person id → words; entries: Map person id → {at,by}.
  */
-export function reconcile({code,month,before,roster,elsewhere=new Map(),people=[],placeOf=()=>'',siteName=c=>c,leave=new Map(),entries=new Map()}){
+export function reconcile({code,month,before,roster,elsewhere=new Map(),people=[],placeOf=()=>'',siteName=c=>c,leave=new Map(),entries=new Map(),separated=new Map()}){
   const prev=monthsBack(month,2)[0],byNumber=new Map();
   // One person a number: a line at this site first, then one that has not left.
   const rank=person=>(placeOf(person)===code?2:0)+(person.gone?0:1);
@@ -88,6 +89,8 @@ export function reconcile({code,month,before,roster,elsewhere=new Map(),people=[
     if(now.has(number))continue;
     const person=byNumber.get(number),zero=(roster||[]).some(one=>(employeeNumber(one.number||one.employeeId)||text(one.number))===number);
     if(!person){put('Dropped',number,line,null,'','Not on the Employee Master any more.');continue;}
+    // Employee Separation approved, F&F not done yet (30 Dec 2026): the Status is still Active, but the person has left.
+    if(!person.gone&&separated.has(number)){const sep=separated.get(number);put('Dropped',number,line,null,'Left (separation done)',`${sep.no} approved, exit date ${day(sep.exitDate)}. F&F pending`);continue;}
     if(person.gone){
       const entry=entries.get(person.id),entered=entry?.at?istDay(Date.parse(entry.at)):'';
       const gap=person.left&&entered?Math.round((Date.parse(entered)-Date.parse(person.left))/86_400_000):0;
@@ -241,9 +244,13 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     const here=own.people,gone=base.people.filter(person=>person.gone&&here.has(person.number)&&/^[0-9a-f-]{36}$/i.test(String(person.id))).map(person=>person.id),entries=new Map();
     if(gone.length)try{
       for(const row of (await pool.query(`SELECT record_id::text AS id,max(created_at) AS at,(array_agg(actor ORDER BY created_at DESC))[1] AS "by" FROM hr_audit
-        WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id=ANY($1::uuid[]) AND (detail->'fields' ? 'status' OR detail->'fields' ? 'leavingDate') GROUP BY record_id`,[gone])).rows)entries.set(row.id,{at:row.at,by:row.by});
+        WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id=ANY($1::uuid[]) AND detail->>'source' IS DISTINCT FROM '${FNF_SOURCE}' AND (detail->'fields' ? 'status' OR detail->'fields' ? 'leavingDate') GROUP BY record_id`,[gone])).rows)entries.set(row.id,{at:row.at,by:row.by});
     }catch(error){log('Salary reconciliation: Audit Trail not read: '+(error?.message||error));}
-    const made=reconcile({code,month,before:own.people,roster:got.people,elsewhere,people:base.people,placeOf,siteName:key=>SITE_NAMES[key]||key,leave:onLeave,entries});
+    // People whose Employee Separation is approved with an exit date before the month ends.
+    let separated=new Map();
+    try{separated=new Map([...await separationMarks(pool,[...own.people.keys()])].filter(([,one])=>one.status==='APPROVED'&&one.exitDate<until));}
+    catch(error){log('Salary reconciliation: separations not read: '+(error?.message||error));}
+    const made=reconcile({separated,code,month,before:own.people,roster:got.people,elsewhere,people:base.people,placeOf,siteName:key=>SITE_NAMES[key]||key,leave:onLeave,entries});
     const info={last:made.last,now:made.now,unread,rosterAt:text(got.builtAt)};
     const row=(await pool.query(`INSERT INTO hr_salary_recon(site_code,month,lines,base,computed_at) VALUES($1,$2,$3,$4,now())
       ON CONFLICT(site_code,month) DO UPDATE SET lines=EXCLUDED.lines,base=EXCLUDED.base,computed_at=now() WHERE hr_salary_recon.status='OPEN' RETURNING *`,[code,month,JSON.stringify(made.lines),JSON.stringify(info)])).rows[0]||await rowOf(code,month);

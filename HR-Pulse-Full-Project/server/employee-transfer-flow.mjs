@@ -20,7 +20,7 @@ const offered=code=>GROUPS.some(group=>group.includes(upper(code)));
 const missingTable=error=>error?.code==='42P01';
 /* What HR Pulse holds for the sites: their saved transfer lines, Trial Hierarchy's Site HR and PM, Rectification OTP's
    Office HR, and the common line of before. One read for any number of sites. */
-async function readKnown(db,sites){
+export async function readKnown(db,sites){
  const codes=[...new Set(sites.flatMap(site=>codesOf(site.code)))];
  const flows=(await db.query("SELECT upper(code) AS code,data,updated_by AS \"updatedBy\",updated_at AS \"updatedAt\" FROM hr_records WHERE kind='transferFlows' AND upper(code)=ANY($1::text[])",[['COMMON',...codes]])).rows;
  const hierarchies=(await db.query("SELECT upper(code) AS code,data FROM hr_records WHERE kind='joiningHierarchies' AND upper(code)=ANY($1::text[])",[codes])).rows;

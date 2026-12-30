@@ -69,7 +69,7 @@ const KIND_NAMES={employeeMasterRegister:'Employee Master',employees:'Employees 
   employeeTransfers:'Employee Transfer',holidayDocuments:'Holiday documents',joiningHierarchies:'Approval Master › Hierarchy',
   leaveAllocations:'Leave Allocation',leaveRequests:'Leave Request',messMaster:'Mess Master',outDutyRequests:'OD Request',
   paidTrainings:'Paid Training Master',payroll:'Payroll',recruitment:'Recruitment',salaryHeads:'Salary Head Master',
-  salaryIncrements:'Salary Increment',gratuity:'Gratuity',probation:'Probation Evaluation',sites:'Site Master',talentPool:'Talent Pool',tasks:'Task Management',telegram:'Telegram',
+  salaryIncrements:'Salary Increment',gratuity:'Gratuity',probation:'Probation Evaluation',separations:'Employee Separation',sites:'Site Master',talentPool:'Talent Pool',tasks:'Task Management',telegram:'Telegram',
   transferFlows:'Approval Master › Employee Transfer',trialForms:'Vehicle Trial Form',assetRegister:'Asset Register',
   gatePasses:'Gate Pass',auditTrail:'Audit Trail',
   hr_records:'HR records',hr_employee_master_register:'Employee Master',hr_salary_structure:'Salary structure',hr_payroll_period:'Payroll',

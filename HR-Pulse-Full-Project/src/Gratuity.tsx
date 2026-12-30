@@ -223,7 +223,7 @@ function ClaimForm({grant,view,busy,setBusy,onError,onDone,onOpen,onNominate}:Fo
    </div>
    <Calc joiningDate={person.joiningDate} lastDay={lastDay} reason={reason} basic={typed} breakDays={Number(breakDays)||0}/>
    {!nomination&&<p className="mp-note">Nomination missing for this employee. <button type="button" className="mp-ghost mp-small" onClick={onNominate}>Fill Form F</button></p>}
-   {!person.left&&<p className="mp-note">{person.name} is still {person.status||'working'} in Employee Master: the claim can be kept as a draft, and sent once Status is LEFT with the leaving date.</p>}
+   {!person.left&&<p className="mp-note">{person.name} is still {person.status||'working'} in Employee Master: the claim can be kept as a draft, and sent once the Employee Separation is approved, or Status is LEFT with the leaving date.</p>}
    {FORFEIT.includes(reason)&&<p className="mp-note">The claim still goes to the Director, who confirms the forfeiture or releases a part or all.</p>}
    <ol className="mp-steps"><li className="on">1 Site / Office HR fills</li><li aria-hidden="true">›</li><li>2 RHR checks</li><li aria-hidden="true">›</li><li>3 Director approves</li><li aria-hidden="true">›</li><li>4 Paid in Full &amp; final settlement</li></ol>
    <div className="mp-foot"><button className="primary shift-add" disabled={busy||!person.left}><Plus size={16}/> Save &amp; send for approval</button>

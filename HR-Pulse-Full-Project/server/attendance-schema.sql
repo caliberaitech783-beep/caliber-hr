@@ -726,3 +726,19 @@ CREATE TABLE IF NOT EXISTS hr_salary_recon(
   lines jsonb NOT NULL DEFAULT '[]', base jsonb NOT NULL DEFAULT '{}', answers jsonb NOT NULL DEFAULT '{}', summary jsonb, snapshot jsonb, computed_at timestamptz,
   sent_by text, sent_at timestamptz, passed_by text, passed_at timestamptz, back_by text, back_at timestamptz, back_reason text,
   PRIMARY KEY(site_code,month));
+-- Employee Master › Employee Separation (separation.mjs, owner 30 Dec 2026): Site HR → PM → Office HR → Regional HR → Director, then the
+-- exit checklist and F&F; the employee is LEFT once the F&F is done. One open separation a person. Never in a purge.
+CREATE SEQUENCE IF NOT EXISTS hr_separation_no;
+CREATE TABLE IF NOT EXISTS hr_separations(
+ id uuid PRIMARY KEY, sep_no integer NOT NULL DEFAULT nextval('hr_separation_no'), employee_number text NOT NULL, employee_id text NOT NULL,
+ name text NOT NULL DEFAULT '', site_id uuid, site_code text NOT NULL DEFAULT '', site text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '',
+ designation text NOT NULL DEFAULT '', joining_date text NOT NULL DEFAULT '',
+ status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','PENDING','RETURNED','APPROVED','CLOSED','REJECTED','CANCELLED')),
+ form jsonb NOT NULL DEFAULT '{}', exit jsonb NOT NULL DEFAULT '{}', steps jsonb NOT NULL DEFAULT '[]', step integer NOT NULL DEFAULT 0,
+ trail jsonb NOT NULL DEFAULT '[]', before jsonb, exit_date date, settlement jsonb,
+ added_by text NOT NULL, added_at timestamptz NOT NULL DEFAULT now(), raised_by text NOT NULL DEFAULT '', saved_at timestamptz NOT NULL DEFAULT now(),
+ closed_by text, closed_at timestamptz, version integer NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_separations_open ON hr_separations(employee_number) WHERE status IN ('DRAFT','PENDING','RETURNED','APPROVED');
+CREATE INDEX IF NOT EXISTS hr_separations_person ON hr_separations(employee_number,added_at);
+CREATE INDEX IF NOT EXISTS hr_separations_site ON hr_separations(site_id,saved_at);
