@@ -274,11 +274,12 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
       else if(list)notice('That form is no longer waiting here. It may have been approved, rejected or resubmitted meanwhile.');
       onOpened?.();});
     return()=>{live=false;};},[openId]);
-  const finalLeaveStep=(a:Approval|null)=>!!a?.telegram_flow&&a.stage===stepsFor(a).length-1;
+  const needsHandover=(a:Approval|null)=>!!a?.telegram_flow&&a.stage===stepsFor(a).length-1&&
+    !(a.kind==='leaveRequests'&&typeof a.data?.chargeHandedOverTo==='string'&&a.data.chargeHandedOverTo.trim());
   const[otp,setOtp]=useState(''),[otpNote,setOtpNote]=useState('');
   useEffect(()=>{
     setOtp('');setOtpNote('');setChargeEmployeeId('');setChargeEmployees([]);
-    if(!finalLeaveStep(selected))return;
+    if(!needsHandover(selected))return;
     let active=true;
     void api<Lookup[]>(grant,'lookups').then(rows=>{
       if(active)setChargeEmployees(rows.filter(r=>r.kind==='employees').map(r=>({
@@ -300,7 +301,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
   /* Owner, 30 Dec 2026: Reject on a joining form is "Send back for correction" or "Reject the candidate" (blocked 3 months, then the Directors' OTP). */
   const[rejectKind,setRejectKind]=useState<RejectKind>('correction');
   useEffect(()=>{setRejectKind('correction');},[selected?.id]);
-  async function decide(decision:string){if(!selected)return;setBusy(true);try{const candidate=decision==='REJECTED'&&selected.kind==='employees';const r=await api<{otpSentTo?:string[];blockedTill?:string}>(grant,`approvals/${selected.id}/decision`,'POST',{version:selected.version,decision,comments,chargeEmployeeId,...(candidate?{rejectKind}:{})});setSelected(null);setComments('');notice(r?.blockedTill?`Candidate rejected: blocked till ${r.blockedTill.split('-').reverse().join('-')}, then only with the Directors' OTP.`:candidate?'Sent back to Site HR for correction. The candidate is not blocked.':r?.otpSentTo?`Approved. The Directors got the OTP on Telegram (${r.otpSentTo.join(' / ')||'none linked'}). Open this form again and enter the OTP a Director tells you.`:'Approval decision saved');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  async function decide(decision:string){if(!selected)return;setBusy(true);try{const candidate=decision==='REJECTED'&&selected.kind==='employees';const r=await api<{otpSentTo?:string[];blockedTill?:string}>(grant,`approvals/${selected.id}/decision`,'POST',{version:selected.version,decision,comments,...(needsHandover(selected)?{chargeEmployeeId}:{}),...(candidate?{rejectKind}:{})});setSelected(null);setComments('');notice(r?.blockedTill?`Candidate rejected: blocked till ${r.blockedTill.split('-').reverse().join('-')}, then only with the Directors' OTP.`:candidate?'Sent back to Site HR for correction. The candidate is not blocked.':r?.otpSentTo?`Approved. The Directors got the OTP on Telegram (${r.otpSentTo.join(' / ')||'none linked'}). Open this form again and enter the OTP a Director tells you.`:'Approval decision saved');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
 
 
   /* Only the submitter may correct pending or rejected joining forms. */
@@ -382,7 +383,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
             <button className="primary" disabled={busy||otp.length!==6} onClick={()=>void verifyOtp()}>{busy?'Checking…':'Enter OTP'}</button></div>}
           {otpNote&&<p role="status">{otpNote}</p>}
         </div>}
-        {canDecide&&finalLeaveStep(selected)&&<div className="leave-handover">
+        {canDecide&&needsHandover(selected)&&<div className="leave-handover">
           <span>Charge handed over to (required for approval)</span>
           <TransferPicker key={selected.id} label="Charge handed over to (required for approval)"
             placeholder="Search by name or employee ID" options={chargeEmployees}
@@ -391,7 +392,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
         </div>}
         {canDecide&&<label className="comments-label">Comments (required for rejection)<textarea maxLength={2000} value={comments} onChange={e=>setComments(e.target.value)}/></label>}
         {canDecide&&selected.kind==='employees'&&<RejectKindChoice name={`reject-kind-${selected.id}`} value={rejectKind} onChange={setRejectKind}/>}
-        <div className="form-actions">{canDecide&&<button disabled={busy||!comments.trim()} onClick={()=>void decide('REJECTED')}>{selected.kind!=='employees'?'Reject':rejectKind==='candidate'?'Reject and block for 3 months':'Send back for correction'}</button>}{(!otpStep||canDecide)&&<button className="primary" disabled={busy||!canDecide||(finalLeaveStep(selected)&&!chargeEmployeeId)} onClick={()=>void decide('APPROVED')}>{busy?'Saving…':approvalActionLabel(selected)}</button>}</div>
+        <div className="form-actions">{canDecide&&<button disabled={busy||!comments.trim()} onClick={()=>void decide('REJECTED')}>{selected.kind!=='employees'?'Reject':rejectKind==='candidate'?'Reject and block for 3 months':'Send back for correction'}</button>}{(!otpStep||canDecide)&&<button className="primary" disabled={busy||!canDecide||(needsHandover(selected)&&!chargeEmployeeId)} onClick={()=>void decide('APPROVED')}>{busy?'Saving…':approvalActionLabel(selected)}</button>}</div>
       </div>}
     </section></div>}
 

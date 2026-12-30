@@ -226,3 +226,19 @@ it('clears the leave cards of the previous choice when the chosen site cannot be
  expect(await screen.findByText('Unable to complete the request. Try again.')).toBeTruthy();
  expect(screen.queryByText(/Parag earlier leave/)).toBeNull();
 });
+
+it('RHR sees the submitted leave handover and can approve without selecting again',async()=>{
+ const decisions:Record<string,unknown>[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(init?.method==='POST'){decisions.push(JSON.parse(String(init.body)));return Response.json({});}
+  return Response.json(url.includes('lookups')?[]:[{...leave,stage:2,data:{...leave.data,chargeHandedOverTo:'Colleague (East)'}}]);
+ });
+ render(<Approvals grant="test" actor="vinodpinjarkar" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ expect(screen.getByText('Colleague (East)')).toBeVisible();
+ expect(screen.queryByRole('combobox',{name:/Charge handed over to/})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Approve'}));
+ await waitFor(()=>expect(decisions).toHaveLength(1));
+ expect(decisions[0].decision).toBe('APPROVED');
+ expect(decisions[0]).not.toHaveProperty('chargeEmployeeId');
+});
