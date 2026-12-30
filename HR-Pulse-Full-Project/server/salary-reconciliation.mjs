@@ -135,6 +135,8 @@ export const SALARY_RECON_SCHEMA=`CREATE TABLE IF NOT EXISTS hr_salary_recon(
   sent_by text, sent_at timestamptz, passed_by text, passed_at timestamptz, back_by text, back_at timestamptz, back_reason text,
   PRIMARY KEY(site_code,month))`;
 
+/** Which roster of a site and month is still not final: '' when both are (or the month is locked for salary). */
+export const rosterWaits=got=>got?.locked?'':[!got?.state?.roster1&&'Roster 1 (drivers / operators)',!got?.state?.roster2&&'Roster 2 (other staff)'].filter(Boolean).join(' and ');
 export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet,roster,leave=async()=>[],syncKey=process.env.MIS_SYNC_KEY,log=console.error}={}){
   const kept=new Map();
   /* Who was paid at a mine for a month: number → line. Kept five minutes for everybody. */
@@ -194,6 +196,13 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     if(!own?.saved)fail(`No salary sheet of ${name} is saved in Pulse-II for ${monthWords(prev)}: there is nothing to compare ${monthWords(month)} with.`,409);
     const got=await roster(profile,name,month,fresh);
     if(!Array.isArray(got?.people))fail('Pulse-II did not give the Final Attendance Roster of this site and month.',502);
+    /* Both rosters must be marked final (owner, 30 Dec 2026, after Dhoptala's first live read listed all 232 staff as dropped:
+       the staff attendance of the month was not on the roster yet). Figures kept from before are dropped, never shown as differences. */
+    const waits=rosterWaits(got);
+    if(waits){
+      await pool.query("UPDATE hr_salary_recon SET lines='[]'::jsonb,summary=NULL,computed_at=NULL WHERE site_code=$1 AND month=$2 AND status='OPEN'",[code,month]);
+      fail(`The Final Attendance Roster of ${name} for ${monthWords(month)} is not final yet: ${waits} is not marked final. The differences are worked out only after both rosters are marked final (Payroll Management › Final Attendance Roster).`,409);
+    }
     const elsewhere=new Map();
     for(const [key,site] of mines)if(key!==code)for(const number of read.get(key)?.people.keys()||[])elsewhere.set(number,[...(elsewhere.get(number)||[]),site]);
     const base=await people(),codes=new Map(base.sites.map(site=>[site.id,canon(site.code)])),placeOf=person=>codes.get(person.siteId)||'';

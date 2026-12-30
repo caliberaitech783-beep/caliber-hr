@@ -96,7 +96,7 @@ export default function SalaryReconciliation({grant}:{grant:string}){
    {known.length<sites.length&&<p className="sr-note">{sites.length-known.length} of your {sites.length} sites {sites.length-known.length===1?'is':'are'} not worked out yet for {list.monthLabel}, so the figures above leave {sites.length-known.length===1?'it':'them'} out. Press a site to work it out.</p>}
 
    <StepSection step={1} title={`Sites · ${list.beforeLabel} → ${list.monthLabel}`} list="salary-reconciliation-sites"
-    note="Salary Processing of a site stays stopped until the Site HR clears every difference and the RHR passes it. Press a site for its differences.">
+    note="Salary Processing of a site stays stopped until the Site HR clears every difference and the RHR passes it. Press a site for its differences. A site is worked out only after both its rosters are marked final in Final Attendance Roster.">
     <div className="sr-scroll"><table className="sr-table"><thead><tr><th>Sr.</th><th className="l">Site</th><th>Paid last month</th><th>Added</th><th>Dropped</th><th>To pay this month</th><th>Differences</th>
      <th>Filled by system</th><th>To be checked</th><th>HR mistakes</th><th>Cleared %</th><th className="l">Status</th><th className="l">Salary Processing</th></tr></thead>
      <tbody>{sites.map((site,index)=>{const s=site.summary,diff=s?s.added+s.dropped:0,[words,tone]=STATUS[site.status];

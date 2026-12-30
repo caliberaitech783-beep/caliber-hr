@@ -80,6 +80,7 @@ function standIn() {
     if (s.startsWith('UPDATE hr_salary_recon')) {
       const row = rows.get(key(values[0], values[1]));
       if (!row) return {rows: []};
+      if (s.includes("SET lines='[]'")) { if (row.status === 'OPEN') Object.assign(row, {lines: [], summary: null, computed_at: null}); return {rows: []}; }
       if (s.includes('SET summary=')) { row.summary = json(values[2]); return {rows: [row]}; }
       if (s.includes('SET answers=')) { if (row.status !== 'OPEN') return {rows: []}; row.answers = json(values[2]); return {rows: [row]}; }
       if (s.includes("SET status='SENT'")) { if (row.status !== 'OPEN') return {rows: []}; Object.assign(row, {status: 'SENT', snapshot: json(values[2]), summary: json(values[3]), sent_by: values[4], sent_at: new Date(NOW).toISOString(), back_reason: null}); return {rows: [row]}; }
@@ -99,7 +100,7 @@ function service(pool, calls = {}) {
   const people = [person('p1', 1, 'Stays'), person('p6', 6, 'Vanished'), person('p11', 11, 'New Joiner', {joined: '2026-12-04'}), person('p12', 12, 'Came In')];
   return createSalaryReconciliation(pool, {now: () => NOW, syncKey: KEY, log: () => {},
     sheet: async (site, month, scheme) => { calls.sheets = (calls.sheets || 0) + 1; const lines = sheets[site + '|' + month]; return scheme === 'HPC' && lines ? {run: {status: 'approved'}, lines} : {}; },
-    roster: async (profile, site, month) => { calls.roster = [...(calls.roster || []), profile.actor + ':' + site + ':' + month]; return {people: [rosterLine(1, 'Stays'), rosterLine(11, 'New Joiner'), rosterLine(12, 'Came In')]}; },
+    roster: async (profile, site, month) => { calls.roster = [...(calls.roster || []), profile.actor + ':' + site + ':' + month]; return {state: calls.state || {roster1: {by: 'hr'}, roster2: {by: 'hr'}}, locked: Boolean(calls.locked), people: [rosterLine(1, 'Stays'), rosterLine(11, 'New Joiner'), rosterLine(12, 'Came In')]}; },
     people: async () => ({people, sites: [{id: 's-dhop', code: 'WCL-DHOPTALA'}, {id: 's-sasti', code: 'WCL-SASTI'}], byId: new Map(people.map(p => [p.id, p]))})});
 }
 const refused = (work, pattern, status) => assert.rejects(work, error => { assert.match(error.message, pattern); if (status) assert.equal(error.status, status); return true; });
@@ -114,6 +115,25 @@ test('a login sees its own sites; an admin and a Director see every site', async
   assert.equal(admin.sites.length, 7);
   await refused(s.salaryReconciliation(P('sitehr', 'WCL-DHOPTALA'), q('site=WCL-SASTI')), /not assigned to your login/, 403);
   await refused(s.salaryReconciliation({actor: 'x', permissions: {hrDesktopAccess: []}}, q('')), /Payroll Management/, 403);
+});
+
+test('a site is worked out only after both rosters are marked final', async () => {
+  const pool = standIn(), calls = {}, s = service(pool, calls), hr = P('sitehr', 'WCL-DHOPTALA'), ask = fresh => s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA' + (fresh ? '&fresh=1' : '')));
+  calls.state = {roster1: {by: 'hr'}, roster2: null};
+  await refused(ask(), /Dhoptala OB 2nd for Dec 2026 is not final yet: Roster 2 \(other staff\) is not marked final/, 409);
+  assert.equal(pool.rows.size, 0);
+  calls.state = {};
+  await refused(ask(), /Roster 1 \(drivers \/ operators\) and Roster 2 \(other staff\) is not marked final/, 409);
+  // Worked out while final; then a roster is opened again: the kept figures go, and the site says "not worked out" again.
+  calls.state = null;
+  assert.equal((await ask()).summary.dropped, 1);
+  calls.state = {roster1: null, roster2: {by: 'hr'}};
+  await refused(ask(true), /Roster 1 \(drivers \/ operators\) is not marked final/, 409);
+  const list = await s.salaryReconciliation(hr, q('month=2026-12'));
+  assert.deepEqual([list.sites[0].summary, list.sites[0].computedAt], [null, '']);
+  // A month locked for salary counts as final.
+  calls.locked = true;
+  assert.equal((await ask(true)).summary.dropped, 1);
 });
 
 test('a site is cleared by its HR, sent, and passed only by the RHR of its region; Pulse-II is told', async () => {
