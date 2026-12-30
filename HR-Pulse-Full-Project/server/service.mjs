@@ -520,7 +520,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
      Employee Status column asks its kept reading. */
   /* Salary Headcount Reconciliation reads this month's Final Attendance Roster of a site with the login of the person looking. */
   const rosterOf=(profile,site,month,fresh)=>createFinalRosterView().finalRosterApi(profile,'site',new URLSearchParams({site,month,...(fresh?{fresh:'1'}:{})}));
-  const board=createDashboard(pool,{writeJoined:writeJoinedFromMaster,roster:rosterOf});
+  /* Its light list of the month's sites (Pulse-II's roster overview): asked first, so a roster that is not final refuses in a second. */
+  const rosterStatesOf=(profile,month)=>createFinalRosterView().finalRosterApi(profile,'sites',new URLSearchParams({month}));
+  const board=createDashboard(pool,{writeJoined:writeJoinedFromMaster,roster:rosterOf,rosterStates:rosterStatesOf});
   const masterRegister=createEmployeeMasterRegister(pool,{writeJoined:writeJoinedFromMaster,employeeStatus:()=>board.employeeStatuses()});
   /* Employee Master › View › Document Checklist: the employee form's scans (person-scans.mjs). The View's own read makes the access check. */
   const employeeScans=createEmployeeScans(pool,{
