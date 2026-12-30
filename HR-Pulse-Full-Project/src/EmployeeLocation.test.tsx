@@ -218,6 +218,38 @@ describe('Employee Master tabs',()=>{
    }
   }finally{open.mockRestore();vi.unstubAllGlobals();}
  });
+ /* Owner, 30 Dec 2026: "add the bank accounts in the joining form". */
+ it('the bank on record of a joined employee is read only in Edit, a blank bank box is still filled, and Bank accounts opens the accounts',async()=>{
+  const withBank={id:'p-bank',code:'EMP-B1',name:'Bank Person',status:'ACTIVE',version:1,data:{officeData:{'Bank Name':'State Bank of India','Bank Account No':'39996200001','IFSC Code':'SBIN0003360'}}};
+  const noBank={id:'p-none',code:'EMP-B2',name:'No Bank Person',status:'ACTIVE',version:1,data:{officeData:{}}};
+  const asked:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{asked.push(String(url));
+   return String(url).includes('bank-accounts')?Response.json({person:{id:'p-bank',code:'EMP-B1',name:'Bank Person',site:'Majri OB',gone:false},minutes:60,stage:'SITE',siteHr:'Site HR',rhr:['RHR'],payroll:false,
+     accounts:[{id:'a1',bankName:'State Bank of India',accountNo:'39996200001',ifsc:'SBIN0003360',branch:'',active:true,used:[],file:false,fileName:'',origin:'RECORD',addedBy:'On record',at:'',approvedBy:[]}],pending:null})
+    :Response.json({rows:[withBank,noBank],total:2,pageSize:50});}));
+  try{
+   render(<EmployeeLocation grant="test-grant"/>);
+   fireEvent.click(screen.getByRole('button',{name:'Update Existing Employee'}));
+   fireEvent.click(await screen.findByRole('button',{name:'Edit Bank Person (EMP-B1)'}));
+   let editor=within(screen.getByRole('dialog',{name:'Edit employee details'}));
+   fireEvent.click(editor.getByRole('button',{name:'Bank Details'}));
+   for(const box of ['Bank Name','Bank Account No','New Account No','IFSC Code'])expect(editor.getByLabelText(box)).toHaveAttribute('readonly');
+   expect(editor.getByLabelText('Branch Name')).not.toHaveAttribute('readonly');
+   expect(editor.getByRole('note',{name:'Bank accounts'})).toHaveTextContent(/changed under Bank accounts/);
+   fireEvent.click(editor.getByRole('button',{name:'Bank accounts'}));
+   expect(screen.queryByRole('dialog',{name:'Edit employee details'})).toBeNull();
+   const accounts=await screen.findByRole('dialog',{name:'Bank accounts'});
+   await within(accounts).findByRole('cell',{name:'State Bank of India'});
+   expect(asked.some(url=>/bank-accounts\?person=p-bank/.test(url))).toBe(true);
+   fireEvent.click(within(accounts).getByRole('button',{name:'Close bank accounts'}));
+   // No account on record: every bank box is open, as before.
+   fireEvent.click(screen.getByRole('button',{name:'Edit No Bank Person (EMP-B2)'}));
+   editor=within(screen.getByRole('dialog',{name:'Edit employee details'}));
+   fireEvent.click(editor.getByRole('button',{name:'Bank Details'}));
+   for(const box of ['Bank Name','Bank Account No','New Account No','IFSC Code','Branch Name'])expect(editor.getByLabelText(box)).not.toHaveAttribute('readonly');
+   expect(editor.getByRole('note',{name:'Bank accounts'})).toHaveTextContent(/No bank account is on record yet/);
+  }finally{vi.unstubAllGlobals();}
+ });
  it('explains how to recover when the browser blocks print or PDF export',()=>{
   const open=vi.spyOn(window,'open').mockReturnValue(null);
   try{
@@ -554,6 +586,8 @@ describe('Employee Master tabs',()=>{
   expect(screen.getByLabelText(/^Bank Name/)).toBeRequired();
   expect(screen.getByLabelText(/^Account No/)).toBeRequired();
   expect(screen.getByLabelText('New Account No')).not.toBeRequired();
+  // 30 Dec 2026: the form says this is the first bank account and where more are kept.
+  expect(screen.getByRole('note',{name:'Bank accounts'})).toHaveTextContent(/first bank account.*under Bank accounts/);
   expect(screen.getByLabelText(/^IFSC Code/)).toBeRequired();
   expect(screen.getByLabelText(/^Branch Name/)).toBeRequired();
   expect(screen.getByLabelText(/^Payment Mode/)).toBeRequired();

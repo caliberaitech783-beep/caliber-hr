@@ -2,6 +2,7 @@ import {hrAsset,inPulseII} from './hr-paths';
 import {useState, type FormEvent} from 'react';
 import {ArrowRight, Eye, EyeOff, FileBarChart, FileText, LockKeyhole, Moon, ShieldCheck, Sun, TriangleAlert, Truck, User, Users} from 'lucide-react';
 import {clearSession, pulse, type Session} from './api';
+import {signInDevice} from './deviceId';
 import './hr-login.css';
 
 const pulsePortal = 'https://pulse.cmll.in';
@@ -28,7 +29,7 @@ export default function HrLogin({onLogin, preload, embedded, notice = '', onPuls
     setError('');
     void preload().catch(() => {});
     try {
-      const result = await pulse('authenticate', {username: data.get('username'), password: data.get('password')});
+      const result = await pulse('authenticate', {username: data.get('username'), password: data.get('password'), ...signInDevice()});
       if (!/^[A-Za-z0-9_-]{43}$/.test(result.grant) || result.profile?.permissions?.application !== 'HR') {
         throw new Error('HR access is not assigned to this account');
       }
