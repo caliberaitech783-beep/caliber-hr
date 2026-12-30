@@ -10,6 +10,7 @@
      GET  bank-accounts?person=<id>                   → the accounts, which is Active, the request waiting for an OTP
      GET  bank-accounts?person=<id>&file=<account id> → the passbook kept with an account
      GET  bank-accounts?person=<id>&salary=1          → Salary by bank: each month under the account it was credited to
+     GET  bank-accounts?changes=1[&from=&to=]         → every change of the salary bank, across the employees of the login's sites
      POST bank-accounts {action:'add',person,bankName,accountNo,ifsc,branch,file} → asks the OTP; added as Inactive after both
      POST bank-accounts {action:'activate',person,account,reason}                 → asks the OTP; Active after both
      POST bank-accounts {action:'verify',request,otp} | {action:'resend',request} | {action:'cancel',request}
@@ -49,6 +50,9 @@ export const BANK_OTP_MINUTES = 60, BANK_OTP_TRIES = 5, BANK_OTP_RESEND_SECONDS 
 /* Pulse-II's saved sheets are read from here on (the first month it has), six months back at most. */
 export const BANK_SHEETS_FROM = '2026-11', BANK_SHEET_MONTHS = 6;
 const SCHEMES = ['HPC', 'FIX'];
+/* The list of changes across employees reads this many at most, newest first. */
+export const BANK_CHANGES_MAX = 2000;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthLabel = month => /^\d{4}-\d{2}$/.test(month || '') ? `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}` : '';
 export const nextMonth = month => { const [y, m] = month.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
@@ -200,7 +204,45 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
       pending: pendingView(waiting, profile)};
   }
 
+  /* Every change of the bank the salary goes to, across employees (owner, 30 Dec 2026: "add a list of all changes of bank across
+     employees"). A change is a period after the person's first: another account became the bank on record, by Make Active (with
+     its OTPs) or by another road (found when the window was opened). The first bank set through Make Active counts too; the bank
+     that was on record before the list does not. Read from the periods themselves, nothing is kept apart. The site is the
+     person's site now; a person no longer on the Employee Master is listed only to a login of every site. */
+  async function changes(profile, params) {
+    if (!mayEditPerson(profile)) fail('Edit on Employee Master is needed to see the changes of bank.', 403);
+    const from = String(params.get('from') || ''), to = String(params.get('to') || '');
+    if ((from && !DAY.test(from)) || (to && !DAY.test(to)) || (from && to && from > to)) fail('Choose the dates again: From is on or before To.');
+    const [base, ids] = [await people(), await siteIds(pool, profile)];
+    const byKey = new Map();
+    for (const person of base.people || []) { const key = keyOf(person), held = byKey.get(key); if (!held || (held.gone && !person.gone)) byKey.set(key, person); }
+    const mine = ids === null ? null : new Set(ids.map(String));
+    // India days: a change at 00:10 India time belongs to that India day.
+    const {rows} = await pool.query(`SELECT c.*, n.employee_code, n.employee_name, n.bank_name, n.account_no, n.ifsc, n.branch,
+        o.bank_name AS old_bank, o.account_no AS old_account, o.ifsc AS old_ifsc, o.branch AS old_branch
+      FROM (SELECT id::text AS id, seq, person_key, account_id, from_month, reason, set_by, set_name, set_at, approval,
+          lag(account_id) OVER (PARTITION BY person_key ORDER BY seq) AS old_id FROM hr_bank_account_periods) c
+        JOIN hr_bank_accounts n ON n.id=c.account_id LEFT JOIN hr_bank_accounts o ON o.id=c.old_id
+      WHERE (c.old_id IS NOT NULL OR c.set_by<>'system')
+        AND ($1='' OR c.set_at>=($1||' 00:00:00+05:30')::timestamptz) AND ($2='' OR c.set_at<(($2||' 00:00:00+05:30')::timestamptz+interval '1 day'))
+      ORDER BY c.set_at DESC, c.seq DESC LIMIT $3`, [from, to, BANK_CHANGES_MAX + 1]);
+    const list = [];
+    for (const row of rows.slice(0, BANK_CHANGES_MAX)) {
+      const person = byKey.get(row.person_key);
+      if (mine && !(person && mine.has(String(person.siteId)))) continue;
+      const site = person ? base.sites.find(one => one.id === person.siteId) : null, outside = row.set_by === 'system';
+      list.push({id: row.id, at: showTime(row.set_at), day: india(row.set_at).slice(0, 10), person: person?.id || '', code: person?.code || row.employee_code, name: person?.name || row.employee_name,
+        site: person ? siteDisplayName(site?.name || person.site || 'Unassigned', site?.code || '') : 'Not on the Employee Master', gone: Boolean(person?.gone),
+        oldBank: row.old_bank || '', oldAccount: row.old_account || '', oldIfsc: row.old_ifsc || '', newBank: row.bank_name, newAccount: row.account_no, newIfsc: row.ifsc, newBranch: row.branch,
+        from: row.from_month ? monthLabel(row.from_month) + ' salary' : outside ? 'Found on ' + showTime(row.set_at).slice(0, 10) : 'The next salary sheet saved',
+        how: outside ? 'Outside Bank accounts' : 'Make Active (OTP)', reason: row.reason, by: outside ? '' : row.set_name || row.set_by,
+        approvedBy: [row.approval?.siteHr?.name, row.approval?.rhr?.name].filter(Boolean)});
+    }
+    return {changes: list, from, to, more: rows.length > BANK_CHANGES_MAX, max: BANK_CHANGES_MAX, allSites: ids === null};
+  }
+
   async function list(profile, params) {
+    if (params.get('changes')) return changes(profile, params);
     const found = await personOf(profile, params.get('person'));
     const fileId = String(params.get('file') || '');
     if (fileId) {
