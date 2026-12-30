@@ -105,9 +105,18 @@ test('each step is told only to the next people: HOD on submit, Regional HR to r
 /* Regional HR requests the Directors' OTP, a wrong OTP is counted, the right one moves the leave to Regional HR's final approval. */
 const approvalId='11111111-1111-4111-8111-111111111111',recordId='22222222-2222-4222-8222-222222222222';
 const rhr={actor:'vinodpinjarkar',name:'Vinod',permissions:{hrDesktopAccess:['Approval Management']}};
-function otpDb(data=record.data){
+function otpDb(data=record.data,roster){
  const state={approval:{id:approvalId,record_id:recordId,state:'PENDING',stage:1,version:3,history:[{actor:'ops.hod',stage:1,decision:'APPROVED'}],requested_by:'ravi.k',approval_steps:telegramSteps(flow,'Operations'),record_snapshot:{telegramSiteName:'Jayant OB',telegramFlow:flow}},otp:null,outbox:[],updates:[]};
  const db={release(){},async query(s,v=[]){
+  if(roster){
+    if(s.startsWith("SELECT data FROM hr_records WHERE kind='leaveRequests'"))return {rows:[{data}]};
+    if(s.startsWith('SELECT code,data'))return {rows:[roster.applicant]};
+    if(s.startsWith('SELECT id,code,name FROM hr_records WHERE kind='))return {rows:roster.sites};
+    if(s.startsWith('SELECT id,code,name,data'))return {rows:roster.joined.filter(r=>v[0].includes(r.site_id))};
+    if(s.startsWith('SELECT id,name,site_id'))return {rows:roster.imported.filter(r=>v[0].includes(r.site_id))};
+    if(s.startsWith('SELECT r.id,r.name,r.site_id'))return {rows:roster.imported.filter(r=>v[0]===r.id)};
+    if(s.startsWith('UPDATE hr_records SET data=$1'))state.saved=v[0];
+  }
   if(s.startsWith('SELECT * FROM hr_approvals'))return {rows:[state.approval]};
   if(s.startsWith('SELECT * FROM hr_records WHERE id=$1 FOR UPDATE'))return {rows:[{id:recordId,kind:'leaveRequests',...record,data}]};
   if(s.startsWith("SELECT data FROM hr_records WHERE kind='leaveOtps'"))return {rows:state.otp?[{data:state.otp}]:[]};
@@ -117,7 +126,7 @@ function otpDb(data=record.data){
   if(s.startsWith('UPDATE hr_approvals')){state.updates.push(v);return {rows:[]};}
   return {rows:[],rowCount:1};
  }};
- return {state,service:createService({connect:async()=>db})};
+ return {state,service:createService({query:db.query,connect:async()=>db})};
 }
 test('Regional HR requests the Directors\' OTP and enters it; a wrong OTP is refused and counted',async()=>{
  const {state,service}=otpDb();
@@ -195,4 +204,26 @@ test('an empty handover still requires a valid employee selected by RHR',async()
  state.approval.stage=2;
  await assert.rejects(service.decide(rhr,approvalId,{decision:'APPROVED',version:3,chargeHandedOverTo:'Untrusted'}),/Select another active employee/);
  assert.equal(state.updates.length,0);
+});
+
+test('RHR handover uses the applicant site and accepts a current Employee Master line without a joining record',async()=>{
+ const id=n=>'99999999-1111-4111-8111-'+String(n).padStart(12,'0');
+ const applicant={id:id(1),site_id:id(10),code:'CMLL101',name:'Applicant'};
+ const imported=(n,site=10,status='Working')=>({id:id(n),site_id:id(site),name:'Imported '+n,data:{employeeId:'CMLL'+(100+n),status}});
+ const roster={applicant,sites:[{id:id(10),name:'Sasti OB',code:'WCL-SASTI'},{id:id(11),name:'Majri OB',code:'WCL-MAJRI'}],
+   joined:[applicant,{id:id(2),site_id:id(10),code:'CMLL102',name:'Joined'}],
+   imported:[imported(1),imported(2),imported(3),imported(4,11),imported(5,10,'LEFT')]};
+ const {state,service}=otpDb({...record.data,employeeId:id(1)},roster);
+ state.approval.stage=2;
+ await assert.rejects(service.handoverEmployees({...rhr,actor:'other'},approvalId),e=>e.status===403);
+ const list=await service.handoverEmployees(rhr,approvalId);
+ assert.equal(list.site,'Sasti OB');
+ assert.deepEqual(list.rows.map(r=>r.id),[id(3),id(2)]);
+ const approve=chargeEmployeeId=>service.decide(rhr,approvalId,{decision:'APPROVED',version:3,chargeEmployeeId});
+ await assert.rejects(approve(id(4)),/employee of the leave site/);
+ await assert.rejects(approve(id(5)),/active employee/);
+ assert.equal((await approve(id(3))).state,'APPROVED');
+ assert.equal(state.saved.chargeEmployeeId,id(3));
+ assert.equal(state.saved.chargeHandedOverTo,'Imported 3');
+ assert.ok(state.outbox.some(o=>o.message.includes('Imported 3')));
 });

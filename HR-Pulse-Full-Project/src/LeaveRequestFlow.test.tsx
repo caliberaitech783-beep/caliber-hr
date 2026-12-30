@@ -161,15 +161,16 @@ it('Regional HR searches the full handover list and approves only the selected e
  const decisions:unknown[]=[];
  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
   if(init?.method==='POST'){decisions.push(JSON.parse(String(init.body)));return Response.json({});}
-  return Response.json(url.includes('lookups')?employees:[{...leave,stage:2}]);
+  return Response.json(url.endsWith('/handover')?{site:'Sasti OB',rows:employees.filter(e=>e.kind==='employees')}:[{...leave,stage:2}]);
  });
  render(<Approvals grant="test" actor="vinodpinjarkar" notice={()=>{}}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Review'}));
  const box=screen.getByRole('combobox',{name:'Charge handed over to (required for approval)'});
  const approve=screen.getByRole('button',{name:'Approve'});
  expect(approve).toBeDisabled();
+ expect(await screen.findByText(/Sasti OB · 62 eligible employees/)).toBeVisible();
  fireEvent.focus(box);
- expect(await screen.findByText(/Showing 50 of 62/)).toBeVisible();
+ expect(screen.getAllByRole('option')).toHaveLength(62);
  fireEvent.change(box,{target:{value:'kew aJa'}});
  expect(screen.getAllByRole('option')).toHaveLength(2);
  fireEvent.click(screen.getByRole('option',{name:/22721/}));
@@ -186,7 +187,7 @@ it('Regional HR searches the full handover list and approves only the selected e
 });
 
 it('Regional HR can reject with a comment without selecting a handover employee',async()=>{
- vi.stubGlobal('fetch',async(url:string)=>Response.json(url.includes('lookups')?[]:[{...leave,stage:2}]));
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/handover')?{site:'Sasti OB',rows:[]}:[{...leave,stage:2}]));
  render(<Approvals grant="test" actor="vinodpinjarkar" notice={()=>{}}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Review'}));
  fireEvent.change(screen.getByLabelText('Comments (required for rejection)'),{target:{value:'Check dates'}});
