@@ -75,6 +75,8 @@ it('shows populated Employee Master fields and exports every source column for t
   expect(screen.getByRole('columnheader',{name:'NAME'})).toBeVisible();
   for(const heading of ['BANK NAME','IFSC CODE','BANK ACCOUNT NO','PAYMENT MODE'])expect(screen.getByRole('columnheader',{name:heading})).toBeVisible();
   for(const value of ['SBI','SBIN0001234','00123','BANK'])expect(screen.getByRole('cell',{name:value})).toBeVisible();
+  // 30 Dec 2026: on the Bank Details tab every line has Bank accounts (several accounts, one Active for salary).
+  expect(screen.getAllByRole('button',{name:/^Bank accounts of /}).length).toBeGreaterThan(0);
   for(const section of sections.getAllByRole('button').slice(4,9)){
     fireEvent.click(section);
     expect(screen.getByRole('columnheader',{name:'EMPLOYEE ID'})).toBeVisible();

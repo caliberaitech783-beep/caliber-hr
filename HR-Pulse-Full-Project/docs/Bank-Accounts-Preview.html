@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Bank accounts of an employee: several accounts, one Active for salary, salary shown bank wise</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:14px;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 16px;font-size:13px}
+.pick{display:flex;gap:8px;padding:12px 16px;background:#fff;border-bottom:1px solid #e3dcf2;flex-wrap:wrap;align-items:center;position:sticky;top:0;z-index:5}
+.pick span{color:#5a5470;margin-right:6px}
+button{font:inherit;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600}
+button.fill,.pick button.on{background:#5b3fa0;color:#fff}
+button.small{padding:4px 10px;font-size:13px}
+button:disabled{border-color:#c9c3d6;color:#9a94ab;background:#f3f1f7;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.wrap{padding:18px 22px;max-width:1180px;margin:0 auto}
+.hide{display:none!important}
+.crumb{color:#5b3fa0;font-weight:600;margin-bottom:10px}
+.crumb span{color:#6b6480;font-weight:400}
+.card{background:#fff;border:1px solid #e3dcf2;border-radius:14px;padding:18px 20px;margin-bottom:18px}
+.card h2{margin:0 0 12px;font-size:17px}
+i.new{font-style:normal;background:#5b3fa0;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;margin-left:6px;font-weight:600}
+.req{color:#d92d20;font-weight:700}
+.head{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.avatar{width:50px;height:50px;border-radius:13px;background:#5b3fa0;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex:none}
+.head h1{margin:0;font-size:20px}
+.head p{margin:2px 0 0;color:#5a5470}
+.pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.pill.on{background:#e3f6e8;color:#17663a}
+.pill.off{background:#eceaf1;color:#55506a}
+.pill.wait{background:#fff1d6;color:#7a4b00}
+h3{font-size:12px;letter-spacing:.09em;color:#5a5470;margin:6px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px}
+label{display:block;font-weight:600;margin-bottom:5px}
+input[type=text],select,textarea{width:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535}
+input[disabled]{background:#f3f1f7;color:#4a4560}
+input.bad,select.bad{border-color:#d92d20;background:#fff6f5}
+.hint{font-size:12px;margin-top:4px;color:#6b6480;line-height:1.4}
+.err{font-size:12px;margin-top:4px;color:#b42318;line-height:1.4;font-weight:600}
+.warn{background:#fdf1f0;border:1px solid #f1c4bf;border-radius:10px;padding:9px 12px;color:#8a1c12;font-size:13px;line-height:1.45;margin:8px 0}
+.info{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:9px 12px;color:#4a4560;font-size:13px;line-height:1.45;margin:8px 0}
+.ok{background:#f1fbf5;border:1px solid #a9dcc0;border-radius:10px;padding:9px 12px;color:#17663a;font-size:13px;line-height:1.45;margin:8px 0}
+.otp{background:#fff9ee;border:1.5px solid #f0a530;border-radius:12px;padding:12px 14px;margin:12px 0}
+.otp input{width:150px;letter-spacing:.25em;font-weight:700}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+table{width:100%;border-collapse:collapse}
+th{font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:#5a5470;text-align:left;padding:9px 10px;border-bottom:2px solid #e3dcf2;background:#faf8fe}
+td{padding:10px;border-bottom:1px solid #eee9f6;vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.inactive td{color:#6b6480;background:#fbfafc}
+tr.sub td{font-weight:700;background:#f6f3fb}
+tr.group td{background:#efe9fa;font-weight:700;color:#3d2a78}
+.tablewrap{overflow-x:auto}
+a.lnk{color:#5b3fa0;font-weight:700;cursor:pointer;text-decoration:underline}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 14px}
+.steps b{border-radius:20px;padding:4px 12px;font-size:12px;background:#eceaf1;color:#55506a}
+.steps b.now{background:#5b3fa0;color:#fff}
+.steps b.done{background:#e3f6e8;color:#17663a}
+.pts li{margin-bottom:10px;line-height:1.5}
+.pts em{font-style:normal;color:#17663a;font-weight:600}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> Sample people and sample amounts; nothing here is saved. Sample OTP for both steps: <b>123456</b>. Try account no. <b>30111222333</b> to see the duplicate stop.</div>
+<div class="pick" id="pick">
+  <span>Screen:</span>
+  <button data-s="list">1 · Employee Master › Bank Details</button>
+  <button data-s="accounts">2 · Bank accounts of the employee</button>
+  <button data-s="salary">3 · Salary by bank</button>
+  <button data-s="routes">4 · Edit and Excel</button>
+  <button data-s="points">The points</button>
+  <button id="reset" style="margin-left:auto">Start again</button>
+</div>
+
+<div class="wrap">
+
+<section id="s-list">
+  <div class="crumb">Employee Master <span>› Bank Details</span></div>
+  <div class="card">
+    <h2>Bank Details <i class="new">new: Bank accounts</i></h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Employee ID</th><th>Name</th><th>Bank account no. (Active)</th><th>Bank name</th><th>IFSC code</th><th>Branch</th><th>Accounts</th><th>Actions</th></tr></thead>
+      <tbody id="listBody"></tbody>
+    </table></div>
+    <div class="info">The list shows the <b>Active</b> account, the one the salary goes to. <b>Bank accounts</b> opens every account of the employee.</div>
+  </div>
+</section>
+
+<section id="s-accounts" class="hide">
+  <div class="crumb">Employee Master <span>› Bank Details › Bank accounts</span></div>
+  <div class="card">
+    <div class="head"><div class="avatar">RY</div><div><h1>Ramesh Kumar Yadav</h1><p>CMLL90001 · Volvo Driver · Dudhichua OB East</p></div></div>
+    <h2>Bank accounts <i class="new">new</i></h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Sr.</th><th>Bank name</th><th>Account no.</th><th>IFSC code</th><th>Branch</th><th>Status</th><th>Salary credited here</th><th>Added by · approved by</th><th>Passbook</th><th>Actions</th></tr></thead>
+      <tbody id="accBody"></tbody>
+    </table></div>
+    <div class="info">Any number of accounts can be kept. <b>Exactly one is Active</b>: the whole salary of a month goes to it. An account that received a salary is never removed.</div>
+    <div class="ok hide" id="msg"></div>
+    <div class="btns" id="mainBtns"><button class="fill" id="openAdd">+ Add bank account</button><button data-go="salary">Salary by bank</button></div>
+
+    <!-- add -->
+    <div id="addPart" class="hide">
+      <h3 style="margin-top:20px">ADD BANK ACCOUNT (saved as Inactive)</h3>
+      <div class="grid">
+        <div><label for="bName">Bank name <span class="req">*</span></label><input type="text" id="bName" placeholder="e.g. Punjab National Bank"><div id="e-bName"></div></div>
+        <div><label for="bAcc">Account no. <span class="req">*</span></label><input type="text" id="bAcc" inputmode="numeric" placeholder="9 to 18 digits"><div id="e-bAcc"></div></div>
+        <div><label for="bIfsc">IFSC code <span class="req">*</span></label><input type="text" id="bIfsc" placeholder="e.g. PUNB0413000"><div id="e-bIfsc"></div></div>
+        <div><label for="bBranch">Branch <span class="req">*</span></label><input type="text" id="bBranch" placeholder="e.g. Singrauli"><div id="e-bBranch"></div></div>
+        <div style="grid-column:span 2"><label>Passbook / cancelled cheque of this account <span class="req">*</span></label>
+          <div class="btns" style="margin-top:0"><button id="attach">Upload passbook</button><span id="attached" class="hint"></span></div><div id="e-file"></div></div>
+      </div>
+      <div class="warn hide" id="dup"></div>
+      <div class="btns"><button class="fill" id="sendAdd">Send OTP to Site HR</button><button id="cancelAdd">Cancel</button></div>
+      <div class="hint" style="margin-top:8px">Adding an account does not move the salary. It is added as Inactive after both OTPs.</div>
+    </div>
+
+    <!-- make active -->
+    <div id="actPart" class="hide">
+      <h3 style="margin-top:20px">MAKE ACTIVE FOR SALARY</h3>
+      <div class="info" id="actWhat"></div>
+      <div class="grid">
+        <div><label for="aFrom">Salary goes here from month <span class="req">*</span></label>
+          <select id="aFrom"><option value="">Choose the month</option><option disabled>Nov 2026: bank file already made</option><option value="Dec 2026">Dec 2026</option><option value="Jan 2027">Jan 2027</option></select>
+          <div class="hint">A month whose salary sheet is approved or whose bank file is made cannot be chosen.</div><div id="e-aFrom"></div></div>
+        <div><label for="aWhy">Reason <span class="req">*</span></label>
+          <select id="aWhy"><option value="">Choose the reason</option><option>Other account closed</option><option>Other account frozen / inoperative</option><option>Employee's request</option><option>Other (type it)</option></select><div id="e-aWhy"></div></div>
+      </div>
+      <div class="btns"><button class="fill" id="sendAct">Send OTP to Site HR</button><button id="cancelAct">Cancel</button></div>
+    </div>
+
+    <!-- remove -->
+    <div id="remPart" class="hide">
+      <h3 style="margin-top:20px">REMOVE ACCOUNT</h3>
+      <div class="warn" id="remWhat"></div>
+      <div class="grid"><div><label for="rWhy">Reason <span class="req">*</span></label>
+        <select id="rWhy"><option value="">Choose the reason</option><option>Entered by mistake</option><option>Account closed before any salary</option><option>Not the employee's account</option></select><div id="e-rWhy"></div></div></div>
+      <div class="btns"><button class="fill" id="doRem">Remove account</button><button id="cancelRem">Cancel</button></div>
+    </div>
+
+    <!-- otp -->
+    <div id="waitPart" class="hide">
+      <h3 style="margin-top:20px">WAITING FOR OTP</h3>
+      <div class="steps" id="steps"></div>
+      <div class="tablewrap"><table><tbody id="chgBody"></tbody></table></div>
+      <div class="otp">
+        <b id="otpTitle"></b><div class="hint" id="otpHint"></div>
+        <div class="btns"><input type="text" id="otpIn" maxlength="6" inputmode="numeric" aria-label="OTP" placeholder="OTP"><button class="fill" id="otpGo">Verify</button><button id="otpCancel">Cancel this request</button></div>
+        <div id="e-otp"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="s-salary" class="hide">
+  <div class="crumb">Employee Master <span>› Bank Details › Salary by bank</span></div>
+  <div class="card">
+    <div class="head"><div class="avatar">RY</div><div><h1>Ramesh Kumar Yadav</h1><p>CMLL90001 · Volvo Driver · Dudhichua OB East</p></div></div>
+    <h2>Salary by bank <i class="new">new</i></h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Salary month</th><th>Bank name</th><th>Account no.</th><th>IFSC code</th><th class="num">Net pay (₹)</th><th>Paid on</th><th>Status</th></tr></thead>
+      <tbody id="salBody"></tbody>
+    </table></div>
+    <div class="info">Each month stands under the account its salary was credited to. Making another account Active later never changes a month already paid.</div>
+    <div class="btns"><button data-go="accounts">Bank accounts</button></div>
+  </div>
+</section>
+
+<section id="s-routes" class="hide">
+  <div class="crumb">Employee Master <span>› Edit employee details</span></div>
+  <div class="card">
+    <h2>Edit employee details: Ramesh Kumar Yadav (CMLL90001)</h2>
+    <h3>BANK DETAILS (ACTIVE ACCOUNT)</h3>
+    <div class="grid" id="editBank"></div>
+    <div class="info" style="margin-top:14px">The bank boxes are read only once a bank is on record: <a class="lnk" data-go="accounts">open Bank accounts</a> to add an account or make another one Active (Site HR's and RHR's OTP). An employee with no bank yet has the boxes open, as today.</div>
+  </div>
+  <div class="card">
+    <h2>Import › Check lines (Excel)</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Employee ID</th><th>Name</th><th>Column</th><th>In Employee Master</th><th>In the file</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>CMLL90001</td><td>Ramesh Kumar Yadav</td><td>Account no.</td><td id="xlOld"></td><td>60512340098</td><td><span class="pill wait">Cell skipped</span><div class="hint">A bank on record is changed only under Bank accounts (OTP).</div></td></tr>
+        <tr><td>CMLL90003</td><td>Sunil Baiga</td><td>Account no.</td><td>— (blank)</td><td>20334455667</td><td><span class="pill on">Will update</span><div class="hint">First entry: filled as today; it becomes account 1, Active.</div></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section id="s-points" class="hide">
+  <div class="card">
+    <h2>Multiple accounts: the four points and the suggested answers</h2>
+    <ol class="pts">
+      <li><b>One Active only.</b> <em>Suggested: yes. The whole salary of a month goes to one account; no splitting between two accounts.</em></li>
+      <li><b>Adding an account.</b> <em>Suggested: Site HR's OTP, then RHR's OTP; it is saved as Inactive and moves no salary.</em></li>
+      <li><b>Make Active.</b> <em>Suggested: Site HR's OTP, then RHR's OTP, with the Directors' Telegram alert; this is the step that moves the salary.</em></li>
+      <li><b>Removing an account.</b> <em>Suggested: an account never paid a salary can be removed with a reason; one that received a salary stays for ever as Inactive.</em></li>
+    </ol>
+  </div>
+  <div class="card">
+    <h2>Kept from the first ten points</h2>
+    <ol class="pts">
+      <li><b>Where.</b> <em>Employee Master › Bank Details and the employee form, one list for both.</em></li>
+      <li><b>What is asked for an account.</b> <em>Bank name, account no., IFSC, branch and the passbook or cancelled cheque, all mandatory.</em></li>
+      <li><b>From which month.</b> <em>HR chooses the salary month; never a month whose sheet is approved or whose bank file is made.</em></li>
+      <li><b>The open routes</b> (Edit, Excel import, Update Existing Employee). <em>A first entry stays free; a bank on record is changed only under Bank accounts.</em></li>
+      <li><b>Salary as per the bank.</b> <em>Read from the saved salary sheets of Pulse-II.</em> Still to check: whether Pulse-II keeps the account on each saved sheet line; if not, Pulse-II needs a small change.</li>
+      <li><b>Starting point.</b> <em>Today's bank becomes account 1, Active; "used from" is the first salary month found for it, else "not known".</em></li>
+      <li><b>Going back to an old account.</b> <em>Make Active on it again, with the same OTPs; nothing is retyped.</em></li>
+      <li><b>Duplicate account.</b> <em>An account another employee holds is refused.</em></li>
+    </ol>
+  </div>
+</section>
+
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const monthNo=m=>{const[a,y]=m.split(' ');return Number(y)*12+MON.indexOf(a)};
+const prevMonth=m=>{const n=monthNo(m)-1;return MON[n%12]+' '+Math.floor(n/12)};
+const START=()=>({
+  accs:[
+    {id:1,bank:'State Bank of India',acc:'39996200001',ifsc:'SBIN0003360',branch:'Chainpur',by:'First entry (from Excel)',file:'With the joining form'},
+    {id:2,bank:'Bank of Baroda',acc:'25480100009876',ifsc:'BARB0SINGRA',branch:'Singrauli',by:'sample.sitehr on 12-12-2026, 15:20 · Site HR OTP · RHR OTP',file:'Uploaded'}
+  ],
+  line:[{from:'Aug 2026',id:1}],next:3,panel:'',target:null,pending:null,file:false,msg:''
+});
+let S=START();
+const OTHERS=[
+  {id:'CMLL90002',name:'Mahesh Prasad Sahu',post:'Tipper Driver · Sasti OB',bank:'Union Bank of India',acc:'30111222333',ifsc:'UBIN0548341',branch:'Ballarpur'},
+  {id:'CMLL90003',name:'Sunil Baiga',post:'Tyre Helper · Majri OB',bank:'',acc:'',ifsc:'',branch:''}
+];
+const PAID=[['Aug 2026','41,250','07-09-2026'],['Sep 2026','43,900','07-10-2026'],['Oct 2026','42,610','06-11-2026'],['Nov 2026','44,180','07-12-2026']];
+const MONTHS=()=>{const m=PAID.map(p=>({m:p[0],net:p[1],on:p[2],paid:true}));m.push({m:'Dec 2026',net:'—',on:'—'});if(monthNo(S.line[S.line.length-1].from)>monthNo('Dec 2026'))m.push({m:'Jan 2027',net:'—',on:'—'});return m};
+const idAt=m=>{let id=S.line[0].id;for(const l of S.line)if(monthNo(l.from)<=monthNo(m))id=l.id;return id};
+const activeId=()=>S.line[S.line.length-1].id;
+const active=()=>S.accs.find(a=>a.id===activeId());
+const acc=id=>S.accs.find(a=>a.id===id);
+const paidCount=id=>PAID.filter(p=>idAt(p[0])===id).length;
+const periods=id=>S.line.map((l,i)=>l.id===id?{from:l.from,to:S.line[i+1]?prevMonth(S.line[i+1].from):''}:null).filter(Boolean);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const box=(l,v)=>`<div><label>${l}</label><input type="text" disabled value="${esc(v)}"></div>`;
+const err=(k,t)=>{$('e-'+k).innerHTML=t?`<div class="err">${t}</div>`:'';if($(k))$(k).classList.toggle('bad',!!t)};
+
+function show(s){
+  for(const b of document.querySelectorAll('#pick button[data-s]'))b.classList.toggle('on',b.dataset.s===s);
+  for(const sec of document.querySelectorAll('section'))sec.classList.toggle('hide',sec.id!=='s-'+s);
+  draw();window.scrollTo(0,0);
+}
+function draw(){
+  const a=active(),p=S.pending,last=S.line[S.line.length-1];
+  $('listBody').innerHTML=
+    `<tr><td><b>CMLL90001</b></td><td>Ramesh Kumar Yadav<div class="hint">Volvo Driver · Dudhichua OB East</div></td><td>${a.acc}</td><td>${esc(a.bank)}</td><td>${a.ifsc}</td><td>${esc(a.branch)}</td>
+     <td><span class="pill on">1 Active</span> <span class="pill off">${S.accs.length-1} Inactive</span>${p?'<div class="hint"><span class="pill wait">Waiting for OTP</span></div>':''}</td>
+     <td><div class="btns" style="margin:0"><button class="small fill" data-go="accounts">${p?'Enter OTP':'Bank accounts'}</button><button class="small" data-go="salary">Salary by bank</button></div></td></tr>`+
+    OTHERS.map(o=>`<tr><td><b>${o.id}</b></td><td>${o.name}<div class="hint">${o.post}</div></td><td>${o.acc||'—'}</td><td>${o.bank||'—'}</td><td>${o.ifsc||'—'}</td><td>${o.branch||'—'}</td>
+     <td>${o.acc?'<span class="pill on">1 Active</span>':'<span class="pill off">No bank yet</span>'}</td>
+     <td><button class="small" disabled>${o.acc?'Bank accounts':'Enter bank (first entry)'}</button></td></tr>`).join('');
+  const busy=!!p||!!S.panel;
+  $('accBody').innerHTML=S.accs.map((x,i)=>{
+    const on=x.id===a.id,n=paidCount(x.id),per=periods(x.id);
+    const used=per.length?per.map(q=>`${q.from} to ${q.to||'now'}`).join('<br>')+`<div class="hint">${n} month${n===1?'':'s'} paid</div>`:'<span class="hint">Never used for salary</span>';
+    const future=on&&monthNo(last.from)>monthNo('Dec 2026');
+    return `<tr class="${on?'':'inactive'}"><td>${i+1}</td><td>${esc(x.bank)}</td><td>${x.acc}</td><td>${x.ifsc}</td><td>${esc(x.branch)}</td>
+     <td><span class="pill ${on?'on':'off'}">${on?'Active':'Inactive'}</span>${on?`<div class="hint">Salary goes here${future?' from '+last.from:''}</div>`:''}</td>
+     <td>${used}</td><td>${esc(x.by)}</td><td><a class="lnk">View</a><div class="hint">${x.file}</div></td>
+     <td><div class="btns" style="margin:0">${on?'<span class="hint">—</span>':`<button class="small fill" data-act="${x.id}" ${busy?'disabled':''}>Make Active</button>${per.length?'':`<button class="small" data-rem="${x.id}" ${busy?'disabled':''}>Remove</button>`}`}</div></td></tr>`}).join('');
+  $('msg').innerHTML=S.msg;$('msg').classList.toggle('hide',!S.msg);
+  $('mainBtns').classList.toggle('hide',busy);
+  $('addPart').classList.toggle('hide',S.panel!=='add');
+  $('actPart').classList.toggle('hide',S.panel!=='act');
+  $('remPart').classList.toggle('hide',S.panel!=='rem');
+  $('waitPart').classList.toggle('hide',!p);
+  $('attached').textContent=S.file?'passbook-new-account.jpg · 412 KB · uploaded':'PNG, JPEG or PDF up to 2 MB. Not uploaded yet.';
+  $('attach').textContent=S.file?'Change file':'Upload passbook';
+  const t=S.target&&acc(S.target);
+  if(S.panel==='act'&&t)$('actWhat').innerHTML=`<b>${esc(t.bank)} · ${t.acc}</b> becomes Active. <b>${esc(a.bank)} · ${a.acc}</b> becomes Inactive and stays in the list.`;
+  if(S.panel==='rem'&&t)$('remWhat').innerHTML=`<b>${esc(t.bank)} · ${t.acc}</b> never received a salary, so it can be removed. The Audit Trail keeps the account and who removed it.`;
+  if(p){
+    const names=['1 · '+(p.kind==='add'?'Account filled':'Account chosen'),'2 · Site HR\'s OTP','3 · RHR\'s OTP','4 · Saved'],at=p.stage==='site'?1:2;
+    $('steps').innerHTML=names.map((n,i)=>`<b class="${i<at?'done':i===at?'now':''}">${n}</b>`).join('');
+    const d=p.data,row=(l,v)=>`<tr><td style="width:220px"><b>${l}</b></td><td>${v}</td></tr>`;
+    $('chgBody').innerHTML=p.kind==='add'
+      ?row('Request','Add bank account (Inactive)')+row('Bank name',esc(d.bank))+row('Account no.',d.acc)+row('IFSC code',d.ifsc)+row('Branch',esc(d.branch))+row('Passbook','passbook-new-account.jpg (uploaded)')
+      :row('Request','Make Active for salary')+row('Salary from',`${esc(a.bank)} · ${a.acc}`)+row('Salary to',`<b>${esc(acc(d.id).bank)} · ${acc(d.id).acc}</b>`)+row('From salary month',d.from)+row('Reason',esc(d.why));
+    const site=p.stage==='site';
+    $('otpTitle').textContent=site?'Waiting for the Site HR\'s OTP (1st OTP)':'Site HR\'s OTP given. Waiting for the RHR\'s OTP (2nd OTP)';
+    $('otpHint').textContent=(site?'Sent on Telegram to the Site HR of Dudhichua OB East':'Sent on Telegram to the RHR of NCL')+' (account by its last 4 digits). Valid for 1 hour. Sample OTP: 123456.';
+  }
+  $('editBank').innerHTML=box('Bank name',a.bank)+box('Account no.',a.acc)+box('IFSC code',a.ifsc)+box('Branch',a.branch);
+  $('xlOld').textContent=a.acc;
+  let html='';
+  const months=MONTHS();
+  for(const x of S.accs){
+    const mine=months.filter(m=>idAt(m.m)===x.id);if(!mine.length)continue;
+    html+=`<tr class="group"><td colspan="7">${esc(x.bank)} · ${x.acc} · ${x.ifsc} <span class="pill ${x.id===a.id?'on':'off'}" style="margin-left:8px">${x.id===a.id?'Active':'Inactive'}</span></td></tr>`;
+    let sum=0,n=0;
+    for(const m of mine){if(m.paid){sum+=Number(m.net.replace(/,/g,''));n++}
+      html+=`<tr><td>${m.m}</td><td>${esc(x.bank)}</td><td>${x.acc}</td><td>${x.ifsc}</td><td class="num">${m.net}</td><td>${m.on}</td><td>${m.paid?'<span class="pill on">Paid</span>':'<span class="pill wait">Not processed yet</span><div class="hint">Will be credited to this account</div>'}</td></tr>`}
+    if(n)html+=`<tr class="sub"><td colspan="4">Total credited to this account (${n} month${n===1?'':'s'})</td><td class="num">${sum.toLocaleString('en-IN')}</td><td colspan="2"></td></tr>`;
+  }
+  $('salBody').innerHTML=html;
+}
+function closePanel(){S.panel='';S.target=null;S.file=false;for(const k of ['bName','bAcc','bIfsc','bBranch','aFrom','aWhy','rWhy']){$(k).value='';err(k,'')}err('file','');$('dup').classList.add('hide')}
+$('openAdd').onclick=()=>{S.msg='';S.panel='add';draw()};
+for(const k of ['cancelAdd','cancelAct','cancelRem'])$(k).onclick=()=>{closePanel();draw()};
+$('attach').onclick=()=>{S.file=true;err('file','');draw()};
+$('sendAdd').onclick=()=>{
+  const v={bank:$('bName').value.trim(),acc:$('bAcc').value.trim(),ifsc:$('bIfsc').value.trim().toUpperCase(),branch:$('bBranch').value.trim()};
+  const e={bName:v.bank.length<3&&'Enter the bank name.',bAcc:!/^\d{9,18}$/.test(v.acc)&&'Account no. must be 9 to 18 digits.',
+    bIfsc:!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v.ifsc)&&'IFSC is 11 characters: 4 letters, 0, then 6 letters or digits.',bBranch:v.branch.length<2&&'Enter the branch.',
+    file:!S.file&&'Upload the passbook or cancelled cheque of this account.'};
+  for(const k in e)err(k,e[k]);
+  let stop='';
+  if(!e.bAcc){const o=OTHERS.find(o=>o.acc===v.acc);
+    if(o)stop=`Account no. ${v.acc} is already the bank account of <b>${o.id} · ${o.name}</b> (${o.post}). One account cannot be on two employees.`;
+    else if(S.accs.some(x=>x.acc===v.acc))stop='This account is already in the list of this employee. Use Make Active on it.'}
+  $('dup').innerHTML=stop;$('dup').classList.toggle('hide',!stop);
+  if(Object.values(e).some(Boolean)||stop)return;
+  closePanel();S.pending={kind:'add',stage:'site',data:v};draw();
+};
+$('sendAct').onclick=()=>{
+  const from=$('aFrom').value,why=$('aWhy').value;
+  err('aFrom',!from&&'Choose the salary month.');err('aWhy',!why&&'Choose the reason.');
+  if(!from||!why)return;
+  const id=S.target;closePanel();S.pending={kind:'act',stage:'site',data:{id,from,why}};draw();
+};
+$('doRem').onclick=()=>{
+  if(!$('rWhy').value){err('rWhy','Choose the reason.');return}
+  const t=acc(S.target);S.accs=S.accs.filter(x=>x.id!==S.target);
+  S.msg=`Removed: <b>${esc(t.bank)} · ${t.acc}</b> (${esc($('rWhy').value)}). It never received a salary.`;closePanel();draw();
+};
+$('otpGo').onclick=()=>{
+  const p=S.pending;
+  if($('otpIn').value.trim()!=='123456'){$('e-otp').innerHTML='<div class="err">Wrong OTP. 5 tries are allowed. (Sample OTP: 123456)</div>';return}
+  $('otpIn').value='';$('e-otp').innerHTML='';
+  if(p.stage==='site'){p.stage='rhr';draw();return}
+  const d=p.data;
+  if(p.kind==='add'){
+    S.accs.push({id:S.next++,bank:d.bank,acc:d.acc,ifsc:d.ifsc,branch:d.branch,by:'sample.sitehr on 30-12-2026, 11:42 · Site HR OTP · RHR OTP',file:'Uploaded'});
+    S.msg=`Added: <b>${esc(d.bank)} · ${d.acc}</b>, as Inactive. The salary still goes to ${esc(active().bank)} · ${active().acc}. Press <b>Make Active</b> on the new account to move the salary.`;
+  }else{
+    const old=active();
+    S.line=S.line.filter(l=>monthNo(l.from)<monthNo(d.from));
+    if(!S.line.length||S.line[S.line.length-1].id!==d.id)S.line.push({from:d.from,id:d.id});
+    const t=acc(d.id);
+    S.msg=`Saved. <b>${esc(t.bank)} · ${t.acc}</b> is Active from the <b>${d.from}</b> salary. <b>${esc(old.bank)} · ${old.acc}</b> is now Inactive and stays in the list. The Directors were told on Telegram, and Pulse-II takes the Active account for the next salary sheet.`;
+  }
+  S.pending=null;draw();
+};
+$('otpCancel').onclick=()=>{S.pending=null;S.msg='';draw()};
+$('reset').onclick=()=>{S=START();closePanel();show('list')};
+document.addEventListener('click',e=>{
+  const act=e.target.closest('[data-act]'),rem=e.target.closest('[data-rem]');
+  if(act||rem){S.msg='';S.target=Number((act||rem).dataset.act||(act||rem).dataset.rem);S.panel=act?'act':'rem';draw();return}
+  const g=e.target.closest('[data-go]');if(g){show(g.dataset.go);return}
+  const p=e.target.closest('#pick button[data-s]');if(p)show(p.dataset.s);
+});
+show('list');
+</script>
+</body>
+</html>

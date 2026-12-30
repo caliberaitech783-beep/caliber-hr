@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createDashboard,DASHBOARD_TABS} from './dashboard.mjs';
+import {defaultReconMonth} from './salary-reconciliation.mjs';
 import {ANALYTICS_TABS} from './hr-analytics.mjs';
 import {istDay,addDays,monthOf} from './dashboard-data.mjs';
 
@@ -124,6 +125,14 @@ export async function dashboardScenario(pool){
     const lines=part(await see('overview'),'Needs your attention').items.map(item=>item.text);
     assert.ok(lines.some(text=>/^2 active employees are Inactive: absent 90 days/.test(text)),lines.join(' | '));
     assert.ok(lines.some(text=>/^1 active employee is on Leave: absent 31 days/.test(text)),lines.join(' | '));
+    // HR mistakes of the Salary Headcount Reconciliation (30 Dec 2026): the first line for an all-site login, and its list.
+    await pool.query("INSERT INTO hr_salary_recon(site_code,month,summary) VALUES('WCL-MAJRI',$1,$2)",[defaultReconMonth(Date.now()),
+      JSON.stringify({last:2,now:2,added:1,dropped:1,auto:1,check:0,mistakes:[{code:'CMLL6',name:'Vanished',what:'Separation not done',who:{name:'Site HR One',id:'CMLL1',why:'Site HR of the site'}}]})]);
+    const mistake=part(await see('overview'),'Needs your attention').items[0];
+    assert.match(mistake.text,/^1 HR mistake in the salary headcount of /);
+    assert.match(mistake.sub,/Site HR One 1 · 1 of 7 sites worked out/);
+    const mistakeList=await away.dashboardList(admin,new URLSearchParams({list:JSON.stringify(mistake.list)}));
+    assert.deepEqual(mistakeList.rows.map(row=>[row.who,row.id,row.site,row.what,row.code]),[['Site HR One','CMLL1','Majri OB','Separation not done','CMLL6']]);
     const inactive=await away.dashboardList(admin,new URLSearchParams({list:JSON.stringify(tile(peopleNow,'Inactive (automatic)').list)}));
     assert.match(inactive.title,/^Inactive: active employees absent 90 days/);
     assert.deepEqual(inactive.rows.map(row=>row.detail).sort(),['Inactive · 120 days','Inactive · 95 days']);

@@ -151,12 +151,47 @@ it('Regional HR at the Directors\' step gets the OTP backup, not an Approve butt
  expect(screen.getByLabelText('OTP from a Director')).toBeTruthy();
 });
 
-it('Regional HR picks who takes charge only at the final step',async()=>{
- vi.stubGlobal('fetch',async(url:string)=>new Response(JSON.stringify(url.includes('lookups')?[]:[{...leave,stage:2}])));
+it('Regional HR searches the full handover list and approves only the selected employee ID',async()=>{
+ const employees=[
+  ...Array.from({length:60},(_,i)=>({kind:'employees',id:String(i),code:'CMLL'+i,name:'Other Employee'})),
+  {kind:'employees',id:'first',code:'CMLL22721',name:'Ajay Kumar Kewat'},
+  {kind:'employees',id:'second',code:'CMLL22739',name:'AJAY KUMAR KEWAT'},
+  {kind:'sites',id:'site',code:'CMLL22730',name:'Ajay Kewat'}
+ ];
+ const decisions:unknown[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(init?.method==='POST'){decisions.push(JSON.parse(String(init.body)));return Response.json({});}
+  return Response.json(url.includes('lookups')?employees:[{...leave,stage:2}]);
+ });
  render(<Approvals grant="test" actor="vinodpinjarkar" notice={()=>{}}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Review'}));
- expect(screen.getByLabelText('Charge handed over to (required for approval)')).toBeTruthy();
- expect(screen.getByRole('button',{name:'Approve'})).toBeTruthy();
+ const box=screen.getByRole('combobox',{name:'Charge handed over to (required for approval)'});
+ const approve=screen.getByRole('button',{name:'Approve'});
+ expect(approve).toBeDisabled();
+ fireEvent.focus(box);
+ expect(await screen.findByText(/Showing 50 of 62/)).toBeVisible();
+ fireEvent.change(box,{target:{value:'kew aJa'}});
+ expect(screen.getAllByRole('option')).toHaveLength(2);
+ fireEvent.click(screen.getByRole('option',{name:/22721/}));
+ expect(approve).toBeEnabled();
+ fireEvent.change(box,{target:{value:'nobody matches'}});
+ expect(screen.getByText('No matches')).toBeVisible();
+ expect(approve).toBeDisabled();
+ fireEvent.change(box,{target:{value:'22739'}});
+ fireEvent.keyDown(box,{key:'Enter'});
+ expect(box).toHaveValue('CMLL22739 · AJAY KUMAR KEWAT');
+ expect(decisions).toHaveLength(0);
+ fireEvent.click(approve);
+ await waitFor(()=>expect(decisions).toEqual([expect.objectContaining({decision:'APPROVED',chargeEmployeeId:'second'})]));
+});
+
+it('Regional HR can reject with a comment without selecting a handover employee',async()=>{
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.includes('lookups')?[]:[{...leave,stage:2}]));
+ render(<Approvals grant="test" actor="vinodpinjarkar" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ fireEvent.change(screen.getByLabelText('Comments (required for rejection)'),{target:{value:'Check dates'}});
+ expect(screen.getByRole('button',{name:'Reject'})).toBeEnabled();
+ expect(screen.getByRole('button',{name:'Approve'})).toBeDisabled();
 });
 
 it('Approval Master › Leave Request bot sends join links to everyone not yet joined',async()=>{
@@ -190,4 +225,20 @@ it('clears the leave cards of the previous choice when the chosen site cannot be
  fireEvent.change(screen.getByLabelText('Site / Office'),{target:{value:siteId}});
  expect(await screen.findByText('Unable to complete the request. Try again.')).toBeTruthy();
  expect(screen.queryByText(/Parag earlier leave/)).toBeNull();
+});
+
+it('RHR sees the submitted leave handover and can approve without selecting again',async()=>{
+ const decisions:Record<string,unknown>[]=[];
+ vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+  if(init?.method==='POST'){decisions.push(JSON.parse(String(init.body)));return Response.json({});}
+  return Response.json(url.includes('lookups')?[]:[{...leave,stage:2,data:{...leave.data,chargeHandedOverTo:'Colleague (East)'}}]);
+ });
+ render(<Approvals grant="test" actor="vinodpinjarkar" notice={()=>{}}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ expect(screen.getByText('Colleague (East)')).toBeVisible();
+ expect(screen.queryByRole('combobox',{name:/Charge handed over to/})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Approve'}));
+ await waitFor(()=>expect(decisions).toHaveLength(1));
+ expect(decisions[0].decision).toBe('APPROVED');
+ expect(decisions[0]).not.toHaveProperty('chargeEmployeeId');
 });

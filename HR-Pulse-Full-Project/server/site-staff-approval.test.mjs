@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {hierarchyTemplates,validateHierarchy,employeeHierarchy,nextApproval,officeStepsOf} from './joining-hierarchy.mjs';
 import {initiatedSteps,siteStaffRegionalHr,roleTitle,SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
-import {additionApprovalMessage,additionDecisionMessage,additionMarkup,parseAdditionCallback,queueAdditionStep,ADDITION_BOT} from './employee-addition-bot.mjs';
+import {additionApprovalMessage,additionDecisionMessage,additionMarkup,rejectChoiceMarkup,parseAdditionCallback,queueAdditionStep,ADDITION_BOT} from './employee-addition-bot.mjs';
 import {createService} from './service.mjs';
 
 const directors=SITE_STAFF_DIRECTORS.map(d=>d.username);
@@ -55,8 +55,12 @@ const id='0f8fad5b-d9cb-469f-a165-70867728950e';
 test('Telegram buttons carry the approval and step and fit Telegram limits',()=>{
  const button=additionMarkup(id,2).inline_keyboard[0];
  assert.ok(button.every(b=>Buffer.byteLength(b.callback_data)<=64));
- assert.deepEqual(parseAdditionCallback(button[0].callback_data),{id,stage:2,approve:true});
- assert.deepEqual(parseAdditionCallback(button[1].callback_data),{id,stage:2,approve:false});
+ assert.deepEqual(parseAdditionCallback(button[0].callback_data),{id,stage:2,approve:true,action:'a'});
+ assert.deepEqual(parseAdditionCallback(button[1].callback_data),{id,stage:2,approve:false,action:'r'});
+ /* Reject asks which kind (owner, 30 Dec 2026): send back for correction, reject the candidate, or back */
+ const choice=rejectChoiceMarkup(id,2).inline_keyboard.flat();
+ assert.ok(choice.every(b=>Buffer.byteLength(b.callback_data)<=64));
+ assert.deepEqual(choice.map(b=>parseAdditionCallback(b.callback_data).action),['b','c','k']);
  assert.equal(parseAdditionCallback('ea:not-a-uuid:1:a'),null);
  const message=additionApprovalMessage({record,siteName:'Dudhichua OB East',steps,stage:2,requestedBy:'sitehr',previousApprover:'ohr1',previousRole:'Office HR'});
  assert.match(message,/Step 3 of 4: Regional HR/);assert.match(message,/Route: PM \/ HOD → Office HR → Regional HR → Directors \(final\)/);assert.match(message,/After you: Directors/);
@@ -86,6 +90,9 @@ test('an Approve tap by the current approver moves the request up through decide
  assert.equal(profile.actor,'ohr2');assert.equal(approvalId,id);assert.deepEqual({decision:input.decision,version:input.version,stage:input.stage},{decision:'APPROVED',version:4,stage:1});assert.equal(trusted,true);
  await tap(`ea:${id}:0:a`,2);assert.equal(calls.length,1,'a stale step button does nothing');
  approval.stage=2;await tap(`ea:${id}:2:r`,3);assert.equal(calls.length,1,'only the current step approvers can tap');
- approval.stage=1;await tap(`ea:${id}:1:r`,4);assert.equal(calls[1][2].decision,'REJECTED');assert.match(calls[1][2].comments,/Rejected on Telegram by ohr2/);
+ approval.stage=1;await tap(`ea:${id}:1:r`,4);assert.equal(calls.length,1,'Reject only asks which kind; nothing is decided');
+ await tap(`ea:${id}:1:k`,6);assert.equal(calls.length,1,'Back decides nothing');
+ await tap(`ea:${id}:1:b`,7);assert.equal(calls[1][2].decision,'REJECTED');assert.equal(calls[1][2].rejectKind,'correction');assert.match(calls[1][2].comments,/Rejected on Telegram by ohr2/);
+ await tap(`ea:${id}:1:c`,8);assert.equal(calls[2][2].decision,'REJECTED');assert.equal(calls[2][2].rejectKind,'candidate');assert.match(calls[2][2].comments,/Candidate rejected on Telegram by ohr2/);
  await assert.rejects(service.telegramWebhook.call(ctx,'wrong',{update_id:5,callback_query:{id:'cb',data:`ea:${id}:1:a`,from:{id:777}}},'nagpur'),e=>e.status===403);
 });

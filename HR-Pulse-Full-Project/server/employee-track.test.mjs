@@ -299,7 +299,8 @@ test('Telegram shares the HR Manager step and accepts only the first decision at
    let update=0;
    async function tap(actor,index){
     state.linkedActor=actor;
-    const data=state.outbox[index].markup.inline_keyboard[0][Number(reject)].callback_data;
+    /* Reject first asks which kind (owner, 30 Dec 2026); ":b" is its "Send back for correction" button. */
+    const data=state.outbox[index].markup.inline_keyboard[0][Number(reject)].callback_data.replace(/:r$/,':b');
     await service.telegramWebhook('et-secret',{update_id:++update,callback_query:{id:'cb',from:{id:777},data}},'employee-track');
    }
    await tap('exec',0);

@@ -105,11 +105,11 @@ test('each step is told only to the next people: HOD on submit, Regional HR to r
 /* Regional HR requests the Directors' OTP, a wrong OTP is counted, the right one moves the leave to Regional HR's final approval. */
 const approvalId='11111111-1111-4111-8111-111111111111',recordId='22222222-2222-4222-8222-222222222222';
 const rhr={actor:'vinodpinjarkar',name:'Vinod',permissions:{hrDesktopAccess:['Approval Management']}};
-function otpDb(){
+function otpDb(data=record.data){
  const state={approval:{id:approvalId,record_id:recordId,state:'PENDING',stage:1,version:3,history:[{actor:'ops.hod',stage:1,decision:'APPROVED'}],requested_by:'ravi.k',approval_steps:telegramSteps(flow,'Operations'),record_snapshot:{telegramSiteName:'Jayant OB',telegramFlow:flow}},otp:null,outbox:[],updates:[]};
  const db={release(){},async query(s,v=[]){
   if(s.startsWith('SELECT * FROM hr_approvals'))return {rows:[state.approval]};
-  if(s.startsWith('SELECT * FROM hr_records WHERE id=$1 FOR UPDATE'))return {rows:[{id:recordId,kind:'leaveRequests',...record}]};
+  if(s.startsWith('SELECT * FROM hr_records WHERE id=$1 FOR UPDATE'))return {rows:[{id:recordId,kind:'leaveRequests',...record,data}]};
   if(s.startsWith("SELECT data FROM hr_records WHERE kind='leaveOtps'"))return {rows:state.otp?[{data:state.otp}]:[]};
   if(s.startsWith("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'leaveOtps'")){state.otp=v[2];return {rows:[]};}
   if(s.startsWith("UPDATE hr_records SET data=$2")&&s.includes("kind='leaveOtps'")){state.otp=v[1];return {rows:[]};}
@@ -177,4 +177,22 @@ test('making a new join link keeps the person\'s older links working',async()=>{
   const cleanup=writes.filter(([s])=>s.startsWith('DELETE FROM hr_telegram_link_tokens'));
   assert.deepEqual(cleanup.map(([s])=>s),['DELETE FROM hr_telegram_link_tokens WHERE expires_at<now()']);
  });
+});
+
+test('final RHR approval keeps the submitted handover without a second selection or a guessed recipient',async()=>{
+ const data={...record.data,chargeHandedOverTo:'Colleague (East)'};
+ const {state,service}=otpDb(data);
+ state.approval.stage=2;
+ state.approval.record_snapshot.data=data;
+ const result=await service.decide(rhr,approvalId,{decision:'APPROVED',version:3});
+ assert.equal(result.state,'APPROVED');
+ assert.equal(state.updates.length,1);
+ assert.ok(state.outbox.some(o=>o.message.includes('Colleague (East)')));
+ assert.ok(state.outbox.every(o=>o.actor==='ravi.k'));
+});
+test('an empty handover still requires a valid employee selected by RHR',async()=>{
+ const {state,service}=otpDb({...record.data,chargeHandedOverTo:'   '});
+ state.approval.stage=2;
+ await assert.rejects(service.decide(rhr,approvalId,{decision:'APPROVED',version:3,chargeHandedOverTo:'Untrusted'}),/Select another active employee/);
+ assert.equal(state.updates.length,0);
 });

@@ -104,7 +104,10 @@ describe('Trial workflow preview',()=>{
     vi.mocked(telegramSend.fetchReviewQueue).mockResolvedValueOnce([reviewTrial({id:'shared',site:scope.site,formNo:'TF/2026-27/0123',submittedBy:'A',submittedAt:'2026-12-23T10:00:00Z',stage:'CLEARED',fields:{Result:'PASS','Name of candidate':'Sample','If PASS – recommended for':'Driver'},history:(['pm','ohr','rhr','director'] as const).map(role=>({role,action:'Approved',by:'Reviewer',at:'2026-12-24'}))})!]);
     const start=vi.fn(async()=>{});
     const {el,click}=setup({owner:'B'},start);
-    await waitFor(()=>expect(el('#ovList')).toHaveTextContent('Sample'));
+    await waitFor(()=>expect(el('#bCleared')).toHaveTextContent('1'));
+    expect(el('#ovList')).not.toHaveTextContent('Sample');
+    click('[data-tab="cleared"]');
+    expect(el('#ovList')).toHaveTextContent('Sample');
     expect(el('#sSubmit')).toBeDisabled();
     click('[data-join-trial="shared"]');
     await waitFor(()=>expect(start).toHaveBeenCalled());
@@ -165,7 +168,7 @@ describe('Trial workflow preview',()=>{
   it.each(['pm','ohr','rhr','director'])('gives %s Approvals plus a read-only completed-candidate view',role=>{
     const {root,el,change,click}=setup();
     change('#role',role);
-    expect(Array.from(root.querySelectorAll<HTMLButtonElement>('#tabs button')).filter(button=>!button.hidden).map(button=>button.dataset.tab)).toEqual(['approve','overview']);
+    expect(Array.from(root.querySelectorAll<HTMLButtonElement>('#tabs button')).filter(button=>!button.hidden).map(button=>button.dataset.tab)).toEqual(['approve','overview','cleared']);
     expect(el('#v-approve')).not.toHaveAttribute('hidden');
     click('[data-tab="overview"]');
     expect(el('#v-overview')).not.toHaveAttribute('hidden');
@@ -593,11 +596,22 @@ describe('Trial workflow preview',()=>{
       click('#apAll');
       click('#apApprove');
     }
-    // No approver gets the popup either; Site HR opens Step 2 from All candidates.
+    // No approver gets the popup either. Cleared by the Directors, the candidate leaves All candidates and is on
+    // the Cleared tab, where Site HR opens Step 2 (owner, 29 Dec 2026).
     expect(el('#tgpop').hidden).toBe(true);
     expect(onCleared).not.toHaveBeenCalled();
     change('#role','hr');
     click('[data-tab="overview"]');
+    expect(el('#ovTitle')).toHaveTextContent('All candidates (0)');
+    expect(el('#ovList')).not.toHaveTextContent('Sample Pass');
+    expect(el('#ovList')).toHaveTextContent('No trial forms in progress');
+    expect(el('#ovList').querySelector('[data-join-trial]')).toBeNull();
+    expect(el('#bCleared')).toHaveTextContent('1');
+    click('[data-tab="cleared"]');
+    expect(el('[data-tab="cleared"]')).toHaveAttribute('aria-pressed','true');
+    expect(el('[data-tab="overview"]')).toHaveAttribute('aria-pressed','false');
+    expect(el('#ovTitle')).toHaveTextContent('Cleared – joining pending (1)');
+    expect(el('#ovList')).toHaveTextContent('Sample Pass');
     click('[data-join-trial]');
     await waitFor(()=>expect(onCleared).toHaveBeenCalledWith([expect.objectContaining({stage:'done',result:'PASS',name:'Sample Pass'})],expect.objectContaining({aadhaar:undefined,drivingLicence:undefined})));
     await waitFor(()=>expect(openJoining).toHaveBeenCalledOnce());
@@ -611,7 +625,7 @@ describe('Trial workflow preview',()=>{
     expect(el('#modalBox').textContent).toContain('Completed the inspection');
     expect(el('#modalBox .sigs').textContent).toContain('DirectorApproved');
     const next = setup();
-    next.click('[data-tab="overview"]');
+    next.click('[data-tab="cleared"]');
     expect(next.el('#ovList').textContent).toContain('Cleared to join');
     next.click('#ovList [data-open]');
     expect(next.el('[data-download-result]')).toHaveTextContent('Download signed-result.pdf');

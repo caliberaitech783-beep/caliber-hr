@@ -25,6 +25,7 @@
     <button data-tab="trainer">Part 2 · Driver Trainer<span class="badge" id="bTrainer" hidden></span></button>
     <button data-tab="approve">Approvals<span class="badge" id="bApprove" hidden></span></button>
     <button data-tab="overview">All candidates</button>
+    <button data-tab="cleared">Cleared – joining pending<span class="badge" id="bCleared" hidden></span></button>
   </div>
 
   <section class="panel" id="v-aadhaar">
@@ -54,6 +55,7 @@
           <div class="row"><label for="f_dob">Date of birth</label><div class="v"><input id="f_dob" type="date"></div></div>
           <div class="row"><label for="f_mobile">Mobile no. *</label><div class="v"><input id="f_mobile" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit mobile" required></div></div>
           <div class="row"><label for="f_aadhaar">Aadhaar no. *</label><div class="v"><input id="f_aadhaar" type="text" inputmode="numeric" maxlength="14" placeholder="XXXX XXXX XXXX" required></div></div>
+          <slot name="candidate-gate"></slot>
           <div class="row"><label for="f_address">Address</label><div class="v"><input id="f_address" type="text"></div></div>
         </div>
         <div class="photo"><label for="f_photo"><span id="photoBox">Upload photo<br><span class="muted">camera or gallery</span></span><input id="f_photo" type="file" class="file-input" accept="image/jpeg,image/png,image/webp" aria-label="Upload candidate photo"></label></div>
@@ -143,6 +145,7 @@
       <h2 id="apTitle">Approvals</h2>
       <div class="actions">
         <input id="apNote" type="text" aria-label="Approval note" placeholder="Note (required to reject)" style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);min-width:200px">
+        <select id="apKind" aria-label="Kind of rejection" title="Send back for correction: the candidate is not blocked. Reject the candidate: blocked for 3 months at every site, then only with the Directors' OTP." style="padding:7px 9px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:inherit;max-width:260px"><option value="correction">Send back for correction</option><option value="candidate">Reject the candidate (blocked 3 months)</option></select>
         <button class="btn no" id="apReject">Reject selected</button>
         <button class="btn ok" id="apApprove">Approve selected</button>
         <slot name="approvals-export"></slot>

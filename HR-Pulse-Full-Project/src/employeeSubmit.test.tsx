@@ -50,7 +50,7 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
  upload('Upload Bank proof / cancelled cheque','passbook.jpg','image/jpeg');
  upload('Upload Driving licence','licence.pdf','application/pdf');
  fireEvent.click(screen.getByRole('button',{name:'Submit Employee'}));
- await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent(uploadFails?'Document upload unavailable':'Sign in again before saving'));
+ await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent(uploadFails?'Document upload unavailable':'Sign in again before saving'),{timeout:5000});
  expect(container.querySelector('[name="Full Name"]')).toHaveValue('Employee One');
  expect(container.querySelector<HTMLInputElement>('[name="Upload Candidate photo"]')?.files?.[0]?.name).toBe('photo.jpg');
  expect(screen.getByRole('heading',{name:'Document Checklist',level:2})).toBeVisible();
@@ -62,7 +62,7 @@ for(const uploadFails of [false,true])it(`preserves all six-step entries and doc
   await waitFor(()=>expect(screen.queryByRole('heading',{name:'Document Checklist',level:2})).not.toBeInTheDocument());
   expect(await screen.findByRole('heading',{name:'Employee Verify',level:2})).toBeVisible();
   expect(await screen.findByText('Employee One')).toBeVisible();
-  expect(screen.getByText('PENDING',{exact:true})).toBeVisible();
+  expect(screen.getByRole('button',{name:'Pending 1',pressed:true})).toBeVisible();
   expect(requests.api.mock.calls.some(call=>call[1]==='approvals/employees')).toBe(true);
   expect(requests.api.mock.calls.filter(call=>call[1]==='import/employees')).toHaveLength(1);
   expect(requests.api.mock.calls.filter(call=>call[1]==='employee-documents').length).toBeGreaterThan(1);

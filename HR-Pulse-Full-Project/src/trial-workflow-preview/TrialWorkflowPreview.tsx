@@ -10,6 +10,7 @@ import {mountTrialPreview,type PrepareJoining} from './mount';
 import {fetchTrialTrainer} from './telegramSend';
 import type {TrialChecklistDocuments} from '../trialHandoff';
 import {OVERVIEW_COLUMNS} from './views';
+import CandidateGate from '../CandidateGate';
 
 type Workflow = ReturnType<typeof mountTrialPreview>;
 /* All candidates' Print/Export (owner, 15 Dec 2026): the list is drawn in a shadow root, which the workspace's
@@ -74,7 +75,17 @@ export default function TrialWorkflowPreview({owner,legacyOwner,name,site,region
     const other=preview.querySelector<HTMLInputElement>('#f_vother');
     if(other){other.hidden=vehicle!=='Other';other.value=vehicle==='Other'?'Drill':'';}
   },[designation,workflow]);
+  /* A rejected candidate waits 3 months, then needs the Directors' OTP (owner, 30 Dec 2026): the gate sits under Part 1's
+     Aadhaar box. The box is in the shadow root and is also filled from the uploaded card, so it is read, not listened to. */
+  const [gateAadhaar,setGateAadhaar] = useState('');
+  const [gateName,setGateName] = useState('');
+  useEffect(()=>{
+    const read=()=>{const root=host.current?.shadowRoot;setGateAadhaar(root?.querySelector<HTMLInputElement>('#f_aadhaar')?.value||'');setGateName(root?.querySelector<HTMLInputElement>('#f_name')?.value||'');};
+    const timer=setInterval(read,700);read();
+    return ()=>clearInterval(timer);
+  },[workflow]);
   return <div ref={host} aria-label="Trial workflow local preview">
+    {workflow && <div slot="candidate-gate"><CandidateGate grant={savedSession()?.grant||''} aadhaar={gateAadhaar} name={gateName} site={site} formKind="trial" onState={state=>workflow.setCandidateGate(gateAadhaar.replace(/\D/g,''),state)}/></div>}
     {workflow && <div slot="overview-export" className="trial-overview-export">
       <SmartPrintToolbar title={OVERVIEW_TITLE} subtitle={site?siteDisplayName(site):''} list={OVERVIEW_LIST} columns={OVERVIEW_COLUMNS}
         read={()=>({columns:OVERVIEW_COLUMNS,rows:workflow.overviewRows()})}/>

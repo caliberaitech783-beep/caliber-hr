@@ -158,13 +158,15 @@ it('offers Resubmit only to the submitter of a waiting or rejected form',async()
  first.unmount();
  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify([{...waiting,state:'REJECTED'}]))));
  const colleague=render(<Approvals grant="test" actor="otherhr" kind="employees" completed={false} notice={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ fireEvent.click(await screen.findByRole('button',{name:/Rejected 1/}));
+ fireEvent.click(await screen.findByRole('button',{name:'View'}));
  expect(screen.queryByRole('button',{name:'Edit'})).toBeNull();
  expect(screen.queryByRole('button',{name:'Resubmit'})).toBeNull();
  expect(screen.getByText('Submitted form · Read only')).toBeTruthy();
  colleague.unmount();
  render(<Approvals grant="test" actor="sitehr" kind="employees" completed={false} notice={()=>{}}/>);
- fireEvent.click(await screen.findByRole('button',{name:'Review'}));
+ fireEvent.click(await screen.findByRole('button',{name:/Rejected 1/}));
+ fireEvent.click(await screen.findByRole('button',{name:'Correct & Resubmit'}));
  expect(screen.getByRole('button',{name:'Resubmit'})).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Edit'}));
  fireEvent.change(screen.getByLabelText('Employee Code'),{target:{value:'E9'}});

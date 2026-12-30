@@ -3,7 +3,7 @@ import css from './screen.css?raw';
 import {savedSession} from '../api';
 import {readGeminiAadhaar, type AadhaarDetails,type DrivingLicenceDetails} from '../geminiOcr';
 import {applyBulkAadhaar, blankBulkRow, bulkColumns, bulkConfirmations, downloadBulkWorkbook, hasBulkCandidate, readBulkWorkbook} from './bulkCandidates';
-import {candidateProblem, canApprove, date, DOCS, equipment, indiaDay, indiaTime, isClearedForJoining, licenceDate, localDateTime,
+import {candidateProblem, canApprove, date, DOCS, equipment, indiaDay, indiaTime, isCleared, awaitsJoining, isClearedForJoining, licenceDate, localDateTime,
   isOtpRole, NEXT, nextNumber, normalizeTrialApproval, post, resultMessage, ROLES, STAGES, VEHICLES, voteResult, type Candidate, type DrivingLicenceClass, type Outcome, type Role, type Trial} from './records';
 import {approvalTable, detailView, esc, otpPanel, overviewLines, overviewTable, trainerForms, type OtpGroup} from './views';
 import {getTrialResultFile, removeTrialResultFiles, saveTrialResultFiles} from './trialResultFiles';
@@ -150,10 +150,11 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     $('#tabs').hidden=false;
     $('.preview-label').hidden=role==='trainer';
     $$<HTMLButtonElement>('#tabs button').forEach(button=>{
-      const active = button.dataset.tab===next;
+      const cleared = button.dataset.tab==='cleared';
+      const active = cleared ? next==='overview'&&clearedView : button.dataset.tab===next&&!(next==='overview'&&clearedView);
       button.classList.toggle('on',active);
       button.setAttribute('aria-pressed',String(active));
-      button.hidden = !roleTabs[role].includes(button.dataset.tab as Tab);
+      button.hidden = !roleTabs[role].includes((cleared?'overview':button.dataset.tab) as Tab);
     });
     tabs.forEach(item=>{$('#v-'+item).hidden = item !== next;});
     if(allowedRoles?.length===0){
@@ -166,6 +167,8 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if (tab==='approve') renderApprovals();
   }
   let shownOverview: Trial[] = [];
+  /* The Cleared tab is the same list, holding only those the Directors cleared who have not joined (owner, 29 Dec 2026). */
+  let clearedView = false;
   /** The lines All candidates shows now (search and stage), for Print/Export. */
   const overviewRows = () => overviewLines(shownOverview);
   function renderOverview() {
@@ -178,13 +181,15 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     }
     $('#search').hidden=false;$('#tgPassList').hidden=role==='observer';
     const query = value('#search').toLowerCase();
-    const rows = sorted(records).filter(row=>(!stageFilter||row.stage===stageFilter)
+    const rows = sorted(records).filter(row=>(clearedView?awaitsJoining(row):stageFilter?row.stage===stageFilter:!isCleared(row))
       && [row.name,row.formNo,row.mobile,row.referredBy,equipment(row)].join(' ').toLowerCase().includes(query));
     shownOverview = rows;
-    $('#ovTitle').textContent = (STAGES.find(([stage])=>stage===stageFilter)?.[2] || 'All candidates') + ` (${rows.length})`;
+    $('#ovTitle').textContent = (clearedView?'Cleared – joining pending':STAGES.find(([stage])=>stage===stageFilter)?.[2] || 'All candidates') + ` (${rows.length})`;
     $('#ovList').innerHTML = !records.length
       ? role==='observer'?empty('No trial forms for this site','Trial records will appear here after the assigned HR Manager submits them.'):empty('No trial forms yet','Site HR starts here: add one candidate, or a whole trial batch at once.','<button type="button" class="btn pri" data-go="hr">Add candidates</button>')
-      : !rows.length ? empty('No matches','Clear the search or select the stage again to show everyone.') : overviewTable(rows,canJoin());
+      : !rows.length ? clearedView&&!query ? empty('Nobody is waiting to join','A candidate comes here when the Directors clear the trial and leaves when the joining is done. Completed (above) lists everyone cleared.')
+        : !query&&!stageFilter ? empty('No trial forms in progress','Cleared candidates are under Cleared – joining pending. Completed (above) lists everyone cleared.')
+        : empty('No matches','Clear the search or select the stage again to show everyone.') : overviewTable(rows,canJoin());
   }
   const waiting = () => sorted(records.filter(row=>row.stage==='trainer')).reverse();
   const approvals = () => canApprove(role) ? sorted(records.filter(row=>row.stage===role)) : [];
@@ -292,7 +297,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       const active=stageFilter===stage, number=stage==='trainer'?'Step 1':stage==='done'?'✓':'✕';
       return `<button type="button" data-stage="${stage}" class="${active?'on':''}" aria-pressed="${active}"><span class="step">${number}</span><span class="n">${records.filter(row=>row.stage===stage).length}</span><span class="l">${label}</span></button>`;
     }).join('');
-    for (const [selector,count] of [['#bTrainer',waiting().length],['#bApprove',approvals().length+otpGroups().reduce((sum,g)=>sum+g.rows.length,0)]] as const) {
+    for (const [selector,count] of [['#bCleared',records.filter(awaitsJoining).length],['#bTrainer',waiting().length],['#bApprove',approvals().length+otpGroups().reduce((sum,g)=>sum+g.rows.length,0)]] as const) {
       $(selector).textContent = String(count);
       $(selector).hidden = !count;
     }
@@ -303,8 +308,16 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     updateBulkActions();
     showTab(tab);
   }
+  /* A rejected candidate waits 3 months, then needs the Directors' OTP (owner, 30 Dec 2026). The gate under the Aadhaar box
+     (CandidateGate.tsx) tells this form where that Aadhaar stands; the server refuses the save in any case. */
+  let candidateGate={aadhaar:'',state:'free'};
+  function setCandidateGate(aadhaar:string,state:string){candidateGate={aadhaar,state};}
   function createCandidates(candidates: Candidate[], batch: boolean) {
     if (role!=='hr' || !canAct('hr') || photoLoading || (!batch && (aadhaarScanPending||aadhaarHistoryPending))) return false;
+    if (!batch && candidates[0]?.aadhaar && candidates[0].aadhaar===candidateGate.aadhaar && (candidateGate.state==='blocked'||candidateGate.state==='otp')) {
+      toast(candidateGate.state==='blocked'?'This candidate was rejected less than 3 months ago and cannot be sent for a trial yet. See the note under the Aadhaar number.':'This candidate was rejected earlier: ask for the Directors\' OTP under the Aadhaar number first.');
+      return false;
+    }
     const name = signer();
     if (!name) return false;
     if (!candidates.length) {toast('Add at least one candidate.');return false;}
@@ -947,7 +960,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   $('#trVideoPicker').onchange=receiveTrialFile;
   $('#trSubmit').onclick=()=>void submitResults();
 
-  async function decide(approved: boolean, ids: string[], note: string) {
+  async function decide(approved: boolean, ids: string[], note: string, rejectKind: 'correction'|'candidate' = 'correction') {
     if(submittingApproval)return false;
     const reviewer=role;
     if (!canApprove(reviewer)||!canAct(reviewer)) return false;
@@ -962,7 +975,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
       if(current.length!==ids.length){toast('The approval queue changed. Select the forms again.');return false;}
       const proposed=current.map(row=>({...row,stage:approved?NEXT[reviewer]:'rejected',history:[...row.history,{role:reviewer,action:approved?'Approved':'Rejected',by:name,at,note}]} as Trial));
       submittingApproval=true;
-      try{delivery=await sendApproval(proposed,reviewer,approved,note,name,at,getTrialResultFile,scope);}
+      try{delivery=await sendApproval(proposed,reviewer,approved,note,name,at,getTrialResultFile,scope,rejectKind);}
       catch(error){toast(error instanceof Error?error.message:'Could not save the approval. Try again.');return false;}
       finally{submittingApproval=false;}
       if(effects.signal.aborted)return false;
@@ -979,7 +992,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     })) return false;
     ids.forEach(id=>selected.delete(id));
     $<HTMLInputElement>('#apNote').value='';
-    toast(`${changed.length} form(s) ${approved?'approved':'rejected'} by ${ROLES[reviewer]}.`);
+    toast(`${changed.length} form(s) ${approved?'approved':rejectKind==='candidate'?'rejected: the candidate is blocked for 3 months, then only with the Directors\' OTP,':'sent back for correction (not blocked)'} by ${ROLES[reviewer]}.`);
     renderApprovals();
     /* The approver gets a short line only; the message goes to the next assigned users. Site HR opens Step 2 from All candidates. */
     if(delivery)notifySent(!approved?'Site HR, Driver Trainer and PM':reviewer==='director'?'everyone on the site hierarchy (cleared to join)':ROLES[NEXT[reviewer] as Role]||'the next step',delivery);
@@ -1042,7 +1055,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   };
   for (const [selector,approved] of [['#apApprove',true],['#apReject',false]] as const) {
     $(selector).onclick=async()=>{
-      if (!await decide(approved,[...selected],value('#apNote'))&&!approved) $('#apNote').focus();
+      if (!await decide(approved,[...selected],value('#apNote'),value('#apKind')==='candidate'?'candidate':'correction')&&!approved) $('#apNote').focus();
     };
   }
   function openDetails(id: string, source: HTMLElement) {
@@ -1191,9 +1204,10 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   });
   $('#tabs').onclick=event=>{
     const target=(event.target as Element).closest<HTMLButtonElement>('[data-tab]');
-    const next=tabs.find(item=>item===target?.dataset.tab);
+    const cleared=target?.dataset.tab==='cleared';
+    const next=cleared?'overview':tabs.find(item=>item===target?.dataset.tab);
     if (next&&roleTabs[role].includes(next)) {
-      if(next==='overview'&&stageFilter){stageFilter='';tab=next;refresh();}
+      if(next==='overview'&&(stageFilter||cleared!==clearedView||tab!=='overview')){stageFilter='';clearedView=cleared;tab=next;refresh();}
       else showTab(next);
     }
   };
@@ -1203,7 +1217,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(!button?.dataset.stage) return;
     const stage=button.dataset.stage;
     stageFilter=stage===stageFilter?'':stage;
-    tab='overview';
+    clearedView=false;tab='overview';
     refresh();
     $<HTMLButtonElement>(`#pipe [data-stage="${stage}"]`).focus();
   };
@@ -1320,5 +1334,5 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     if(role==='hr'&&previousRole!=='hr')void syncFromServer();
     showPending();
   }
-  return {dispose, overviewRows, approvalRows, trainerRows, siteHrRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
+  return {dispose, setCandidateGate, overviewRows, approvalRows, trainerRows, siteHrRows, fillAadhaarDetails, setAadhaarBusy,setDrivingLicenceBusy,setDrivingLicenceReady,fillDrivingLicenceDetails,setTrainer,setTrainers,setRoles};
 }

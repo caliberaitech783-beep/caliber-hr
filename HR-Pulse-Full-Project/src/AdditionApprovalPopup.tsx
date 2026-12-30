@@ -3,6 +3,7 @@ import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {api} from './api';
 import {employeeLine,myTurn,trialLine,type AdditionApproval,type Line,type Tab,type WaitingTrial} from './approvalLines';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
+import {RejectKindChoice,type RejectKind} from './CandidateGate';
 import './addition-popup.css';
 import './approval-popup.css';
 export {myTurn,otpTurn,roleTitle,type AdditionApproval} from './approvalLines';
@@ -75,7 +76,9 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
  const picked=inTab.filter(line=>ticked.has(line.key)),allTicked=tickable.length>0&&tickable.every(line=>ticked.has(line.key));
  const yes=tab==='r'?'Pass':'Approve',no=tab==='r'?'Fail':'Reject';
 
- function show(next:View){setReason('');setSaidNo([]);setAllYes(false);setOtp('');setOtpNote('');setError('');setView(next);}
+ /* Owner, 30 Dec 2026: a Reject is "Send back for correction" or "Reject the candidate" (blocked 3 months, then the Directors' OTP); a FAIL always blocks. */
+ const[rejectKind,setRejectKind]=useState<RejectKind>('correction');
+ function show(next:View){setRejectKind('correction');setReason('');setSaidNo([]);setAllYes(false);setOtp('');setOtpNote('');setError('');setView(next);}
  function changeTab(next:Tab){setTab(next);setQuery('');setSite('');setDepartment('');setDesignation('');setTicked(new Set());setDone('');setError('');}
  function later(){writeSeen([...new Set([...readSeen(),...lines.map(line=>line.key)])]);setView(null);setDone('');setError('');setOpen(false);}
  function tick(line:Line,on:boolean){
@@ -117,7 +120,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
     try{
      if(line.tab==='r')await api(grant,'telegram/trial-popup-result','POST',{formNo:line.id,result:approved?'PASS':'FAIL',reason:note,allYes:approved&&allYes,no:approved?[]:saidNo,file:await readFile(files[line.key])},90_000);
      else{
-      const out=await api<{otpSentTo?:string[]}>(grant,`approvals/${line.id}/decision`,'POST',{version:line.version,decision:approved?'APPROVED':'REJECTED',comments:note});
+      const out=await api<{otpSentTo?:string[]}>(grant,`approvals/${line.id}/decision`,'POST',{version:line.version,decision:approved?'APPROVED':'REJECTED',comments:note,...(approved?{}:{rejectKind})});
       if(out?.otpSentTo)otpSent=true;
      }
      finished.push(line);
@@ -127,12 +130,12 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
     const group=forms.filter(line=>line.role===role);
     for(let from=0;from<group.length;from+=100){   /* the server takes 100 forms at a time */
      const part=group.slice(from,from+100);
-     try{await api(grant,'telegram/trial-decide','POST',{reviewer:role,formNos:part.map(line=>line.id),approved,note},90_000);finished.push(...part);}
+     try{await api(grant,'telegram/trial-decide','POST',{reviewer:role,formNos:part.map(line=>line.id),approved,note,...(approved?{}:{rejectKind})},90_000);finished.push(...part);}
      catch(cause){failures.push(`${part.map(line=>line.name).join(', ')} – ${(cause as Error).message}`);}
     }
    }
    const trainer=tab==='r',next=unique(finished.map(line=>line.next)).join(' / ');
-   finish(finished,!approved?`${people(finished)}: ${trainer?'marked Fail':'rejected'}. The reason was sent to Site HR.`
+   finish(finished,!approved?`${people(finished)}: ${trainer?'marked Fail. Blocked for 3 months, then only with the Directors\' OTP':rejectKind==='candidate'?'candidate rejected. Blocked for 3 months, then only with the Directors\' OTP':'sent back for correction, not blocked'}. The reason was sent to Site HR.`
     :otpSent?`${people(finished)}: approved. The Directors got Approve / Reject with an OTP on Telegram. If none of them can approve, use "Waiting for Directors' OTP".`
     :`${people(finished)}: ${trainer?'passed':'approved'}, ${next}.`,failures);
    await load();
@@ -213,10 +216,11 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
    <h2>{word} {one?'1 person':`${chosen.length} people`}?</h2>{nameList(chosen)}
    {ok?<p>After this, {one?'the form':'each form'}: <b>{unique(chosen.map(line=>line.next)).join(' / ')}</b>.</p>
     :<label>Reason (sent to Site HR)<textarea rows={3} autoFocus maxLength={chosen[0].role?300:2000} value={reason} onChange={event=>setReason(event.target.value)}/></label>}
+   {!ok&&(tab==='r'?<p className="apv-help">A FAIL blocks the candidate for 3 months at every site. After that a new trial needs the Directors' OTP.</p>:<RejectKindChoice name="apv-reject-kind" value={rejectKind} onChange={setRejectKind} many={!one}/>)}
    {trainers.length>0&&(ok?<label className="apv-check"><input type="checkbox" checked={allYes} onChange={event=>setAllYes(event.target.checked)}/>Every Driver Trainer said Yes: {trainers.join(', ')}</label>
     :<fieldset><legend>Which Driver Trainer said No?</legend>{trainers.map(name=><label className="apv-check" key={name}><input type="checkbox" checked={saidNo.includes(name)} onChange={event=>setSaidNo(current=>event.target.checked?[...current,name]:current.filter(item=>item!==name))}/>{name}</label>)}</fieldset>)}
    {problem&&<p className="apv-err" role="alert">{problem}</p>}
-   <div className="apv-bf"><button type="button" className="apv-btn" disabled={!!busy} onClick={()=>setView(null)}>Cancel</button><button type="button" className={`apv-btn ${ok?'pri':'no'}`} autoFocus={ok} disabled={!!busy} onClick={()=>void decide(chosen,ok)}>{busy||`${word} ${chosen.length}`}</button></div>
+   <div className="apv-bf"><button type="button" className="apv-btn" disabled={!!busy} onClick={()=>setView(null)}>Cancel</button><button type="button" className={`apv-btn ${ok?'pri':'no'}`} autoFocus={ok} disabled={!!busy} onClick={()=>void decide(chosen,ok)}>{busy||(!ok&&tab!=='r'?(rejectKind==='candidate'?`Reject and block ${chosen.length}`:`Send back ${chosen.length}`):`${word} ${chosen.length}`)}</button></div>
   </div>;
  }
 

@@ -375,3 +375,20 @@ test('Director approval binds the checked rows, uploader and actual changes, the
   assert.equal(batch.wrong,5);
   await assert.rejects(run(admin,{...verify,approvalId:replacement.approvalId,otp:messages.at(-1)[2].match(/OTP (\d{6})/)[1]}),/expired/);
 });
+
+// Owner, 30 Dec 2026 (Bank accounts): a bank on record is changed only under Bank accounts; the file still fills blank bank boxes.
+test('a bank on record is not written over by a file: the cell is left with a note, a blank box is filled', async()=>{
+  const one = register[0], before = one.data;
+  one.data = {...before,bankName:'State Bank of India',accountNo:'39996200001',ifscCode:'SBIN0003360'};
+  try {
+    const {pool,statements} = database();
+    const result = await createEmployeeMasterUpdate(pool,{approve:async()=>({})}).updateEmployeeMasterFromExcel(admin,{siteCode:'WCL-MAJRI',apply:true,file:'bank.xlsx',rows:[
+      {employeeId:'CMLL101',sheet:'S',row:2,values:{name:'RAM KUMAR',accountNo:'60512340098',ifscCode:'PUNB0413000',bankName:'state bank of india',branch:'Chainpur'}}]});
+    assert.equal(result.updated,1);
+    const note = result.ignoredList.find(item=>item.employeeId==='CMLL101').detail;
+    assert.match(note,/"60512340098" not changed: a bank on record is changed under Bank accounts \(OTP\)/);
+    assert.match(note,/"PUNB0413000" not changed/);
+    const patch = JSON.parse(statements.find(({sql})=>sql.includes('UPDATE hr_employee_master_register')).params[0])[0].patch;
+    assert.deepEqual(patch,{branch:'Chainpur'});
+  } finally { one.data = before; }
+});

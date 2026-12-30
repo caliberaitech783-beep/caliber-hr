@@ -4,6 +4,7 @@ import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
 import {hasReferenceType,placeholder,fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
 import PersonScans,{type ScanCount} from './PersonScans';
+import BankAccounts from './BankAccounts';
 
 /* The employee's form on the person card of HR Analytics (owner, 21 Dec 2026: "the joining form should get directly
    opened here … Designation, UAN, Bank Details, VTC, PAN, Reference By … editable … directly shown into employee
@@ -16,7 +17,7 @@ type Values=Record<string,string>;
 type Status={status:string;absent:number;lastPresent:string;note:string};
 export type OtpBatch={id:string;step?:'SITE'|'RHR';sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
 type Waiting={designation?:{from:string;to:string;reason:string}|null;correction?:string;id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Values;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
-type View={designationLocked?:boolean;approved?:boolean;draft?:Values;staleDraft?:boolean;person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
+type View={bankLocked?:string[];designationLocked?:boolean;approved?:boolean;draft?:Values;staleDraft?:boolean;person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 type Kept={waiting:true;id:string;stage?:'SITE'|'RHR';siteHr?:string|null;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
 export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
 /** The clock time an OTP is valid till, in India. */
@@ -139,6 +140,9 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     catch(error){setProblem((error as Error).message);setBusy('');}
   }
   const reload=()=>setAgain(count=>count+1);
+  /* Bank accounts (30 Dec 2026): the accounts of the employee and which is Active; the form is read again after a change. */
+  const [bankOpen,setBankOpen]=useState(false);
+  const bankBox=bankOpen&&<BankAccounts grant={grant} person={person} onClose={changed=>{setBankOpen(false);if(changed)reload();}}/>;
   /* Owner, 25 Dec 2026: a kept change is edited before its OTP is asked (Edit details); never once an OTP was given. */
   const edit=editing&&Boolean(wait?.mayEdit),open=!wait||sentBack||edit;
   /* Asked only while the boxes are open: a change kept before this rule still gets its OTP. */
@@ -195,11 +199,13 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   if(keeper)keeper.current=!off&&changed.length&&!blocked?()=>keep(false):null;
   function box([field,label,o]:[Field,string,Opt]){
     if(!view||!typed)return null;
-    const value=typed[field]||'',req=need(field),blank=req&&!filled(field,value),locked=off||Boolean(o.lock&&view.values[field]);
+    // Bank accounts (30 Dec 2026): a bank box that holds a value is read only once an account no. is on record.
+    const lockWords=o.lock||(view.bankLocked?.includes(field)?'On record: changed under Bank accounts (OTP)':'');
+    const value=typed[field]||'',req=need(field),blank=req&&!filled(field,value),locked=off||Boolean(lockWords&&view.values[field]);
     const why=wrong[field]||'',dup=why?null:dupOf(field),moved=changed.includes(field);
     if(onlyMissing&&!(blank||why||dup||moved))return null;
     const name=<span>{label}{req&&star}</span>,cls=why||dup?.stop?'bad':blank||dup?'miss':undefined;
-    const note=o.lock&&view.values[field]?<em>{o.lock}</em>:why?<em className="bad">{stopping(field)?why:'On record: '+why}</em>:dup?<em className={dup.stop?'bad':'warn'}>{dup.message}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:moved?<em className="chg">Changed · was {said(field,view.values[field]||'')||'blank'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
+    const note=lockWords&&view.values[field]?<em>{lockWords}</em>:why?<em className="bad">{stopping(field)?why:'On record: '+why}</em>:dup?<em className={dup.stop?'bad':'warn'}>{dup.message}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:moved?<em className="chg">Changed · was {said(field,view.values[field]||'')||'blank'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
     if(field==='designation'&&lockedDes){
       /* A <div>, not a <label>: it holds several controls. The box on record is never typed in. */
       const was=view.values.designation||'',panel=!off&&(desOpen||moved)||off&&moved;
@@ -292,7 +298,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
         onFill={fields=>setTyped(current=>current?{...current,...fields}:current)} onLicence={onLicence}/>
       {BLOCKS.map(block=>{
         const drawn=block.fields.map(one=>one.length===3?box(one):shown(one[0],one[1])).filter(Boolean);
-        return drawn.length?<div key={block.title} ref={node=>{blockAt.current[block.title]=node;}}><h5>{block.title}</h5><div className="dash-pform-grid">{drawn}</div></div>:null;})}
+        return drawn.length?<div key={block.title} ref={node=>{blockAt.current[block.title]=node;}}><h5>{block.title}{block.title==='Bank details'&&<> <button type="button" className="ba-open" disabled={Boolean(busy)} onClick={()=>setBankOpen(true)}>Bank accounts</button></>}</h5><div className="dash-pform-grid">{drawn}</div></div>:null;})}
       {onlyMissing&&<p className="dash-note">Only the boxes that are blank, wrong or changed are shown. Untick "Show only missing" to see every box.</p>}
       {/* The driving licence of a driver or operator: shown here, changed only in the Update licence box (one place, its own rules). */}
       {view.licence&&<><h5 ref={node=>{blockAt.current.licence=node;}}>Driving licence<b className="req" title="Mandatory for a driver or operator" aria-hidden="true"> *</b></h5>
@@ -350,11 +356,13 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       {review}{foot}{wrongLine}
     </div>}
     {!view&&wrongLine}
+    {bankBox}
   </section>;
   return <section ref={root} className="dash-pform" aria-label="Employee form">
     <h4><FilePenLine aria-hidden="true"/>Employee form{view?` · ${view.person.source}`:''}</h4>
     {busy==='load'&&<p role="status">Reading the form…</p>}
     {alerts}{waits}{needBox}{strip}{body}{review}{foot}
     {wrongLine}
+    {bankBox}
   </section>;
 }

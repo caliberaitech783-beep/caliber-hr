@@ -64,6 +64,9 @@ test('a passed trial creates an active employee once without creating an approva
    return {rows:[]};
   }
   if (sql.startsWith('SELECT kind,code,status FROM hr_records')) return {rows:[]}; // Working Hour Master (working-hours.mjs)
+  // No earlier rejection of this Aadhaar (candidate-block-rules.mjs, owner 30 Dec 2026): the site, the trial forms, the joining forms.
+  if (sql.startsWith("SELECT name,code FROM hr_records WHERE kind='sites'")) return {rows:[{name:'Jayant OB',code:'NCL-JAYANT'}]};
+  if (sql.includes("t.data->'lastDecision' AS last")||sql.includes("e.data->'candidateRejections' AS rejections")) return {rows:[]};
   if (sql.includes("r.kind='employees' AND r.code=$1")) return {rows:[]}; // no form holds the code yet (employee-number.mjs)
   assert.fail('Unexpected query: '+sql);
  }};
