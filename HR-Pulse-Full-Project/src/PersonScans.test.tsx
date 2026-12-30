@@ -15,8 +15,8 @@ const MANDATORY=['fatherName','dob','aadhaar','address','pin','uan'];
 const entry=(name:string)=>({source:'UPLOAD',name,by:'HR One',at:'2026-12-29T06:00:00.000Z'});
 function server({driver=true,values={}}:{driver?:boolean;values?:Record<string,string>}={}){
   const calls:{url:string;method:string;body?:Record<string,unknown>}[]=[],have=new Set<string>();
-  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null,bank=have.has('PASSBOOK')?entry('passbook.jpg'):null,photo=have.has('PHOTO')?entry('face.jpg'):null;
-    return {person:'p1',aadhaar,licence,bank,photo,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan']),...(photo?[]:['Candidate photo'])]};};
+  const scans=()=>{const aadhaar=have.has('AADHAAR')?entry('aadhaar.jpg'):null,licence=driver?{complete:have.has('DL_COMPLETE')?entry('combined.jpg'):null,front:have.has('DL_FRONT')?entry('front.jpg'):null,back:have.has('DL_BACK')?entry('back.jpg'):null,joining:false}:null,bank=have.has('PASSBOOK')?entry('passbook.jpg'):null,photo=have.has('PHOTO')?entry('face.jpg'):null;
+    return {person:'p1',aadhaar,licence,bank,photo,missing:[...(aadhaar?[]:['Aadhaar card scan']),...(licence&&!licence.complete&&!(licence.front&&licence.back)?['Driving licence scan']:[]),...(bank?[]:['Bank passbook scan']),...(photo?[]:['Candidate photo'])]};};
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     const body=init?.body?JSON.parse(String(init.body)):undefined,method=init?.method||'GET';calls.push({url,method,body});
     if(url.includes('dashboard/list'))return Response.json({title:'SAMPLE DRIVER',columns:[],rows:[],total:0,detail:{name:'SAMPLE DRIVER',sub:'CMLL90011 · TIPPER DRIVER · Dhoptala OC',chips:[],sections:[],form:'p1'}});
@@ -166,4 +166,16 @@ it('saves both Aadhaar photos as one scan and never sends an incomplete licence'
     expect(within(licence).queryByText('Save both sides')).toBeNull();
     expect(calls.filter(c=>c.method==='POST').map(c=>c.body?.kind)).toEqual(['AADHAAR']);
   }finally{vi.restoreAllMocks();}
+});
+
+it('saves a combined driving licence once and reads that single file without another upload',async()=>{
+  const calls=server();panel();
+  const box=within(await screen.findByRole('region',{name:'Driving licence scan'}));
+  const file=picture('combined.jpg');
+  fireEvent.change(box.getByLabelText('Choose Driving Licence files'),{target:{files:[file]}});
+  fireEvent.click(box.getByText('Save as complete driving licence'));
+  await box.findByText(/On record: combined.jpg/);
+  expect(box.getByRole('button',{name:'View licence'})).toBeVisible();
+  expect(calls.filter(c=>c.method==='POST'&&c.url.includes('person-scans')).map(c=>c.body?.kind)).toEqual(['DL_COMPLETE']);
+  expect(readGeminiDrivingLicence).toHaveBeenCalledWith([file],grant);
 });

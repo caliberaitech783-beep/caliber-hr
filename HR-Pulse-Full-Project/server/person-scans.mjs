@@ -6,7 +6,7 @@
    each and docs/Employee-Form-Aadhaar-Licence-Scan-Preview.html, "Yes, build it".
 
      GET  person-scans?person=<id>              → what is on record: {aadhaar, licence, bank, missing}
-     GET  person-scans?person=<id>&file=<KIND>  → the file itself (AADHAAR, DL_FRONT, DL_BACK, PASSBOOK, PHOTO)
+     GET  person-scans?person=<id>&file=<KIND>  → the file itself (AADHAAR, DL_COMPLETE, DL_FRONT, DL_BACK, PASSBOOK, PHOTO)
      POST person-scans {person,kind,file}       → keeps the scan; an earlier one of that kind is kept as REPLACED
 
    1. Mandatory: the Aadhaar card scan for everybody, the driving licence scan (front and back) for a driver or
@@ -40,12 +40,13 @@ import {mayEditPerson} from './person-form.mjs';
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const norm = value => String(value ?? '').trim().toLowerCase();
 
-export const SCAN_KINDS = Object.freeze({AADHAAR: 'Aadhaar card', DL_FRONT: 'Driving licence (front)', DL_BACK: 'Driving licence (back)', PASSBOOK: 'Bank passbook', PHOTO: 'Candidate photo'});
+export const SCAN_KINDS = Object.freeze({AADHAAR: 'Aadhaar card', DL_COMPLETE: 'Driving licence (both sides)', DL_FRONT: 'Driving licence (front)', DL_BACK: 'Driving licence (back)', PASSBOOK: 'Bank passbook', PHOTO: 'Candidate photo'});
 export const AADHAAR_SCAN = 'Aadhaar card scan', LICENCE_SCAN = 'Driving licence scan', BANK_SCAN = 'Bank passbook scan', PHOTO_SCAN = 'Candidate photo';
 /* The joining form's Document Checklist names (EmployeeLocation.tsx). */
 const JOINING_AADHAAR = 'Aadhaar (masked display)', JOINING_LICENCE = 'Driving licence', JOINING_BANK = 'Bank proof / cancelled cheque', JOINING_PHOTO = 'Candidate photo';
 const WORDS = {
   AADHAAR: {missing: 'Add the Aadhaar card (a photo or a scan).', big: 'The Aadhaar card file is larger than 2 MB. Take the photo again at a lower size.', kind: 'The Aadhaar card', fallback: 'aadhaar-card'},
+  DL_COMPLETE: {missing: 'Add a driving licence showing both sides.', big: 'The driving licence file is larger than 2 MB.', kind: 'The driving licence', fallback: 'driving-licence'},
   DL_FRONT: {missing: 'Add the front of the driving licence (a photo or a scan).', big: 'The driving licence file is larger than 2 MB. Take the photo again at a lower size.', kind: 'The driving licence', fallback: 'driving-licence-front'},
   DL_BACK: {missing: 'Add the back of the driving licence (a photo or a scan).', big: 'The driving licence file is larger than 2 MB. Take the photo again at a lower size.', kind: 'The driving licence', fallback: 'driving-licence-back'},
   PASSBOOK: {missing: 'Add the first page of the bank passbook, or a cancelled cheque (a photo or a scan).', big: 'The bank passbook file is larger than 2 MB. Take the photo again at a lower size.', kind: 'The bank passbook', fallback: 'bank-passbook'},
@@ -54,7 +55,7 @@ const WORDS = {
 
 /** What is still missing of the scans, in the form's words. */
 export function scansMissing(status) {
-  return [...(status.aadhaar ? [] : [AADHAAR_SCAN]), ...(status.licence && !(status.licence.joining || (status.licence.front && status.licence.back)) ? [LICENCE_SCAN] : []), ...(status.bank ? [] : [BANK_SCAN]), ...(status.photo ? [] : [PHOTO_SCAN])];
+  return [...(status.aadhaar ? [] : [AADHAAR_SCAN]), ...(status.licence && !(status.licence.complete || status.licence.joining || (status.licence.front && status.licence.back)) ? [LICENCE_SCAN] : []), ...(status.bank ? [] : [BANK_SCAN]), ...(status.photo ? [] : [PHOTO_SCAN])];
 }
 
 /** deps: now(), people() → loadPeople's answer. */
@@ -90,8 +91,9 @@ export function createPersonScans(pool, {now = () => Date.now(), people = () => 
     for (const person of list) {
       const key = keyOf(person), form = formIdOf(person);
       const aadhaar = kept.get(key + '|AADHAAR') || (form && joined.get(form + '|' + JOINING_AADHAAR)) || null;
+      const complete = kept.get(key + '|DL_COMPLETE') || null;
       const front = kept.get(key + '|DL_FRONT') || null, back = kept.get(key + '|DL_BACK') || null;
-      const licence = needsLicence(person) ? {front, back, joining: !(front && back) && Boolean(form && joined.get(form + '|' + JOINING_LICENCE))} : null;
+      const licence = needsLicence(person) ? {complete, front, back, joining: !complete && !(front && back) && Boolean(form && joined.get(form + '|' + JOINING_LICENCE))} : null;
       const bank = kept.get(key + '|PASSBOOK') || (form && joined.get(form + '|' + JOINING_BANK)) || null;
       const photo = kept.get(key + '|PHOTO') || (form && joined.get(form + '|' + JOINING_PHOTO)) || null;
       const status = {aadhaar, licence, bank, photo};
@@ -131,7 +133,10 @@ export function createPersonScans(pool, {now = () => Date.now(), people = () => 
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
-      await db.query(`UPDATE hr_person_scans SET status='REPLACED' WHERE person_key=$1 AND kind=$2 AND status='ACTIVE'`, [key, kind]);
+      // Keep one active licence format. A combined file is stored once, never copied as a back image.
+      const replace=kind==='DL_COMPLETE'?['DL_COMPLETE','DL_FRONT','DL_BACK']:
+        kind==='DL_FRONT'||kind==='DL_BACK'?['DL_COMPLETE',kind]:[kind];
+      for(const old of replace)await db.query(`UPDATE hr_person_scans SET status='REPLACED' WHERE person_key=$1 AND kind=$2 AND status='ACTIVE'`, [key, old]);
       await db.query(`INSERT INTO hr_person_scans(id,person_key,person_id,site_id,employee_code,employee_name,kind,mime,name,size,data,uploaded_by,uploaded_name,uploaded_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [id, key, person.id, String(person.siteId || ''), person.code || '', person.name || '', kind, file.mime, file.name, file.data.length, file.data, actorOf(profile), nameOf(profile), new Date(now())]);
       // The audit names the document and the file, never a number read from it.
@@ -157,7 +162,7 @@ export function createPersonScans(pool, {now = () => Date.now(), people = () => 
    checklist shows. Who: whoever may open that employee's View (the caller's `line` makes Employee Master's own
    check and answers the line's Employee ID and name). joiningNewer says the joining form holds a newer file of that
    checklist line: the View then shows the form's (the newer one shows). */
-export const CHECKLIST_OF = Object.freeze({AADHAAR: JOINING_AADHAAR, DL_FRONT: JOINING_LICENCE, DL_BACK: JOINING_LICENCE, PASSBOOK: JOINING_BANK, PHOTO: JOINING_PHOTO});
+export const CHECKLIST_OF = Object.freeze({AADHAAR: JOINING_AADHAAR, DL_COMPLETE: JOINING_LICENCE, DL_FRONT: JOINING_LICENCE, DL_BACK: JOINING_LICENCE, PASSBOOK: JOINING_BANK, PHOTO: JOINING_PHOTO});
 const ORDER = Object.keys(CHECKLIST_OF);
 
 /** deps: line(profile,id) → {employeeId,name} or a refusal; formOf(id) → the joining form's record id, or ''. */

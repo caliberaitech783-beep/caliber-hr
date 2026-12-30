@@ -47,13 +47,14 @@ export default function ScanPicker({aadhaar=false,save}:{aadhaar?:boolean;save:(
     finally{setBusy(false);}
   }
   return <div className="aadhaar-upload">
-    <p>Choose both sides together, front first, or take two photos with the camera. {aadhaar?'A single image or unlocked PDF showing both sides also works.':'Select two JPG, PNG or PDF files.'}</p>
+    <p>Upload one image or unlocked PDF showing both sides. For separate photos, choose the front first and then the back.</p>
     {front&&<div style={{display:'grid',gridTemplateColumns:back?'1fr 1fr':'1fr',gap:8}}>
-      <Preview file={front} label={back||!aadhaar?'Front':'Aadhaar'}/>
+      <Preview file={front} label={back?'Front':aadhaar?'Aadhaar':'Driving licence'}/>
       {back&&<Preview file={back} label="Back"/>}
     </div>}
     <div className="dash-scan-acts">
-      {(!front||adding)&&<button type="button" className="employee-import" disabled={busy} aria-expanded={open} onClick={()=>setOpen(!open)}><Upload/>{adding?'Add back':"Upload "+title}</button>}
+      {front&&!back&&<button type="button" className="employee-import" disabled={busy} onClick={()=>{setOpen(false);void submit();}}>{aadhaar?'Save as complete Aadhaar':'Save as complete driving licence'}</button>}
+      {(!front||adding)&&<button type="button" className="employee-import" disabled={busy} aria-expanded={open} onClick={()=>setOpen(!open)}><Upload/>{adding?'Add back (optional)':"Upload "+title}</button>}
       {open&&<>
         <button type="button" onClick={()=>gallery.current?.click()}><Images/>Gallery / Document</button>
         <button type="button" onClick={()=>camera.current?.click()}><Camera/>Camera</button>
@@ -61,7 +62,7 @@ export default function ScanPicker({aadhaar=false,save}:{aadhaar?:boolean;save:(
       <input hidden ref={gallery} aria-label={'Choose '+title+' files'} type="file" multiple={!adding} accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={choose}/>
       <input hidden ref={camera} aria-label={'Capture '+title} type="file" accept="image/jpeg,image/png" capture="environment" onChange={choose}/>
       {back&&<button type="button" disabled={busy} onClick={()=>setFiles([back,front])}><ArrowLeftRight/>Swap sides</button>}
-      {front&&(back||aadhaar)&&<button type="button" className="employee-import" disabled={busy} onClick={()=>{setOpen(false);void submit();}}>{back?'Save both sides':'Save as complete Aadhaar'}</button>}
+      {front&&back&&<button type="button" className="employee-import" disabled={busy} onClick={()=>{setOpen(false);void submit();}}>Save both sides</button>}
       {front&&<button type="button" disabled={busy} onClick={()=>{setFiles([]);setOpen(false);setMessage('');}}>Cancel</button>}
     </div>
     {message&&<p role="status">{message}</p>}

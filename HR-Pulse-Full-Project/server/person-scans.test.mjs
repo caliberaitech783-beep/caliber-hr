@@ -51,7 +51,7 @@ test('what is missing: the Aadhaar scan for everybody, the licence scan (front a
   assert.deepEqual(scansMissing({aadhaar:entry,licence:{front:null,back:null,joining:true},bank:entry,photo:entry}),[],'the joining form\'s licence counts');
   assert.deepEqual(scansMissing({aadhaar:entry,licence:null,bank:entry,photo:null}),[PHOTO_SCAN],'the photo is asked of everybody');
   assert.deepEqual(scansMissing({aadhaar:null,licence:{front:null,back:null,joining:false},bank:null}),[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN],'in the order of the tiles');
-  assert.deepEqual(Object.keys(SCAN_KINDS),['AADHAAR','DL_FRONT','DL_BACK','PASSBOOK','PHOTO']);
+  assert.deepEqual(Object.keys(SCAN_KINDS),['AADHAAR','DL_COMPLETE','DL_FRONT','DL_BACK','PASSBOOK','PHOTO']);
 });
 
 test('the route is governed as the form is: Edit on Employee Master, also to read',()=>{
@@ -62,7 +62,7 @@ test('the route is governed as the form is: Edit on Employee Master, also to rea
 test('a driver: both scans are missing, each upload is kept at once, and the licence needs front and back',async()=>{
   const {service,scans,audits}=fake();
   let view=await service.personScans(hr,get('l1'));
-  assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]);assert.equal(view.aadhaar,null);assert.equal(view.bank,null);assert.deepEqual(view.licence,{front:null,back:null,joining:false});
+  assert.deepEqual(view.missing,[AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]);assert.equal(view.aadhaar,null);assert.equal(view.bank,null);assert.deepEqual(view.licence,{complete:null,front:null,back:null,joining:false});
   view=await service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'aadhaar.jpg',data:jpeg()}});
   assert.deepEqual(view.missing,[LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN]);assert.equal(view.aadhaar.source,'UPLOAD');assert.equal(view.aadhaar.by,'HR One');assert.equal(view.aadhaar.name,'aadhaar.jpg');
   view=await service.personScanSave(hr,{person:'l1',kind:'DL_FRONT',file:{name:'front.jpg',data:jpeg()}});
@@ -239,4 +239,18 @@ test('both on record: the list says when the joining form holds the newer file o
 test('the route is governed as Employee Master\'s View is',()=>{
   const id='11111111-1111-1111-1111-111111111111';
   assert.deepEqual(routeNeed('GET','/api/employee-master-register/'+id+'/scans',{}),routeNeed('GET','/api/employee-master-register/'+id,{}));
+});
+
+test('one combined licence counts once, opens and replaces separate scans without treating a lone front as complete',async()=>{
+  const {service,scans}=fake();
+  const save=kind=>service.personScanSave(hr,{person:'l1',kind,file:{name:kind+'.jpg',data:jpeg()}});
+  await save('DL_FRONT');await save('DL_BACK');
+  const status=await save('DL_COMPLETE');
+  assert.equal(status.missing.includes(LICENCE_SCAN),false);
+  assert.equal(status.licence.complete.name,'DL_COMPLETE.jpg');
+  assert.deepEqual(scans.filter(s=>s.status==='ACTIVE').map(s=>s.kind),['DL_COMPLETE']);
+  assert.equal((await service.personScans(hr,get('l1','DL_COMPLETE'))).name,'DL_COMPLETE.jpg');
+  assert.equal(CHECKLIST_OF.DL_COMPLETE,'Driving licence');
+  assert.ok((await save('DL_FRONT')).missing.includes(LICENCE_SCAN));
+  assert.equal((await save('DL_BACK')).missing.includes(LICENCE_SCAN),false);
 });

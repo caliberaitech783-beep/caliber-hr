@@ -23,8 +23,8 @@ import './person-scans.css';
    - The picture is kept at once, with no OTP; the boxes it fills are saved as any box is, after the OTPs. */
 
 type Entry={source:'UPLOAD'|'JOINING';name:string;by:string;at:string};
-type Kind='AADHAAR'|'DL_FRONT'|'DL_BACK'|'PASSBOOK'|'PHOTO';
-export type ScanStatus={aadhaar:Entry|null;licence:{front:Entry|null;back:Entry|null;joining:boolean}|null;bank?:Entry|null;photo?:Entry|null;missing:string[]};
+type Kind='AADHAAR'|'DL_COMPLETE'|'DL_FRONT'|'DL_BACK'|'PASSBOOK'|'PHOTO';
+export type ScanStatus={aadhaar:Entry|null;licence:{complete?:Entry|null;front:Entry|null;back:Entry|null;joining:boolean}|null;bank?:Entry|null;photo?:Entry|null;missing:string[]};
 export type ScanCount={missing:string[];total:number};
 type Differ={field:string;label:string;card:string;now:string};
 export type AadhaarRead={fill:Record<string,string>;differ:Differ[];read:string[];name:string};
@@ -65,7 +65,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
     api<ScanStatus>(grant,'person-scans?person='+encodeURIComponent(person)).then(out=>{
       if(!live)return;
       if(!out||!Array.isArray(out.missing))return setUnread(true);
-      setStatus(out);setOpenA(!out.aadhaar);setOpenD(Boolean(out.licence&&!(out.licence.joining||(out.licence.front&&out.licence.back))));
+      setStatus(out);setOpenA(!out.aadhaar);setOpenD(Boolean(out.licence&&!(out.licence.complete||out.licence.joining||(out.licence.front&&out.licence.back))));
     }).catch(error=>{if(live)setProblem('The scans on record could not be read: '+(error as Error).message);});
     return()=>{live=false;};
   },[grant,person]);
@@ -92,14 +92,15 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
     catch{return 'Aadhaar saved. Automatic reading failed. Check the details manually.';}
   }
   async function saveLicence(front:File,back?:File){
-    if(!back)throw new Error('Choose both sides of the licence.');
     setDl(null);
-    await upload('DL_FRONT','The front of the driving licence',front);
-    await upload('DL_BACK','The back of the driving licence',back);
+    if(back){
+      await upload('DL_FRONT','The front of the driving licence',front);
+      await upload('DL_BACK','The back of the driving licence',back);
+    }else await upload('DL_COMPLETE','The driving licence',front);
     try{
-      setDl(await readGeminiDrivingLicence([front,back],grant));
-      return 'Both sides saved. Verify the licence details below.';
-    }catch{return 'Both sides saved. Automatic reading failed. Check the details manually.';}
+      setDl(await readGeminiDrivingLicence(back?[front,back]:[front],grant));
+      return 'Driving licence saved. Verify the licence details below.';
+    }catch{return 'Driving licence saved. Automatic reading failed. Check the details manually.';}
   }
   const bankInput=useRef<HTMLInputElement>(null),photoInput=useRef<HTMLInputElement>(null);
   /* The candidate photo (29 Dec 2026: "also add upload candidate photo also at side of bank passbook scan"): a picture only, kept at
@@ -131,7 +132,7 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
   }
   const useCard=(one:Differ)=>{fill.current({[one.field]:one.card});setRead(current=>current?{...current,differ:current.differ.filter(other=>other.field!==one.field)}:current);};
   const toLicence=()=>{if(!dl)return;licenceNext.person=person;licenceNext.dlNo=dl.licenceNumber.trim().toUpperCase().slice(0,25);licenceNext.dlTill=licenceTill(dl);onLicence?.();};
-  const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>,lic=status?.licence||null,licDone=Boolean(lic&&(lic.joining||(lic.front&&lic.back)));
+  const star=<b className="req" title="Mandatory" aria-hidden="true"> *</b>,lic=status?.licence||null,licDone=Boolean(lic&&(lic.complete||lic.joining||(lic.front&&lic.back)));
   return <div className="dash-pform-scans" role="group" aria-label="Scan documents">
     <h5>Scan documents</h5>
     {!status&&!problem&&<p className="dash-note" aria-live="polite">{unread?'The scans on record could not be read just now. Close the card and open it again.':'Reading the scans on record…'}</p>}
@@ -152,9 +153,10 @@ export default function PersonScans({grant,person,name,typed,canFill,gone,onFill
       </section>
       {lic&&<section className={'dash-scan'+(licDone?' done':' miss')} aria-label="Driving licence scan">
         <b><ScanLine aria-hidden="true"/>Driving licence scan{star} <small>driver or operator</small></b>
-        {lic.joining?<p>On record: with the joining form.</p>:licDone?<p>On record. Front: {kept(lic.front!)}. Back: {kept(lic.back!)}.</p>
-          :<p className="warn">Missing: upload the {lic.front?'back':lic.back?'front':'front and back'} of the driving licence. Send OTP waits for it.</p>}
+        {lic.complete?<p>On record: {kept(lic.complete)}</p>:lic.joining?<p>On record: with the joining form.</p>:licDone?<p>On record. Front: {kept(lic.front!)}. Back: {kept(lic.back!)}.</p>
+          :<p className="warn">Missing: upload the front and back of the driving licence in one file or as two separate files.</p>}
         <div className="dash-scan-acts">
+          {lic.complete&&<button type="button" onClick={()=>void view('DL_COMPLETE')}><Eye aria-hidden="true"/>View licence</button>}
           {lic.front&&<button type="button" onClick={()=>void view('DL_FRONT')}><Eye aria-hidden="true"/>View front</button>}
           {lic.back&&<button type="button" onClick={()=>void view('DL_BACK')}><Eye aria-hidden="true"/>View back</button>}
           {!gone&&!openD&&<button type="button" onClick={()=>setOpenD(true)}><RefreshCw aria-hidden="true"/>Scan again</button>}
