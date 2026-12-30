@@ -2,7 +2,7 @@
 // each login its own sites, and what Pulse-II is told. The database is a stand-in that keeps the one table in memory.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reconcile, withAnswers, summaryOf, registerOf, siteHrOf, createSalaryReconciliation, RECON_CHOICES, LATE_DAYS} from './salary-reconciliation.mjs';
+import {reconcile, withAnswers, summaryOf, registerOf, siteHrOf, createSalaryReconciliation, RECON_CHOICES, LATE_DAYS, rosterMark, rosterMoved} from './salary-reconciliation.mjs';
 
 const KEY = 'k'.repeat(40), NOW = Date.parse('2027-01-05T06:00:00Z');
 const sheetLine = (number, name, days = 26, designation = 'Tipper Driver') => ({employeeId: 'CMLL' + number, number, name, designation, payableDays: days, toPay: 1000});
@@ -256,4 +256,37 @@ test('the RHR\'s Pass is refused when a roster is no longer final, and when the 
   calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x'}, roster2: {by: 'x'}}]});
   assert.equal((await act(rhr, {action: 'pass'})).status, 'PASSED');
   assert.equal(pool.audit.filter(a => a.action === 'PASS').length, 1);
+});
+
+test('a roster opened and marked final again after the site was worked out stops Send and Pass', async () => {
+  const A = '2027-01-02T04:00:00.000Z', B = '2027-01-02T05:00:00.000Z', LATER = '2027-01-04T09:30:00.000Z';
+  assert.deepEqual(rosterMark({roster1: {at: A}, roster2: {at: B}, lockedAt: null}), [A, B, '']);
+  assert.equal(rosterMoved([A, B, ''], [A, B, '']), false);
+  assert.equal(rosterMoved([A, B, ''], [A, B, LATER]), false);      // locked since: no change of the roster
+  assert.equal(rosterMoved([A, B, A], [A, B, LATER]), true);        // another lock than the one seen
+  assert.equal(rosterMoved([A, B, ''], [A, LATER, '']), true);
+  assert.equal(rosterMoved(undefined, [A, LATER, '']), false);
+  assert.equal(rosterMoved(['', '', ''], [A, B, '']), false);          // Pulse-II gave no time when it was worked out      // figures kept before the marks were kept
+  const pool = standIn(), calls = {}, s = service(pool, calls), hr = P('sitehr', 'WCL-DHOPTALA'), rhr = P('viratsingh', ['WCL-DHOPTALA', 'WCL-SASTI']);
+  const act = (who, body) => s.salaryReconciliationAction(who, {site: 'WCL-DHOPTALA', month: '2026-12', ...body});
+  const open = () => s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA&fresh=1'));
+  const listOf = (one, two) => async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x', at: one}, roster2: {by: 'x', at: two}, lockedAt: null}]});
+  calls.state = {roster1: {by: 'x', at: A}, roster2: {by: 'x', at: B}, lockedAt: null};
+  calls.list = listOf(A, B);
+  const first = await open();
+  for (const line of first.lines.filter(one => !one.cleared)) await act(hr, {action: 'answer', key: line.key, choice: 'absent'});
+  // Roster 2 was taken back and marked final again before Send.
+  calls.list = listOf(A, LATER);
+  await refused(act(hr, {action: 'send'}), /was opened and marked final again after these differences were worked out.*Nothing was sent/, 409);
+  assert.equal((await s.salaryReconciliation(hr, q('month=2026-12'))).sites[0].summary, null);
+  // Worked out again on the roster as it stands: the reasons are kept, and it is sent.
+  calls.state = {roster1: {by: 'x', at: A}, roster2: {by: 'x', at: LATER}, lockedAt: null};
+  assert.equal((await open()).summary.check, 0);
+  assert.equal((await act(hr, {action: 'send'})).status, 'SENT');
+  // Roster 1 is taken back and marked final again between Send and Pass.
+  calls.list = listOf(LATER, LATER);
+  await refused(act(rhr, {action: 'pass'}), /was opened and marked final again after this site was worked out.*The site is not passed\. Send it back/, 409);
+  // Unchanged marks, the month locked meanwhile: passed.
+  calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x', at: A}, roster2: {by: 'x', at: LATER}, lockedAt: LATER}]});
+  assert.equal((await act(rhr, {action: 'pass'})).status, 'PASSED');
 });
