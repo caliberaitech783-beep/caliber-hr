@@ -17,7 +17,7 @@ import {editNext,otpWords,validTill,type OtpBatch,type OtpResult} from './Person
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
    A licence row has no stage: it is at the RHR. */
 type Stage='SITE'|'RHR'|'BACK';
-type Row={correction?:string;id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
+type Row={designation?:{from:string;to:string;reason:string}|null;correction?:string;id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
 type Contact={name:string;mobile:string};
 type Approvers={site:string;siteHr:Contact|null;rhr:Contact[]};
 type Data={max:number;minutes:number;rows:Row[];batches:OtpBatch[];approvers?:Approvers[]};
@@ -176,7 +176,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <tbody>{listed.map(row=><tr key={row.id}>
             <td>{tickable(row)&&<input type="checkbox" aria-label={`Tick ${row.code} ${row.name}`} checked={ticked.has(row.id)} disabled={Boolean(busy)} onChange={event=>tick(row.id,event.target.checked)}/>}</td>
             <td>{row.code}</td><td><button type="button" className="dash-link" title="Open the employee's card and form" onClick={()=>open({k:'person',id:row.person})}>{row.name}</button></td>
-            <td>{row.site}</td>{byRegion&&<><td>{row.region||'No region'}</td><td>{row.group||'Other staff'}</td></>}<td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}</td><td>{row.requestedBy}</td><td>{row.at}</td>
+            <td>{row.site}</td>{byRegion&&<><td>{row.region||'No region'}</td><td>{row.group||'Other staff'}</td></>}<td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}{row.designation&&<small className="warn"><br/>Designation change: {row.designation.from||'blank'} → {row.designation.to} · reason: {row.designation.reason}</small>}</td><td>{row.requestedBy}</td><td>{row.at}</td>
             <td>{stageChip(row)}{row.mayReject&&<> <button type="button" className="dash-link" aria-label={`Send back ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{setBack([row.id]);setReason('');}}>Send back</button></>}</td>
             {/* Owner, 25 Dec 2026: an Edit button for each person, only until an OTP is asked or given for the change. */}
             <td>{row.mayEdit&&<button type="button" className="dash-link" aria-label={`Edit the details of ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{editNext.person=row.person;open({k:'person',id:row.person});}}>Edit</button>}</td>

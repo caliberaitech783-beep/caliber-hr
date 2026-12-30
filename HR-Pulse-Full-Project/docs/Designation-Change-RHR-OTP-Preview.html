@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Designation of a joined employee is locked, changed only with the RHR's OTP</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:14px;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 16px;font-size:13px}
+.pick{display:flex;gap:8px;padding:12px 16px;background:#fff;border-bottom:1px solid #e3dcf2;flex-wrap:wrap;align-items:center}
+.pick span{color:#5a5470;margin-right:6px}
+button{font:inherit;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer;font-weight:600}
+button.fill,.pick button.on{background:#5b3fa0;color:#fff}
+button:disabled{border-color:#c9c3d6;color:#9a94ab;background:#f3f1f7;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.wrap{padding:18px 22px;max-width:1180px;margin:0 auto}
+.hide{display:none!important}
+.crumb{color:#5b3fa0;font-weight:600;margin-bottom:10px}
+.crumb span{color:#6b6480;font-weight:400}
+.card{background:#fff;border:1px solid #e3dcf2;border-radius:14px;padding:18px 20px;margin-bottom:18px}
+.card h2{margin:0 0 12px;font-size:17px}
+i.new{font-style:normal;background:#5b3fa0;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;margin-left:6px;font-weight:600}
+.req{color:#d92d20;font-weight:700}
+.cols{display:grid;grid-template-columns:1fr 330px;gap:18px;align-items:start}
+.head{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.avatar{width:50px;height:50px;border-radius:13px;background:#5b3fa0;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px}
+.head h1{margin:0;font-size:20px}
+.head p{margin:2px 0 0;color:#5a5470}
+.pill{display:inline-block;background:#e3f6e8;color:#17663a;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:600;margin-left:6px}
+h3{font-size:12px;letter-spacing:.09em;color:#5a5470;margin:6px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 18px}
+label{display:block;font-weight:600;margin-bottom:5px}
+input[type=text],select,textarea{width:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535}
+input[disabled]{background:#f3f1f7;color:#4a4560}
+.hint{font-size:12px;margin-top:4px;color:#6b6480;line-height:1.4}
+.lockbox{display:flex;gap:8px}
+.lockbox input{flex:1}
+.lock{border:1.5px solid #5b3fa0;border-radius:12px;padding:12px;background:#faf8fe}
+.lock.wait{border-color:#f0a530;background:#fff9ee}
+.lock.done{border-color:#3aa76d;background:#f1fbf5}
+.chg{margin-top:12px;border-top:1px dashed #cfc6e6;padding-top:12px}
+.chg .row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px}
+.warn{background:#fdf1f0;border:1px solid #f1c4bf;border-radius:10px;padding:9px 12px;color:#8a1c12;font-size:13px;line-height:1.45;margin:8px 0}
+.info{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:9px 12px;color:#4a4560;font-size:13px;line-height:1.45;margin:8px 0}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.side h4{margin:0 0 6px;font-size:12px;letter-spacing:.09em;color:#5a5470}
+.side .line{padding:8px 0;border-top:1px solid #eee9f6;line-height:1.45}
+.side .line:first-of-type{border-top:0}
+.tag{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:600}
+.tag.o{background:#fff1d6;color:#8a5a00}.tag.g{background:#e3f6e8;color:#17663a}.tag.p{background:#ece6f8;color:#5b3fa0}
+.tg{background:#e7f0fb;border:1px solid #bcd3ee;border-radius:14px;padding:14px 16px;max-width:520px;white-space:pre-wrap;font-family:"Segoe UI",system-ui,sans-serif;line-height:1.5}
+.tg b{color:#0d3b78}
+.otp{display:flex;gap:8px;align-items:center;margin-top:8px}
+.otp input{width:130px;letter-spacing:.3em;text-align:center;font-weight:700}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;background:#f0ecf8;padding:9px 10px;font-size:13px}
+td{padding:9px 10px;border-top:1px solid #eee9f6;vertical-align:top;line-height:1.5}
+td.q{font-weight:600;width:27%}
+td.n{width:34px;color:#5b3fa0;font-weight:700}
+.tablebox{overflow-x:auto}
+.know{background:#fdf1f0;border:1px solid #f1c4bf;border-radius:10px;padding:12px 14px;margin-top:12px;line-height:1.55}
+.now{background:#eef7ff;border:1px solid #bcd3ee;border-radius:10px;padding:12px 14px;line-height:1.55}
+@media(max-width:900px){.cols,.grid,.chg .row{grid-template-columns:1fr}.wrap{padding:14px 12px}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> Nothing here is live and nothing is saved. The person, the OTP and every value are samples. Press the buttons to walk through the steps.</div>
+<div class="pick"><span>Show:</span>
+  <button id="t1" class="on" onclick="tab(1)">Screen 1 · The employee form</button>
+  <button id="t2" onclick="tab(2)">Screen 2 · Telegram to the RHR</button>
+  <button id="t3" onclick="tab(3)">Screen 3 · Excel-import employee (not changed)</button>
+  <button id="t4" onclick="tab(4)">Points to decide</button>
+</div>
+
+<div class="wrap" id="s1">
+  <div class="crumb">HR Analytics › Serial No. 1 › MIS HR enrolled · Dhoptala OB 2nd <span>› Employee form</span></div>
+  <div class="cols">
+    <div class="card">
+      <div class="head"><div class="avatar">AM</div><div><h1>Aarif Mohammad <span class="pill">Joining form</span></h1><p>CMLL22832 · Dhoptala OB 2nd · joined through Employee Management</p></div></div>
+      <h3>JOB</h3>
+      <div class="grid">
+        <div style="grid-column:1/-1">
+          <div class="lock" id="lock">
+            <label>Designation <span class="req">*</span> <i class="new">New: locked</i></label>
+            <div class="lockbox"><input type="text" id="des" value="Executive" disabled aria-label="Designation on record">
+              <button id="open" onclick="openChange()">🔒 Change designation (RHR's OTP)</button></div>
+            <div class="hint" id="deshint">Locked for an employee who joined through the joining form. It is changed only here, with a reason, and saved only after the RHR's OTP.</div>
+
+            <div class="chg hide" id="chg">
+              <div class="row">
+                <div><label for="newdes">New designation <span class="req">*</span></label>
+                  <select id="newdes" onchange="check()"><option value="">Choose from the department master</option><option>Senior Executive</option><option>Assistant Manager</option><option>Supervisor</option><option>Tipper Driver</option></select>
+                  <div class="hint">From the department master only. Not typed freely.</div></div>
+                <div><label for="why">Reason for the change <span class="req">*</span></label>
+                  <select id="why" onchange="check()"><option value="">Choose the reason</option><option>Promotion</option><option>Wrong designation on the joining form</option><option>Change of work</option><option>Other (type it)</option></select>
+                  <div class="hint">Told to the RHR and kept in the Audit Trail.</div></div>
+              </div>
+              <div class="warn hide" id="drv">Tipper Driver is a driver's designation: attendance then comes from the trip card, and the driving licence becomes mandatory. The licence must be entered before the OTP can be asked (rule of today, kept).</div>
+              <div class="info">The designation decides the kind of work (driver / operator / other staff), the department master and the salary heads read by designation. That is why it gets its own check.</div>
+              <div class="btns"><button class="fill" id="ask" disabled onclick="ask()">Send OTP to RHR (Virat Singh)</button><button id="keepb" disabled onclick="keep()">Keep in waiting list</button><button onclick="cancel()">Cancel</button></div>
+            </div>
+
+            <div class="chg hide" id="waitbox">
+              <b>Designation change waiting: Executive → <span id="to1"></span></b> <span class="tag o" id="wtag">OTP sent to RHR</span>
+              <div class="hint">Reason: <span id="rs1"></span> · asked by Adapa Lakshmana Rao, 29-12-2026 18:40. Executive stays on record until the OTP.</div>
+              <div class="otp" id="otprow"><input type="text" id="otp" maxlength="6" inputmode="numeric" placeholder="······" aria-label="RHR OTP" oninput="document.getElementById('ver').disabled=this.value.length!==6"><button class="fill" id="ver" disabled onclick="verify()">Verify and save</button><button onclick="cancel()">Cancel this request</button></div>
+              <div class="hint" id="otphint">Sample OTP: any six digits. Valid 1 hour, five wrong tries, as today.</div>
+            </div>
+          </div>
+        </div>
+        <div><label>Department <span class="req">*</span></label><input type="text" value="Billing"><div class="hint">Open as today</div></div>
+        <div><label>Category <span class="req">*</span></label><select><option>Skilled</option></select></div>
+        <div><label>Duty hours <span class="req">*</span></label><select><option>10 hours</option></select></div>
+      </div>
+      <p class="hint" style="margin-top:14px">Every other box of the form works exactly as today (Site HR's OTP, then the RHR's).</p>
+    </div>
+
+    <div class="card side">
+      <h4>THIS CHANGE</h4>
+      <div class="line" id="side1">Nothing changed yet.</div>
+      <h4 style="margin-top:14px">HOW IT IS SAVED</h4>
+      <div class="line"><span class="tag p">1</span> Press Change designation, choose the new one and the reason.</div>
+      <div class="line"><span class="tag p">2</span> The RHR of the region gets it on CMLLHRBOT: old → new, reason, who asked, with the OTP.</div>
+      <div class="line"><span class="tag p">3</span> The OTP is entered here. Only then the joining form, Employee Master and Pulse-II show the new designation.</div>
+      <div class="line">NCL: Vinod Pinjarkar · WCL: Virat Singh · an office: either one.</div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap hide" id="s2">
+  <div class="card"><h2>What the RHR receives on CMLLHRBOT <i class="new">New wording</i></h2>
+<div class="tg"><b>🧾 Employee details: your OTP is needed</b>
+1 employee · asked by Adapa Lakshmana Rao
+
+1. CMLL22832 · Aarif Mohammad · Dhoptala OB 2nd
+   <b>⚠ DESIGNATION CHANGE (joined employee)</b>
+   Designation: Executive → <span id="to2">Senior Executive</span>
+   Reason: <span id="rs2">Promotion</span>
+
+OTP: 482913 · valid 1 hour
+Tell it only if the change is right.</div>
+  <p class="hint" style="margin-top:12px">When the designation change is in a list with other employees, its lines stand first in the message with the same ⚠ mark, so it cannot pass unnoticed inside a long list.</p>
+  <p class="hint">After the OTP: Audit Trail line PERSON_FORM_SAVED with Designation from → to, the reason, who asked and the RHR.</p></div>
+</div>
+
+<div class="wrap hide" id="s3">
+  <div class="card"><div class="head"><div class="avatar">AK</div><div><h1>Ajay Khlkho <span class="pill" style="background:#fff1d6;color:#8a5a00">Excel import in HR</span></h1><p>CMLL22775 · no joining form</p></div></div>
+    <h3>JOB</h3>
+    <div class="grid"><div><label>Designation <span class="req">*</span></label><input type="text" value="Tipper Driver"><div class="hint">Type to search the department master</div></div></div>
+    <p class="info" style="margin-top:14px">For an employee who came from Excel the Designation box stays open as today, because many of those lines hold a blank or wrong designation that the sites are still filling in. It is still saved only after the Site HR's and the RHR's OTP. See point 1 if you want it locked for them too.</p></div>
+</div>
+
+<div class="wrap hide" id="s4">
+  <div class="card"><h2>What happens today</h2>
+    <div class="now">On the live form the Designation of a joined employee is an open box like every other. A change is <b>not</b> saved at once: it waits in the list and is saved only after the Site HR's OTP and then the RHR's OTP (straight to the RHR when the Site HR or the RHR fills it). So the RHR's OTP is already the last step. What is missing is that the box is not locked, no reason is asked, any text can be typed, and in the RHR's Telegram list a designation change looks like any other box.</div>
+  </div>
+  <div class="card"><h2>Ten points, with a suggested answer each</h2>
+    <div class="tablebox"><table>
+      <tr><th></th><th>Point</th><th>Suggested answer</th></tr>
+      <tr><td class="n">1</td><td class="q">For whom is it locked</td><td>Every employee who has a joining form ("MIS HR enrolled", also one listed with an Excel line). Excel-only employees stay open as today (Screen 3).</td></tr>
+      <tr><td class="n">2</td><td class="q">How the box looks</td><td>Greyed with the designation on record and one button: Change designation (RHR's OTP). No typing in the box itself.</td></tr>
+      <tr><td class="n">3</td><td class="q">What is asked</td><td>The new designation, from the department master only, and a reason (Promotion, Wrong designation on the joining form, Change of work, Other typed). Both compulsory.</td></tr>
+      <tr><td class="n">4</td><td class="q">Whose OTP</td><td>The RHR's OTP alone saves it (NCL Vinod Pinjarkar, WCL Virat Singh). A designation change goes straight to the RHR; the Site HR's first OTP is not asked for it. Other boxes changed in the same form keep their Site HR → RHR route.<br><i>Other choice: keep the Site HR's OTP first and the RHR's second, as for every box.</i></td></tr>
+      <tr><td class="n">5</td><td class="q">Single and bulk</td><td>Both, as today: Send OTP to RHR at once, or Keep in waiting list and tick many. In a list the designation changes stand first with the ⚠ mark (Screen 2).</td></tr>
+      <tr><td class="n">6</td><td class="q">A blank designation</td><td>A joined employee whose designation is blank can have it filled through the same button; it is still a change that needs the RHR's OTP.</td></tr>
+      <tr><td class="n">7</td><td class="q">Changing to or from a driver / operator</td><td>Allowed, with the red note of Screen 1. The licence must be on record before the OTP can be asked, as today.</td></tr>
+      <tr><td class="n">8</td><td class="q">Until the OTP</td><td>The old designation stays everywhere (Employee Master, attendance, salary, Pulse-II). The waiting change is shown on the form and in Waiting for OTP. The RHR can send it back with a reason.</td></tr>
+      <tr><td class="n">9</td><td class="q">Record kept</td><td>Audit Trail: old → new, reason, who asked, which RHR, date and time. Shown in Record history of the employee.</td></tr>
+      <tr><td class="n">10</td><td class="q">The other doors</td><td>Employee Master › Edit is already disabled, and Update from Excel already needs a Director's OTP. <b>Employee Management › Update Existing Employee</b> also holds a Designation box: lock it there too, with a line pointing to this form. See the note below.</td></tr>
+    </table></div>
+    <div class="know"><b>To know before you say yes</b><br>
+      • I have not yet checked on the live code whether Update Existing Employee still saves a designation without any OTP. If it does, point 10 closes it; I will confirm when building.<br>
+      • An Employee Transfer and a Salary Increment do not change the designation through this form and are not touched.<br>
+      • Department, Category and Duty hours are not locked by this (not asked). Say so if they should follow the same rule.</div>
+  </div>
+</div>
+
+<script>
+function tab(n){for(let i=1;i<=4;i++){document.getElementById('s'+i).classList.toggle('hide',i!==n);document.getElementById('t'+i).classList.toggle('on',i===n)}}
+const $=id=>document.getElementById(id);
+function openChange(){$('chg').classList.remove('hide');$('open').disabled=true;$('newdes').focus()}
+function check(){const ok=$('newdes').value&&$('why').value;$('ask').disabled=!ok;$('keepb').disabled=!ok;$('drv').classList.toggle('hide',$('newdes').value!=='Tipper Driver')}
+function fill(){for(const id of['to1','to2'])$(id).textContent=$('newdes').value;for(const id of['rs1','rs2'])$(id).textContent=$('why').value}
+function ask(){fill();$('chg').classList.add('hide');$('waitbox').classList.remove('hide');$('otprow').classList.remove('hide');$('otphint').classList.remove('hide');$('wtag').textContent='OTP sent to RHR';$('lock').className='lock wait';
+  $('side1').innerHTML='<span class="tag o">Waiting for RHR\'s OTP</span><br>Designation: Executive → <b>'+$('newdes').value+'</b><br>Reason: '+$('why').value;$('otp').focus()}
+function keep(){fill();$('chg').classList.add('hide');$('waitbox').classList.remove('hide');$('otprow').classList.add('hide');$('otphint').classList.add('hide');$('wtag').textContent='Kept, OTP not sent';$('lock').className='lock wait';
+  $('side1').innerHTML='<span class="tag o">Kept in waiting list</span><br>Designation: Executive → <b>'+$('newdes').value+'</b><br>The OTP is asked from Waiting for OTP, alone or with others.'}
+function verify(){$('des').value=$('newdes').value;$('waitbox').classList.add('hide');$('lock').className='lock done';$('deshint').textContent='Saved with the RHR\'s OTP (Virat Singh), 29-12-2026 18:52. Locked again.';$('open').disabled=false;
+  $('side1').innerHTML='<span class="tag g">Saved</span><br>Designation is now <b>'+$('newdes').value+'</b> on the joining form, Employee Master and Pulse-II.';reset()}
+function cancel(){$('chg').classList.add('hide');$('waitbox').classList.add('hide');$('lock').className='lock';$('open').disabled=false;$('side1').textContent='Nothing changed yet.';reset()}
+function reset(){$('newdes').value='';$('why').value='';$('otp').value='';$('ver').disabled=true;check()}
+</script>
+</body>
+</html>

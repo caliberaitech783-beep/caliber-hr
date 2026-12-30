@@ -669,6 +669,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         await locationAccess(db,profile,'employees',record.data,id);
         if(record.status!=='ACTIVE')throw problem('Only active employees can be edited here',409);
         if(record.version!==Number(version))throw problem('This employee changed. Reload the employee list before editing again.',409);
+        // Owner, 29 Dec 2026: the designation of a joined employee is changed only on the HR Analytics employee form, with a
+        // reason and the RHR's OTP (person-form.mjs). Only this route is closed: that form saves through writeJoinedFromMaster.
+        if(Object.hasOwn(officeData,'Designation *')&&officeData['Designation *'].trim()!==String(record.data.officeData?.['Designation *']??'').trim())
+          throw problem('Designation is locked here. Change it on the employee\'s form in HR Analytics (Change designation): it is saved only after the RHR\'s OTP.',409);
         return writeEmployeeDetails(db,profile,record,officeData,'UPDATE');
       });
     },
