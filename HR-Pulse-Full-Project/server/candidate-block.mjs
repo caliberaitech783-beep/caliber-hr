@@ -11,7 +11,7 @@
 
    Who asks (point 6): the Site HR filling the form (a login that may write employees), with a written reason, only
    once the 3 months are over. The OTP goes to the three Directors on CMLLHRBOT; any one tells it; only whoever asked
-   enters it. Six digits, 15 minutes, five wrong tries (a wrong try stays counted), one request a minute for a login,
+   enters it. Six digits, 1 hour, five wrong tries (a wrong try stays counted), one request a minute for a login,
    single use, kept only as a hash. The OTP opens the form and approves nothing: the form then goes through every
    approval step. What another site's login sees of a rejection: name, last 4 of the Aadhaar, date, site, which form,
    which step, the reason. The full Aadhaar is never sent to the browser or kept in the audit. */
@@ -23,9 +23,10 @@ import {SITE_STAFF_DIRECTORS, SITE_STAFF_REGIONAL_HR} from './site-staff-routing
 import {approvalSteps} from './joining-hierarchy.mjs';
 import {queueTelegram, mainBotConnected, closeTelegramMessages} from './telegram.mjs';
 import {BLOCK_MONTHS, CLEARANCE_DAYS, aadhaarDigits, maskedAadhaar, indiaDay, addMonths, dayText, siteKey, loadCandidateHistory, candidateStateOf,
-  blockedMessage, noteCandidateRejection} from './candidate-block-rules.mjs';
+  noteCandidateRejection} from './candidate-block-rules.mjs';
 
-export const CANDIDATE_OTP_MINUTES = 15, CANDIDATE_OTP_TRIES = 5, CANDIDATE_OTP_RESEND_SECONDS = 60;
+/* 1 hour (owner, 30 Dec 2026: "it should be valid for 1 hour"; 15 minutes in the first release). Only this OTP. */
+export const CANDIDATE_OTP_MINUTES = 60, CANDIDATE_OTP_TRIES = 5, CANDIDATE_OTP_RESEND_SECONDS = 60;
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,10 +50,10 @@ export function candidateOtpMessage({name, aadhaar, formKind, site, last, times,
   return ['🔐 OTP: take a rejected candidate again', '',
     `Candidate: ${name}`, `Aadhaar: ${maskedAadhaar(aadhaar)}`, `For: ${FORM_KIND[formKind] || 'Trial or joining form'}`, `Site: ${site || '–'}`, '',
     'Earlier rejection', `${dayText(indiaDay(last.at))} · ${last.site || '–'} · ${last.what}`, `Rejected by: ${last.step}${last.by ? ' (' + last.by + ')' : ''}`, `Reason: ${last.reason || '–'}`,
-    `Rejected before: ${times} time${times === 1 ? '' : 's'} · 3 months over on ${dayText(until)}`, '',
+    `Rejected before: ${times} time${times === 1 ? '' : 's'} · ${indiaDay(at) < until ? '⚠️ still inside the 3 months, which end on' : '3 months over on'} ${dayText(until)}`, '',
     `Asked by: ${requestedBy}, ${istTime(at)}`, `Why again: ${reason}`, '',
     `OTP: ${otp}`,
-    `Valid for ${minutes} minutes. Tell it to ${requestedBy} only if you agree; if you do not agree, do nothing. The OTP only opens the form: the candidate still goes through every approval step.`].join('\n');
+    `Valid for ${minutes >= 60 && minutes % 60 === 0 ? (minutes === 60 ? '1 hour' : minutes / 60 + ' hours') : minutes + ' minutes'}. Tell it to ${requestedBy} only if you agree; if you do not agree, do nothing. The OTP only opens the form: the candidate still goes through every approval step.`].join('\n');
 }
 
 /** deps: now(), notify(db,key,usernames,message), connected(db,usernames) → Set of those on the bot, close(pool,{like,note}). */
@@ -92,7 +93,7 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
     if (!digits) fail('Enter the 12-digit Aadhaar number.');
     const {state, clearances} = await standing(pool, digits);
     if (state.state === 'free') return {state: 'free', times: state.times || 0};
-    const mine = state.state === 'otp' ? clearances.find(row => row.status === 'PENDING' && norm(row.requested_by) === actorOf(profile) && new Date(row.expires_at).getTime() > now()) : null;
+    const mine = ['otp', 'blocked'].includes(state.state) ? clearances.find(row => row.status === 'PENDING' && norm(row.requested_by) === actorOf(profile) && new Date(row.expires_at).getTime() > now()) : null;
     return {state: state.state, times: state.times, aadhaar: maskedAadhaar(digits), until: state.until, untilText: dayText(state.until), daysLeft: state.daysLeft || 0, last: eventView(state.last),
       canAsk: canWrite(profile, 'employees'), ...(mine ? {request: requestView(mine)} : {}), ...(state.clearance ? {clearance: clearanceView(state.clearance)} : {})};
   }
@@ -105,7 +106,7 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
     return {key: row ? siteKey(row.name, row.code) : siteKey(name), name: shown || name};
   }
 
-  /** The Directors' OTP for one rejected candidate whose 3 months are over. */
+  /** The Directors' OTP for one rejected candidate, inside the 3 months or after them. */
   async function request(profile, input) {
     if (!canWrite(profile, 'employees')) fail('Only the Site HR who fills the form can ask for the Directors\' OTP.', 403);
     const digits = aadhaarDigits(input?.aadhaar), actor = actorOf(profile);
@@ -117,7 +118,6 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
       if (recent && now() - new Date(recent.requested_at).getTime() < CANDIDATE_OTP_RESEND_SECONDS * 1000) fail('You asked for a Directors\' OTP less than a minute ago. Wait a minute and ask again.', 429);
       const {state} = await standing(db, digits);
       if (state.state === 'free') fail('No rejection is on record for this Aadhaar: no OTP is needed.', 409);
-      if (state.state === 'blocked') fail(blockedMessage(state.last.name || 'This candidate', state) + ' No OTP can be asked before that date.', 409);
       if (state.state === 'open') fail(`The Directors' OTP already opened a form for this candidate on ${dayText(indiaDay(state.clearance.opened_at))}.`, 409);
       const onBot = await connected(db, directors), notOnBot = SITE_STAFF_DIRECTORS.filter(person => !onBot.has(person.username)).map(person => person.name);
       if (notOnBot.length === SITE_STAFF_DIRECTORS.length) fail('None of the Directors is connected to CMLLHRBOT on Telegram, so the OTP cannot reach anybody. Nothing was sent.', 409);
@@ -161,9 +161,10 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
       }
       // Rejected again, or opened by another request, while the OTP waited: nothing is opened.
       const {state} = await standing(db, row.aadhaar);
-      if (state.state !== 'otp') {
+      const again = state.last && state.last.at > new Date(row.requested_at).toISOString();
+      if (!['otp', 'blocked'].includes(state.state) || again) {
         await db.query(`UPDATE hr_candidate_clearances SET status='CANCELLED',otp_hash=NULL WHERE id=$1`, [row.id]);
-        return {refuse: [state.state === 'blocked' ? blockedMessage(row.candidate_name || 'This candidate', state) : 'This candidate no longer needs this OTP. Check the Aadhaar again.', 409], closedId: row.id};
+        return {refuse: [again ? 'This candidate was rejected again after this OTP was asked. Ask for a new OTP.' : 'This candidate no longer needs this OTP. Check the Aadhaar again.', 409], closedId: row.id};
       }
       const opened = new Date(now()), till = new Date(now() + CLEARANCE_DAYS * 86_400_000);
       await db.query(`UPDATE hr_candidate_clearances SET status='OPEN',otp_hash=NULL,opened_by=$2,opened_at=$3,valid_till=$4 WHERE id=$1`, [row.id, actorOf(profile), opened, till]);

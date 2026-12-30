@@ -30,16 +30,17 @@ it('asks nothing until the Aadhaar is twelve digits, and shows nothing for a per
  expect(view.container.textContent).toBe('');
 });
 
-it('says till when a rejected candidate is blocked, with no way to ask an OTP',async()=>{
+it('inside the 3 months says how many days are left, and the Directors\' OTP can be asked there too',async()=>{
  server({state:'blocked',times:2,aadhaar:'XXXX XXXX 9012',untilText:'14-03-2027',daysLeft:74,last});
  const told=vi.fn();
  render(<CandidateGate grant="g" aadhaar="123456789012" formKind="trial" onState={told}/>);
  const box=await screen.findByRole('alert');
- expect(box.textContent).toContain('cannot be taken before 14-03-2027');
+ expect(box.textContent).toContain('rejected less than 3 months ago (74 days left, till 14-03-2027)');
  expect(box.textContent).toContain('Rejected 2 times');
- expect(box.textContent).toContain('74 days left');
  expect(box.textContent).not.toContain('123456789012');
- expect(within(box).queryByRole('button')).toBeNull();
+ expect(within(box).getByRole('button',{name:"Ask Directors' OTP"})).toBeDisabled();
+ fireEvent.change(within(box).getByRole('textbox'),{target:{value:'Shortage of operators'}});
+ expect(within(box).getByRole('button',{name:"Ask Directors' OTP"})).toBeEnabled();
  expect(told).toHaveBeenLastCalledWith('blocked');
 });
 
@@ -76,7 +77,7 @@ it('a Reject offers the two kinds and starts on Send back for correction',()=>{
  expect(screen.getByRole('radio',{name:/Send back for correction/})).toBeChecked();
  fireEvent.click(screen.getByRole('radio',{name:/Reject the candidate/}));
  expect(change).toHaveBeenCalledWith('candidate');
- expect(screen.getByText(/blocked for 3 months at every site/)).toBeInTheDocument();
+ expect(screen.getByText(/blocked at every site and taken again only with the Directors' OTP/)).toBeInTheDocument();
 });
 
 it('the list names each rejected candidate with the status, and only a Director or Regional HR marks one',async()=>{
@@ -94,16 +95,16 @@ it('the list names each rejected candidate with the status, and only a Director 
  const view=render(<RejectedCandidates grant="g" notice={notice}/>);
  const table=await screen.findByRole('table');
  expect(within(table).getAllByRole('row')).toHaveLength(4);
- expect(within(table).getByText('Blocked · 74 days left')).toBeInTheDocument();
+ expect(within(table).getByText('Inside 3 months · 74 days left')).toBeInTheDocument();
  expect(within(table).getByText("Needs Directors' OTP")).toBeInTheDocument();
  expect(within(table).queryByRole('button',{name:/Mark/})).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'Blocked 1'}));
+ fireEvent.click(screen.getByRole('button',{name:'Inside 3 months 1'}));
  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);
  view.unmount();
  canMark=true;
  render(<RejectedCandidates grant="g" notice={notice}/>);
  fireEvent.click(await screen.findByRole('button',{name:'Mark "Candidate rejected"'}));
- fireEvent.click(screen.getByRole('button',{name:'Yes, block for 3 months'}));
+ fireEvent.click(screen.getByRole('button',{name:'Yes, block the candidate'}));
  await waitFor(()=>expect(posts).toEqual([{action:'mark',id:'rec-3'}]));
- await waitFor(()=>expect(notice).toHaveBeenCalledWith(expect.stringContaining('Blocked till 20-03-2027')));
+ await waitFor(()=>expect(notice).toHaveBeenCalledWith(expect.stringContaining('3 months end on 20-03-2027')));
 });

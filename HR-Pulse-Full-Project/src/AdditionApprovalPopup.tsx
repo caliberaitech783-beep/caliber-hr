@@ -135,7 +135,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
     }
    }
    const trainer=tab==='r',next=unique(finished.map(line=>line.next)).join(' / ');
-   finish(finished,!approved?`${people(finished)}: ${trainer?'marked Fail. Blocked for 3 months, then only with the Directors\' OTP':rejectKind==='candidate'?'candidate rejected. Blocked for 3 months, then only with the Directors\' OTP':'sent back for correction, not blocked'}. The reason was sent to Site HR.`
+   finish(finished,!approved?`${people(finished)}: ${trainer?'marked Fail. Blocked: taken again only with the Directors\' OTP':rejectKind==='candidate'?'candidate rejected. Blocked: taken again only with the Directors\' OTP':'sent back for correction, not blocked'}. The reason was sent to Site HR.`
     :otpSent?`${people(finished)}: approved. The Directors got Approve / Reject with an OTP on Telegram. If none of them can approve, use "Waiting for Directors' OTP".`
     :`${people(finished)}: ${trainer?'passed':'approved'}, ${next}.`,failures);
    await load();
@@ -216,7 +216,7 @@ export default function AdditionApprovalPopup({grant,actor,employees=true,trials
    <h2>{word} {one?'1 person':`${chosen.length} people`}?</h2>{nameList(chosen)}
    {ok?<p>After this, {one?'the form':'each form'}: <b>{unique(chosen.map(line=>line.next)).join(' / ')}</b>.</p>
     :<label>Reason (sent to Site HR)<textarea rows={3} autoFocus maxLength={chosen[0].role?300:2000} value={reason} onChange={event=>setReason(event.target.value)}/></label>}
-   {!ok&&(tab==='r'?<p className="apv-help">A FAIL blocks the candidate for 3 months at every site. After that a new trial needs the Directors' OTP.</p>:<RejectKindChoice name="apv-reject-kind" value={rejectKind} onChange={setRejectKind} many={!one}/>)}
+   {!ok&&(tab==='r'?<p className="apv-help">A FAIL blocks the candidate at every site: a new trial needs the Directors' OTP.</p>:<RejectKindChoice name="apv-reject-kind" value={rejectKind} onChange={setRejectKind} many={!one}/>)}
    {trainers.length>0&&(ok?<label className="apv-check"><input type="checkbox" checked={allYes} onChange={event=>setAllYes(event.target.checked)}/>Every Driver Trainer said Yes: {trainers.join(', ')}</label>
     :<fieldset><legend>Which Driver Trainer said No?</legend>{trainers.map(name=><label className="apv-check" key={name}><input type="checkbox" checked={saidNo.includes(name)} onChange={event=>setSaidNo(current=>event.target.checked?[...current,name]:current.filter(item=>item!==name))}/>{name}</label>)}</fieldset>)}
    {problem&&<p className="apv-err" role="alert">{problem}</p>}

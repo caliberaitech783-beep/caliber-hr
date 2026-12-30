@@ -1082,7 +1082,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const rejectKind=record.kind==='employees'&&input.decision==='REJECTED'?rejectKindOf(input.rejectKind):'';
         const history=[...approval.history,{actor:profile.actor,...rejection,stage:approval.stage+1,decision:input.decision,comments,at:new Date().toISOString(),...(rejectKind?{kind:rejectKind}:{})}];
         const blocked=rejectKind==='candidate'?await noteCandidateRejection(db,record.id,{at:history.at(-1).at,by:profile.actor,byName:profile.name||'',step:approvalSteps(approval)[approval.stage]?.label||'',reason:comments}):null;
-        const saidComments=rejectKind?comments+(blocked?` · Candidate rejected: cannot be taken again before ${dayText(blocked.until)}, then only with the Directors' OTP`:' · Sent back for correction'):comments;
+        const saidComments=rejectKind?comments+(blocked?` · Candidate rejected: taken again only with the Directors' OTP (3 months end on ${dayText(blocked.until)})`:' · Sent back for correction'):comments;
         await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[stage,state,JSON.stringify(history),id]);
         if(state!=='PENDING')await db.query('UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3',[state==='APPROVED'&&['employees','holidays'].includes(record.kind)?'ACTIVE':state,profile.actor,record.id]);
         if(state==='APPROVED'&&record.kind==='employeeTransfers')await applyTransfer(db,record,profile.actor);
@@ -1209,7 +1209,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       const candidate=!odCallback&&tap.action==='c';
       try{
         const result=await this.decide({actor,name:actor},tap.id,{decision:tap.approve?'APPROVED':'REJECTED',version:approval.version,stage:tap.stage,...(odCallback||tap.approve?{}:{rejectKind:candidate?'candidate':'correction'}),comments:tap.approve?'':candidate?`Candidate rejected on Telegram by ${actor}`:`Rejected on Telegram by ${actor}`},true);
-        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':`Approved ✅ – sent to ${approvalSteps(approval)[tap.stage+1]?.label?.split(' — ')[0]||'the next step'}`):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):candidate?'Rejected ❌ – the candidate is blocked for 3 months':'Rejected ❌ – sent back to Site HR');
+        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':`Approved ✅ – sent to ${approvalSteps(approval)[tap.stage+1]?.label?.split(' — ')[0]||'the next step'}`):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):candidate?'Rejected ❌ – the candidate is blocked (Directors\' OTP to take again)':'Rejected ❌ – sent back to Site HR');
       }catch(error){await reply(error instanceof Error?error.message.slice(0,180):'Could not save the decision');}
       return {ok:true};
     },

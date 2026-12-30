@@ -14,8 +14,10 @@
      • a vehicle trial marked FAIL by the Driver Trainer;
      • a joining form on which an approver chose "Reject the candidate", or that a Director or Regional HR marked so
        later (data.candidateRejections). A joining form rejected with no such entry was sent back for correction.
-   The 3 months are calendar months from the India day of the latest rejection (point 4). Before that day nobody opens
-   it (point 5). From that day a form is saved only under a clearance the Directors' OTP opened: one form, at the site
+   The 3 months are calendar months from the India day of the latest rejection (point 4). Inside them and after them
+   (owner, 30 Dec 2026, the same evening: "if the employee comes before 3 months also, he should be eligible to join",
+   and of three ways he chose "With Directors' OTP"; this replaced point 5, "nobody opens it before that day") a form
+   is saved only under a clearance the Directors' OTP opened: one form, at the site
    it was asked for, started within 30 days (point 7). A rejection after it starts a fresh 3 months (point 9).
    The block ends by itself once the Directors cleared a trial of the person, or a joining form of the person was
    approved, after the latest rejection: the joining form that follows a cleared trial needs no second OTP. */
@@ -141,10 +143,13 @@ export function candidateStateOf({events = [], lifts = []} = {}, clearances = []
   if (!events.length) return {state: 'free', times: 0};
   const last = events.at(-1), times = events.length, until = addMonths(indiaDay(last.at), BLOCK_MONTHS), today = indiaDay(now);
   if (lifts.some(at => at > last.at)) return {state: 'free', taken: true, last, times, until};
-  if (today < until) return {state: 'blocked', last, times, until, daysLeft: daysBetween(today, until)};
+  /* Owner, 30 Dec 2026 (the same evening): the Directors' OTP opens a form inside the 3 months too. So an OTP entered
+     after the last rejection is looked at first; "blocked" now means only "inside the 3 months, the OTP is needed". */
   const after = clearances.filter(row => row.status === 'OPEN' && new Date(row.opened_at).toISOString() > last.at);
   const clearance = after.find(row => row.used_form) || after.find(row => new Date(row.valid_till).getTime() >= now);
-  return clearance ? {state: 'open', last, times, until, clearance} : {state: 'otp', last, times, until};
+  if (clearance) return {state: 'open', last, times, until, clearance};
+  if (today < until) return {state: 'blocked', last, times, until, daysLeft: daysBetween(today, until)};
+  return {state: 'otp', last, times, until};
 }
 
 /** exceptTrial: a trial form's own number; a form is never stopped by its own FAIL or rejection (its result is saved on it). */
@@ -159,7 +164,7 @@ export async function candidateState(db, aadhaar, now = Date.now(), exceptTrial 
 }
 
 const rejectedLine = last => `rejected on ${dayText(indiaDay(last.at))} (${last.what}${last.site ? ' at ' + last.site : ''}, by ${last.step})`;
-export const blockedMessage = (who, state) => `${who} was ${rejectedLine(state.last)} and cannot be taken again before ${dayText(state.until)}. From that date the Directors' OTP is needed.`;
+export const blockedMessage = (who, state) => `${who} was ${rejectedLine(state.last)}; the 3 months end on ${dayText(state.until)}. The form opens only with the Directors' OTP: ask for it at the Aadhaar check of the form.`;
 export const otpNeededMessage = (who, state) => `${who} was ${rejectedLine(state.last)}. The 3 months are over, but the form opens only with the Directors' OTP: ask for it at the Aadhaar check of the form.`;
 
 /** Refuses a trial, joining or rejoining form of a rejected candidate. form: the form's own number (trial form no.,
@@ -198,4 +203,4 @@ export const rejectKindOf = value => (norm(value) === 'candidate' ? 'candidate' 
 
 /** What a rejection message says about the block, by the kind the approver chose. */
 export const rejectionNote = (kind, at) => kind === 'correction' ? 'Sent back for correction: the candidate is not blocked.'
-  : `Candidate rejected: cannot be put up again before ${dayText(addMonths(indiaDay(at || Date.now()), BLOCK_MONTHS))}; from then only with the Directors' OTP.`;
+  : `Candidate rejected: can be put up again only with the Directors' OTP (3 months end on ${dayText(addMonths(indiaDay(at || Date.now()), BLOCK_MONTHS))}).`;

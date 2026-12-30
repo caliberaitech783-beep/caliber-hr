@@ -12,10 +12,10 @@ import './candidate-gate.css';
 
 type Status='blocked'|'otp'|'open'|'taken'|'notblocked';
 type Row={key:string;id?:string;name:string;aadhaar:string;site:string;form:string;code:string;at:string;step:string;by:string;reason:string;times:number;until:string;untilText:string;status:Status;daysLeft:number;openedDay?:string;usedForm?:string;note?:string};
-const CHIPS:[Status|'',string][]=[['','All'],['blocked','Blocked'],['otp',"3 months over, needs Directors' OTP"],['open','Opened by OTP'],['taken','Taken again'],['notblocked','Not blocked']];
+const CHIPS:[Status|'',string][]=[['','All'],['blocked','Inside 3 months'],['otp','3 months over'],['open','Opened by OTP'],['taken','Taken again'],['notblocked','Not blocked']];
 const COLUMNS:[string,string][]=[['Candidate','name'],['Aadhaar','aadhaar'],['Site','site'],['Form','form'],['Form no.','code'],['Rejected on','at'],['Rejected by','step'],['Reason','reason'],['Times','times'],['Eligible from','until'],['Status','status']];
 const when=(iso:string)=>iso?new Date(iso).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
-export const statusText=(row:Row)=>row.status==='blocked'?`Blocked · ${row.daysLeft} day${row.daysLeft===1?'':'s'} left`:row.status==='otp'?"Needs Directors' OTP"
+export const statusText=(row:Row)=>row.status==='blocked'?`Inside 3 months · ${row.daysLeft} day${row.daysLeft===1?'':'s'} left`:row.status==='otp'?"Needs Directors' OTP"
  :row.status==='open'?`Opened by OTP${row.openedDay?', '+row.openedDay:''}`:row.status==='taken'?'Taken again since':'Not blocked';
 
 export default function RejectedCandidates({grant,notice}:{grant:string;notice?:(message:string)=>void}){
@@ -28,12 +28,12 @@ export default function RejectedCandidates({grant,notice}:{grant:string;notice?:
  const{sorted,sort,onSort}=useTableSort(shown,(row:Row,key:string)=>key==='status'?statusText(row):key==='step'?`${row.step} ${row.by}`:row[key as keyof Row]);
  async function mark(row:Row){
   setBusy(true);setError('');
-  try{const out=await api<{untilText:string}>(grant,'candidate-block','POST',{action:'mark',id:row.id});setAsking('');notice?.(`${row.name}: marked "Candidate rejected". Blocked till ${out.untilText}, then only with the Directors' OTP.`);await load();}
+  try{const out=await api<{untilText:string}>(grant,'candidate-block','POST',{action:'mark',id:row.id});setAsking('');notice?.(`${row.name}: marked "Candidate rejected". Taken again only with the Directors' OTP (3 months end on ${out.untilText}).`);await load();}
   catch(cause){setError((cause as Error).message);}finally{setBusy(false);}
  }
  return <section className="data-card">
   <div className="data-heading">
-   <div><h2>Rejected candidates</h2><p>A rejected or failed candidate cannot be taken again for 3 months at any site. After that the form opens only with the Directors' OTP, asked under the Aadhaar number of the trial or joining form.</p></div>
+   <div><h2>Rejected candidates</h2><p>A rejected or failed candidate is taken again, at any site, only with the Directors' OTP, inside the 3 months and after them. The OTP is asked under the Aadhaar number of the trial or joining form.</p></div>
    <button onClick={()=>void load()} disabled={loading}><RefreshCw/>Refresh</button>
   </div>
   {error&&<p className="employee-import-error" role="alert">The list could not be read: {error} Press Refresh.</p>}
@@ -48,7 +48,7 @@ export default function RejectedCandidates({grant,notice}:{grant:string;notice?:
      <td>{row.step}{row.by&&<div className="rc-note">{row.by}</div>}</td><td>{row.reason||'—'}</td><td>{row.times||'—'}</td><td>{row.untilText||'—'}</td>
      <td><span className={`rc-tag ${row.status}`}>{statusText(row)}</span>{row.note&&<div className="rc-note">{row.note}</div>}{row.usedForm&&<div className="rc-note">Form {row.usedForm}</div>}</td>
      {canMark&&<td className="rc-act">{row.status==='notblocked'&&row.id&&(asking===row.key
-       ?<><button type="button" disabled={busy} onClick={()=>void mark(row)}>{busy?'Saving…':'Yes, block for 3 months'}</button> <button type="button" disabled={busy} onClick={()=>setAsking('')}>No</button></>
+       ?<><button type="button" disabled={busy} onClick={()=>void mark(row)}>{busy?'Saving…':'Yes, block the candidate'}</button> <button type="button" disabled={busy} onClick={()=>setAsking('')}>No</button></>
        :<button type="button" onClick={()=>setAsking(row.key)}>Mark "Candidate rejected"</button>)}</td>}
     </tr>)}</tbody>
    </table>

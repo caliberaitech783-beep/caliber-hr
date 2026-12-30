@@ -83,7 +83,7 @@ test('what counts as a rejection on a trial form and on a joining form', () => {
   assert.equal(joined.events.length, 1); assert.equal(joined.events[0].site, 'Jayant OB'); assert.deepEqual(joined.lifts, []);
   assert.deepEqual(joiningHistoryOf({id: 'e2', status: 'REJECTED', rejections: null}).events, [], 'a joining form rejected with no entry was sent back for correction');
   assert.equal(rejectKindOf('candidate'), 'candidate'); assert.equal(rejectKindOf(''), 'correction'); assert.equal(rejectKindOf(undefined), 'correction');
-  assert.match(rejectionNote('candidate', '2026-12-14T03:58:00Z'), /before 14 Mar 2027/); assert.match(rejectionNote('correction'), /not blocked/);
+  assert.match(rejectionNote('candidate', '2026-12-14T03:58:00Z'), /only with the Directors' OTP \(3 months end on 14 Mar 2027\)/); assert.match(rejectionNote('correction'), /not blocked/);
 });
 
 test('blocked for 3 months, then the OTP, then one open form; a later rejection starts again', () => {
@@ -103,14 +103,23 @@ test('blocked for 3 months, then the OTP, then one open form; a later rejection 
   assert.equal(candidateStateOf({events: [event(ago(20))], lifts: [ago(100)]}, [], NOW).state, 'blocked', 'a clearance before the rejection does not lift it');
 });
 
-test('inside the 3 months nothing opens it: the check says till when, and no OTP can be asked', async () => {
+/* Owner, 30 Dec 2026 (the same evening): "if the employee comes before 3 months also, he should be eligible to join", with the Directors' OTP. */
+test('inside the 3 months the form is refused without the OTP, and the Directors\' OTP opens it there too', async () => {
   const w = world({trials: [trialRow({last: {reviewer: 'rhr', at: ago(16)}, history: [{role: 'rhr', action: 'Rejected', at: ago(16), note: 'Behaviour'}]})]});
   const seen = await w.act(other, {action: 'check', aadhaar: '6630 4471 7736'});
   assert.deepEqual([seen.state, seen.untilText, seen.daysLeft, seen.aadhaar, seen.last.site, seen.last.step, seen.last.reason], ['blocked', '14 Mar 2027', 74, 'XXXX XXXX 7736', 'Dudhichua OB East', 'Regional HR', 'Behaviour']);
   assert.ok(!JSON.stringify(seen).includes(AADHAAR), 'the full Aadhaar is never sent back');
-  await assert.rejects(w.act(siteHr, {action: 'request', aadhaar: AADHAAR, reason: 'Shortage of operators'}), e => e.status === 409 && /cannot be taken again before 14 Mar 2027/.test(e.message));
-  assert.equal(w.sent.length, 0);
-  await assert.rejects(assertCandidateFree(w.pool, {aadhaar: AADHAAR, name: 'Sample B', form: 'TF/2026-27/020', now: NOW}), e => e.status === 409 && e.code === 'CANDIDATE_BLOCKED');
+  await assert.rejects(assertCandidateFree(w.pool, {aadhaar: AADHAAR, name: 'Sample B', form: 'TF/2026-27/020', now: NOW}), e => e.status === 409 && e.code === 'CANDIDATE_BLOCKED' && /3 months end on 14 Mar 2027/.test(e.message) && /only with the Directors' OTP/.test(e.message));
+  const asked = await w.act(siteHr, {action: 'request', aadhaar: AADHAAR, site: 'Dudhichua OB East', formKind: 'trial', reason: 'Shortage of operators'});
+  assert.equal(w.sent.length, 1);
+  assert.match(w.sent[0].message, /still inside the 3 months, which end on 14 Mar 2027/); assert.match(w.sent[0].message, /Valid for 1 hour\./);
+  assert.equal((await w.act(siteHr, {action: 'check', aadhaar: AADHAAR})).request.id, asked.request.id, 'the OTP box is there inside the 3 months too');
+  await w.act(siteHr, {action: 'verify', id: asked.request.id, otp: otpOf(w.sent[0].message)});
+  assert.equal((await w.act(siteHr, {action: 'check', aadhaar: AADHAAR})).state, 'open');
+  assert.equal(await assertCandidateFree(w.pool, {aadhaar: AADHAAR, siteName: 'Dudhichua OB East', form: 'TF/2026-27/020', actor: 'sitehr', now: NOW}), asked.request.id);
+  // Rejected again after that OTP: the OTP is spent, a new one is needed.
+  w.trials.push(trialRow({id: 't2', code: 'TF/2026-27/020', last: {reviewer: 'pm', at: new Date(NOW + DAY).toISOString()}, history: [{role: 'pm', action: 'Rejected', at: new Date(NOW + DAY).toISOString(), note: 'Again'}]}));
+  await assert.rejects(assertCandidateFree(w.pool, {aadhaar: AADHAAR, siteName: 'Dudhichua OB East', form: 'TF/2026-27/031', now: NOW + 2 * DAY}), e => e.code === 'CANDIDATE_BLOCKED');
   assert.equal((await w.act(siteHr, {action: 'check', aadhaar: '111122223333'})).state, 'free');
   await assert.rejects(w.act(siteHr, {action: 'check', aadhaar: '123'}), e => e.status === 400);
 });
@@ -171,8 +180,10 @@ test('five wrong tries close the OTP; Cancel stops it; asking again replaces it;
   assert.deepEqual(await w.act(siteHr, {action: 'cancel', id: third.id}), {cancelled: true});
   await assert.rejects(w.act(siteHr, {action: 'verify', id: third.id, otp: otpOf(w.sent[2].message)}), e => e.status === 409);
   w.tick(16 * 60_000);
-  const late = (await w.act(siteHr, {action: 'request', aadhaar: AADHAAR, reason: 'Shortage of operators'})).request; w.tick(16 * 60_000);
-  await assert.rejects(w.act(siteHr, {action: 'verify', id: late.id, otp: otpOf(w.sent[3].message)}), e => e.status === 410, '15 minutes');
+  const late = (await w.act(siteHr, {action: 'request', aadhaar: AADHAAR, reason: 'Shortage of operators'})).request; w.tick(59 * 60_000);
+  await assert.rejects(w.act(siteHr, {action: 'verify', id: late.id, otp: wrong}), e => e.status === 400, 'still valid after 59 minutes: a wrong OTP is told as wrong, not as expired');
+  w.tick(2 * 60_000);
+  await assert.rejects(w.act(siteHr, {action: 'verify', id: late.id, otp: otpOf(w.sent[3].message)}), e => e.status === 410, 'valid for 1 hour');
   const silent = world({trials: [trialRow()], onBot: []});
   await assert.rejects(silent.act(siteHr, {action: 'request', aadhaar: AADHAAR, reason: 'Shortage of operators'}), e => e.status === 409 && /Nothing was sent/.test(e.message));
   assert.equal(silent.clearances.length, 0);

@@ -48,9 +48,9 @@ for(const [label,saved] of [['cleared',cleared],['rejected',rejected]]){
 /* Owner, 30 Dec 2026: a rejection is no longer for ever. 3 months, then the Directors' OTP opens one form. */
 const daysAgo=n=>new Date(Date.now()-n*86_400_000).toISOString();
 const part1={site:'Dudhichua OB East',region:'NCL',candidates:[{formNo:'TF/2026-27/0009',fields}]};
-test('a candidate rejected less than 3 months ago cannot be sent through a fresh Part 1 trial',async()=>{
+test('a candidate rejected less than 3 months ago is refused a fresh Part 1 trial until the Directors\' OTP',async()=>{
  const {call,writes}=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(20)});
- await assert.rejects(call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_BLOCKED'&&/cannot be taken again before/.test(e.message)&&/by Director/.test(e.message));
+ await assert.rejects(call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_BLOCKED'&&/only with the Directors' OTP/.test(e.message)&&/by Director/.test(e.message));
  assert.equal(writes.length,0);
 });
 test('after 3 months the Part 1 trial needs the Directors\' OTP, and is saved once it opened the form',async()=>{

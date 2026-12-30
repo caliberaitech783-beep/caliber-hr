@@ -63,7 +63,6 @@ export async function candidateBlockScenario(pool) {
   const act = (profile, input) => api.candidateBlockAction(profile, input);
   const seen = await act(siteHr, {action: 'check', aadhaar: TRIAL});
   assert.deepEqual([seen.state, seen.aadhaar, seen.canAsk], ['otp', 'XXXX XXXX 7736', true]);
-  await assert.rejects(act(siteHr, {action: 'request', aadhaar: FAILED, site: majri.name, formKind: 'trial', reason: 'Shortage of operators'}), e => e.status === 409, 'inside the 3 months no OTP can be asked');
   const asked = await act(siteHr, {action: 'request', aadhaar: TRIAL, name: 'Sample Trial', siteId: majri.id, formKind: 'joining', reason: 'Shortage of dumper operators'});
   assert.equal(sent.length, 1);
   const otp = sent[0].message.match(/^OTP: (\d{6})$/m)[1];
@@ -80,6 +79,14 @@ export async function candidateBlockScenario(pool) {
   const audit = (await pool.query("SELECT action,detail::text AS detail FROM hr_audit WHERE kind='candidateBlock' ORDER BY id")).rows;
   assert.deepEqual(audit.map(row => row.action), ['CANDIDATE_OTP_REQUEST', 'CANDIDATE_OTP_ACCEPTED', 'CANDIDATE_CLEARANCE_USED']);
   assert.ok(!audit.some(row => row.detail.includes(TRIAL) || row.detail.includes(otp)), 'neither the Aadhaar nor the OTP is in the audit');
+
+  // Inside the 3 months too (owner, 30 Dec 2026, the same evening): the Directors' OTP opens the failed candidate's form.
+  clock += 61_000;
+  const early = await act(siteHr, {action: 'request', aadhaar: FAILED, site: majri.name, formKind: 'trial', reason: 'Shortage of operators'});
+  assert.match(sent.at(-1).message, /still inside the 3 months/); assert.match(sent.at(-1).message, /Valid for 1 hour\./);
+  clock += 59 * 60_000;
+  await act(siteHr, {action: 'verify', id: early.request.id, otp: sent.at(-1).message.match(/^OTP: (\d{6})$/m)[1]});
+  assert.equal(await assertCandidateFree(pool, {aadhaar: FAILED, siteName: majri.name, form: 'TF/2026-27/040', actor: 'site.hr', now: clock}), early.request.id);
 
   // Taken again: an Active joining form made after the rejection ends the block for good.
   await joining(5, 'CMLL23101', 'Sample Trial', TRIAL, 'ACTIVE');
@@ -101,7 +108,7 @@ export async function candidateBlockScenario(pool) {
 
   // The list: the login's own sites; a Director sees all and marks the joining form nobody gave a kind.
   const mine = await api.candidateBlock(siteHr);
-  assert.deepEqual(mine.rows.map(row => [row.name, row.status]).sort(), [['Sample Failed', 'blocked'], ['Sample Sent Back', 'notblocked'], ['Sample Trial', 'taken']]);
+  assert.deepEqual(mine.rows.map(row => [row.name, row.status]).sort(), [['Sample Failed', 'open'], ['Sample Sent Back', 'notblocked'], ['Sample Trial', 'taken']]);
   assert.equal(mine.canMark, false);
   assert.ok(![TRIAL, FAILED, SENT_BACK].some(number => JSON.stringify(mine).includes(number)), 'no full Aadhaar reaches the browser');
   const all = await api.candidateBlock(director);

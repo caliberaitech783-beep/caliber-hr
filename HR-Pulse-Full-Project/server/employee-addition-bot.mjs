@@ -47,7 +47,7 @@ export function parseAdditionCallback(data){
 }
 /* Reject on a joining form asks which kind (owner, 30 Dec 2026): a correction goes back to Site HR as before; "Reject
    the candidate" blocks the person for 3 months (candidate-block-rules.mjs). */
-export const rejectChoiceMarkup=(approvalId,stage)=>({inline_keyboard:[[{text:'↩️ Send back for correction',callback_data:`ea:${approvalId}:${stage}:b`}],[{text:'⛔ Reject the candidate (blocked 3 months)',callback_data:`ea:${approvalId}:${stage}:c`}],[{text:'« Back',callback_data:`ea:${approvalId}:${stage}:k`}]]});
+export const rejectChoiceMarkup=(approvalId,stage)=>({inline_keyboard:[[{text:'↩️ Send back for correction',callback_data:`ea:${approvalId}:${stage}:b`}],[{text:'⛔ Reject the candidate (blocked)',callback_data:`ea:${approvalId}:${stage}:c`}],[{text:'« Back',callback_data:`ea:${approvalId}:${stage}:k`}]]});
 /* Telegram user id → Pulse username: linked accounts first, then the TELEGRAM_NAGPUR_RECIPIENTS list
    (a private chat id is the user's id). */
 export async function additionActor(db,telegramUserId){
