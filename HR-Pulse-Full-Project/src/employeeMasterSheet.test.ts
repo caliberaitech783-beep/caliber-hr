@@ -44,3 +44,11 @@ it('every tab column Import reads has a place in the update fields',()=>{
   for (const label of ['Sub-department *','Qualification','Board / University','Institute / College','Year of Passing','Percentage / CGPA','Family Member Name','Relationship','Family Date of Birth','Occupation','Dependent? (Y/N)',
     'Employer Name','Previous Designation','From Date','To Date','Last Drawn Salary','Reason for Leaving']) expect(labels.has(label),label).toBe(true);
 });
+
+// Owner, 30 Dec 2026: "add the second bank account in Employee Master import also".
+it('the four columns of a second bank account are read by Import, so the file says nothing against them',async()=>{
+  const {SECOND_BANK_FIELDS}=await import('../server/employee-master-update-sheet.mjs');
+  const {headings}=employeeMasterLayout([{key:'employeeId',label:'Employee ID'},{key:'name',label:'Name'}],
+    [{name:'Bank Details',columns:[{key:'accountNo',label:'Account No'},...SECOND_BANK_FIELDS.map(([key,label])=>({key,label}))]}]);
+  expect(headings.slice(2)).toEqual(['Account No','Second Bank Name','Second Account No','Second IFSC Code','Second Branch Name']);
+});

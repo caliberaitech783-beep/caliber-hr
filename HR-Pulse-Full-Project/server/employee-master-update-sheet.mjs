@@ -45,8 +45,14 @@ export const SALARY_UPDATE_FIELDS = Object.freeze([
   ['accommodation','Camp / Non-Camp'],['messPlan','Mess Plan'],
 ]);
 /* Import Bank Details on the Bank Details tab: only the bank columns, for somebody who changes nothing else. */
+/* A second bank account (owner, 30 Dec 2026: "add the second bank account in Employee Master import also"): four columns of
+   their own. They are never written on the line: the account is added to the employee's Bank accounts as Inactive
+   (employee-master-update.mjs). */
+export const SECOND_BANK_FIELDS = Object.freeze([
+  ['secondBankName','Second Bank Name'],['secondAccountNo','Second Account No'],['secondIfsc','Second IFSC Code'],['secondBranch','Second Branch Name'],
+]);
 export const BANK_UPDATE_FIELDS = Object.freeze([
-  ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch'],...sourceFields(BANK_LABELS),
+  ['accountNo','Bank Account No'],['bankName','Bank Name'],['ifscCode','IFSC Code'],['branch','Branch'],...sourceFields(BANK_LABELS),...SECOND_BANK_FIELDS,
 ]);
 /* Update from Excel (owner, 12 Dec 2026: "while uploading everything at once, all tabs need to be updated at once"):
    Joining & Personal, Job & Posting, Salary and Bank Details. */
@@ -79,6 +85,10 @@ const headings = {
   bankName:['BANKNAME','NAMEOFBANK','NAMEOFTHEBANK'],
   ifscCode:['IFSCCODE','IFSC'],
   branch:['BRANCH','BRANCHNAME','BANKBRANCH'],
+  secondBankName:['SECONDBANKNAME','2NDBANKNAME','BANKNAME2','SECONDBANK'],
+  secondAccountNo:['SECONDACCOUNTNO','SECONDBANKACCOUNTNO','SECONDACCOUNTNUMBER','SECONDACNO','2NDACCOUNTNO','ACCOUNTNO2','BANKACCOUNTNO2'],
+  secondIfsc:['SECONDIFSCCODE','SECONDIFSC','2NDIFSCCODE','IFSCCODE2','IFSC2'],
+  secondBranch:['SECONDBRANCHNAME','SECONDBRANCH','2NDBRANCH','BRANCHNAME2','BRANCH2'],
 };
 // After the fixed columns, so a heading both could take ("Mobile *", "Full Name *") goes to the fixed field first.
 // A source column takes every spelling of its merged column (AADHAR NO, AADHAR NUMBER → Aadhaar No.), so a site's own
@@ -93,7 +103,7 @@ headings['source:DLVALIDUPTO'].push('DLVALIDITY','LICENCEVALIDITY','LICENSEVALID
 
 // Long numbers: Excel shows an account or Aadhaar number typed as a number as 4.83402E+11, so the number itself is read.
 const dateFields = new Set(MERGED_COLUMNS.filter(entry=>entry.kind==='date').map(entry=>'source:'+entry.key));
-const longNumbers = new Set(['accountNo','contact',...['New Account No','Aadhaar No. *','UAN','Mobile *','Alternate Mobile','Emergency Contact Number','PF Account No','ESIC Account No'].map(label=>'source:'+key(label))]);
+const longNumbers = new Set(['accountNo','secondAccountNo','contact',...['New Account No','Aadhaar No. *','UAN','Mobile *','Alternate Mobile','Emergency Contact Number','PF Account No','ESIC Account No'].map(label=>'source:'+key(label))]);
 const cellText = (field,shown,raw) => {
   if ((field==='joiningDate'||dateFields.has(field))&&dayNumberDate(raw)) return dayNumberDate(raw);
   if (longNumbers.has(field)&&!/^\d+$/.test(text(shown))&&Number.isSafeInteger(raw)) return String(raw);
@@ -154,7 +164,7 @@ export function readEmployeeMasterUpdateSheets(sheets, section = '', pointed = {
       // A blank cell of the many tab columns is not sent: it never overwrites, and the file stays small.
       const values = Object.fromEntries([...fields,...[...extra.keys()].map(k=>['source:'+k,''])].filter(([field])=>columns[field]!==undefined).map(([field])=>[field,
         cellText(field,cells[columns[field]],Array.isArray(rawCells)?rawCells[columns[field]]:undefined)])
-        .filter(([field,value])=>value||!(field.startsWith('source:')||!section&&['accountNo','bankName','ifscCode','branch','salaryScheme','skill','monthlyGrossSalary','fixedSalary'].includes(field))));
+        .filter(([field,value])=>value||!(field.startsWith('source:')||!section&&['accountNo','bankName','ifscCode','branch','secondBankName','secondAccountNo','secondIfsc','secondBranch','salaryScheme','skill','monthlyGrossSalary','fixedSalary'].includes(field))));
       entries.push({sheet:name,row,employeeId,site:columns.site===undefined?'':text(cells[columns.site]),values});
       read++;
     });

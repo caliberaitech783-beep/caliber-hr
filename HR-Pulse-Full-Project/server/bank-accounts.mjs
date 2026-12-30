@@ -201,7 +201,7 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
       ...approversOf(profile, site), payroll: (profile.permissions?.hrDesktopAccess || []).includes('Payroll Management'),
       accounts: state.rows.map(row => ({id: row.id, bankName: row.bank_name, accountNo: row.account_no, ifsc: row.ifsc, branch: row.branch, active: row.id === state.active?.id,
         used: used.get(row.id) || [], file: Boolean(row.has_file), fileName: row.file_name || '', origin: row.origin,
-        addedBy: row.origin === 'RECORD' ? 'On record' : row.origin === 'JOINING' ? `Joining form (${row.added_by})` : row.added_name || row.added_by, at: showTime(row.added_at),
+        addedBy: row.origin === 'RECORD' ? 'On record' : row.origin === 'JOINING' ? `Joining form (${row.added_by})` : row.origin === 'IMPORT' ? `Excel import (${row.added_name || row.added_by})` : row.added_name || row.added_by, at: showTime(row.added_at),
         approvedBy: [row.approval?.siteHr?.name, row.approval?.rhr?.name].filter(Boolean)})),
       pending: pendingView(waiting, profile)};
   }

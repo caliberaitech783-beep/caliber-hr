@@ -4,6 +4,7 @@ export const PERSONAL_LABELS:readonly string[];
 export const POSTING_LABELS:readonly string[];
 export const PAY_LABELS:readonly string[];
 export const BANK_LABELS:readonly string[];
+export const SECOND_BANK_FIELDS:readonly (readonly [string,string])[];
 export const BANK_UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];
 export const UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];
 export const SALARY_UPDATE_FIELDS:readonly (readonly [UpdateField,string])[];

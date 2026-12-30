@@ -17,7 +17,7 @@ type Change = {field:string;label:string;from:string;to:string};
 type Held = {employeeId:string;name:string;sheet:string;row:number;detail:string};
 type HeldKey = 'twoValues'|'twoLines'|'otherSite'|'otherName'|'joined'|'notFound';
 type Result = ExcelApproval & {
-  applied:boolean;rows:number;people:number;updated:number;added:number;same:number;
+  applied:boolean;rows:number;people:number;updated:number;added:number;same:number;secondAccounts?:number;
   updatedList:{employeeId:string;name:string;site:string;sheet:string;row:number;changes:Change[]}[];
   addedList:{employeeId:string;name:string;site:string;department:string;designation:string}[];
   held:Record<HeldKey,number>;lists:Record<HeldKey,Held[]>;ignored:number;ignoredList:Held[];
@@ -254,6 +254,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
         {step===2 && preview && <>
           <div className="em-imp-tiles" role="group" aria-label="Lines of the file">{tiles.map(([key,value,label])=>
             <button key={key} type="button" className={key===tile?'on':''} aria-pressed={key===tile} onClick={()=>{setTile(key);setSearch('');}}><b>{count(value)}</b>{label}</button>)}</div>
+          {Boolean(preview.secondAccounts)&&<p className="help-text" role="note" aria-label="Second bank accounts">{plural(preview.secondAccounts??0,'second bank account')} of this file will be added to Bank accounts as Inactive: no salary moves, the bank on record stays.</p>}
           {tile==='same' ? <p>{plural(preview.same,'employee')} of the file {preview.same===1?'is':'are'} already the same in Employee Master. Nothing changes for them.</p> : <>
             {tile==='new'&&<p>{preview.added?'These Employee IDs are not in Employee Master. Each is added only when ticked.':site?'No new Employee ID in this file.':'A new Employee ID is added only when the site of the file is chosen in step 1; they are under Held.'}</p>}
             {tile==='cell'&&<p>The rest of these lines is still applied; what is saved for these cells stays.</p>}
@@ -275,6 +276,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
         </>}
         {step===3 && final && preview && <>
           <h3 className="em-imp-done">✓ Saved</h3>
+          {Boolean(final.secondAccounts)&&<p className="help-text" role="note" aria-label="Second bank accounts">{plural(final.secondAccounts??0,'second bank account')} added to Bank accounts as Inactive: no salary moves. Make one Active there, with the Site HR's and the RHR's OTP.</p>}
           <div className="em-imp-tiles static" role="group" aria-label="What was saved">
             {([[lineCount,'lines read'],[final.updated,'employees updated'],[final.updatedList.reduce((sum,line)=>sum+line.changes.length,0),'details changed'],[final.added,'new employees added'],[preview.same,'already the same'],[heldLines.length,'held'],
               [preview.updated-final.updated+preview.added-final.added,'not ticked or changed meanwhile']] as [number,string][]).map(([value,label])=><div key={label}><b>{count(value)}</b>{label}</div>)}
