@@ -47,7 +47,7 @@ it('opens the full trial workflow directly from the Trial Form menu',async()=>{
  expect(screen.getByRole('button',{name:'Upload Front Driving License Image'})).toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Upload Back Driving License Image'})).toBeInTheDocument();
  expect(Array.from(preview?.querySelectorAll('#tabs button')??[],button=>button.getAttribute('data-tab')))
-  .toEqual(['aadhaar','hr','trainer','approve','overview']);
+  .toEqual(['aadhaar','hr','trainer','approve','overview','cleared']);
  for(const tab of ['hr','trainer','approve','overview']){
   fireEvent.click(preview!.querySelector(`[data-tab="${tab}"]`)!);
   expect(stages).not.toHaveAttribute('hidden');
