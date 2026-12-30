@@ -144,3 +144,33 @@ it('region wise: Step 1 regions, Step 2 sites, Step 3 employees, with a driver a
   fireEvent.click(within(list).getByRole('button',{name:'Show all regions'}));
   expect(within(list).getByRole('heading',{name:'Employees of all regions · Drivers and operators'})).toBeTruthy();
 });
+
+it('opens each OTP figure, clears hidden ticks and restores all employees from the total',async()=>{
+  const rows=[{...row(1,'A','R'),stage:'SITE'},row(2,'B','R'),{...row(3,'B','R'),batch:'sent'},
+    {...row(4,'A','R'),stage:'BACK'},{...row(5,'A','R'),correction:'Missing'}].map(r=>({...r,region:'NCL'}));
+  const fetch=vi.fn(async()=>Response.json({rows,batches:[],minutes:60}));
+  vi.stubGlobal('fetch',fetch);
+  render(<PersonFormWaiting grant={grant} refresh={0} open={vi.fn()} onSaved={vi.fn()}/>);
+  const group=await screen.findByRole('group',{name:'Waiting for OTP, in figures'});
+  const tiles=within(group).getAllByRole('button');
+  expect(tiles).toHaveLength(5);
+  tiles.forEach((tile,i)=>{
+    fireEvent.click(tile);
+    expect(tile).toHaveAttribute('aria-pressed','true');
+    expect(screen.getAllByText(/SAMPLE PERSON/).map(x=>x.textContent)).toEqual([rows[i].name]);
+    if(!i)fireEvent.click(screen.getByRole('button',{name:'Tick all'}));
+  });
+  fireEvent.click(screen.getByRole('button',{name:/Waiting for OTP: Site HR and RHR/}));
+  expect(screen.getAllByText(/SAMPLE PERSON/)).toHaveLength(5);
+  expect(screen.queryByRole('checkbox',{checked:true})).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('opens a zero figure without showing unrelated employees',async()=>{
+  server();
+  render(<PersonFormWaiting grant={grant} refresh={0} open={vi.fn()} onSaved={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole('button',{name:/0 Waiting for the Site HR/}));
+  expect(screen.getByText('No employees in this status.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Show all (3)'}));
+  expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+});

@@ -76,8 +76,16 @@ const SHOW=['All employees','Drivers and operators','Drivers','Operators','Other
 type Show=typeof SHOW[number];
 const inShow=(row:Row,show:Show)=>show==='All employees'||(show==='Drivers and operators'?row.group==='Driver'||row.group==='Operator':show==='Drivers'?row.group==='Driver':show==='Operators'?row.group==='Operator':row.group!=='Driver'&&row.group!=='Operator');
 const REGION_ORDER=['WCL','NCL'];
-const tally=(rows:Row[])=>({all:rows.length,siteHr:rows.filter(row=>!row.correction&&!row.batch&&row.stage==='SITE').length,rhr:rows.filter(row=>!row.correction&&!row.batch&&row.stage!=='SITE'&&row.stage!=='BACK').length,
-  sent:rows.filter(row=>row.batch).length,back:rows.filter(row=>row.stage==='BACK').length,drivers:rows.filter(row=>row.group==='Driver').length,operators:rows.filter(row=>row.group==='Operator').length});
+const figures=[
+  {key:'siteHr',label:"Waiting for the Site HR's OTP",matches:(r:Row)=>!r.correction&&!r.batch&&r.stage==='SITE'},
+  {key:'rhr',label:"Waiting for the RHR's OTP",matches:(r:Row)=>!r.correction&&!r.batch&&r.stage!=='SITE'&&r.stage!=='BACK'},
+  {key:'sent',label:'OTP sent, to be entered',matches:(r:Row)=>!!r.batch},
+  {key:'back',label:'Sent back with a reason',matches:(r:Row)=>r.stage==='BACK'},
+  {key:'fix',label:'Correction required: details missing or changed',matches:(r:Row)=>!!r.correction}
+] as const;
+type Figure=typeof figures[number];
+const tally=(rows:Row[])=>({all:rows.length,siteHr:rows.filter(figures[0].matches).length,rhr:rows.filter(figures[1].matches).length,
+  sent:rows.filter(figures[2].matches).length,back:rows.filter(figures[3].matches).length,drivers:rows.filter(row=>row.group==='Driver').length,operators:rows.filter(row=>row.group==='Operator').length});
 function StepTable({title,first,keys,rowsOf,chosen,pick,print}:{title:string;first:string;keys:string[];rowsOf:(key:string)=>Row[];chosen:string;pick:(key:string)=>void;print:string}){
   const cells=(rows:Row[])=>{const t=tally(rows);return <><td>{t.all}</td><td>{t.drivers}</td><td>{t.operators}</td><td>{t.siteHr}</td><td>{t.rhr}</td><td>{t.sent}</td><td>{t.back}</td></>;};
   return <><h4 className="dm-wait-step">{title}</h4>
@@ -91,6 +99,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
   const [data,setData]=useState<Data|null>(null),[shown,setShown]=useState(false),[ticked,setTicked]=useState<Set<string>>(new Set()),[otps,setOtps]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[said,setSaid]=useState(''),[again,setAgain]=useState(0);
   const [back,setBack]=useState<string[]|null>(null),[reason,setReason]=useState('');
+  const [figure,setFigure]=useState<Figure|null>(null);
   const [show,setShow]=useState<Show>('All employees'),[region,setRegion]=useState(''),[site,setSite]=useState('');
   useEffect(()=>{
     let live=true;
@@ -101,10 +110,11 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
   const allFree=useMemo(()=>(data?.rows||[]).filter(row=>!row.correction&&!row.batch&&row.stage!=='BACK'),[data]);
   if(!data)return null;
   // What the Show box, the region and the site pressed leave: the employee list, Tick all and the OTP act on these only.
-  const byRegion=data.rows.some(row=>row.region),kind=data.rows.filter(row=>inShow(row,show));
+  const matching=figure?data.rows.filter(figure.matches):data.rows;
+  const byRegion=data.rows.some(row=>row.region),kind=matching.filter(row=>inShow(row,show));
   const regions=[...new Set(kind.map(row=>row.region||'No region'))].sort((a,b)=>(REGION_ORDER.indexOf(a)+1||9)-(REGION_ORDER.indexOf(b)+1||9)||a.localeCompare(b));
   const inRegion=region&&regions.includes(region)?kind.filter(row=>(row.region||'No region')===region):kind,sites=[...new Set(inRegion.map(row=>row.site))].sort();
-  const listed=byRegion?(site&&sites.includes(site)?inRegion.filter(row=>row.site===site):inRegion):data.rows;
+  const listed=byRegion?(site&&sites.includes(site)?inRegion.filter(row=>row.site===site):inRegion):matching;
   const free=allFree.filter(row=>listed.includes(row));
   const narrow=(next:()=>void)=>{next();setTicked(new Set());};
   const reload=()=>setAgain(count=>count+1);
@@ -118,6 +128,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
   const send=()=>void act('send',{action:'send',ids:[...ticked].filter(id=>free.some(row=>row.id===id))},out=>{
     const {batches:lists,refused=[]}=out as {batches:OtpBatch[];refused?:OtpResult["refused"]};
     setSaid(`OTP sent on Telegram: ${lists.map(one=>`${one.step==='SITE'?'Site HR ':''}${one.sentTo.join(' / ')} for ${one.count} employee${one.count===1?'':'s'}`).join('; ')}. Enter ${lists.length>1?'each OTP':'the OTP'} below. Nothing is saved until then.`+refused.map(one=>" Excluded "+one.code+" "+one.reason).join(" "));
+    if(figure&&lists.length)showFigure(figures[2]);
     setTicked(new Set());reload();});
   const verify=(batch:OtpBatch)=>void act('verify:'+batch.id,{action:'verify',batch:batch.id,otp:otps[batch.id]||''},out=>{
     const result=out as OtpResult&{forwarded?:{code:string;name:string;rhr:string[]}[]};
@@ -128,21 +139,37 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
     setBack(null);setReason('');setTicked(new Set());reload();});
   const rejectable=[...ticked].filter(id=>data.rows.some(row=>row.id===id&&row.mayReject));
   const count=data.rows.length;
+  function showFigure(next:Figure|null){
+    setShown(true);setFigure(next);setRegion('');setSite('');setShow('All employees');
+    setTicked(new Set());setBack(null);setReason('');
+  }
   return <div className="dm-wait-box">
-    <button type="button" className="dm-wait-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
+    {words.twoSteps?<div className="dm-wait-open">
+      <button type="button" className="dm-wait-all" disabled={!!busy} aria-expanded={shown} title="Show all employees" onClick={()=>showFigure(null)}>
+        <ShieldCheck aria-hidden="true"/><b>{words.title}</b><span className={'dash-chip '+(count?'warn':'plain')}>{count}</span>
+      </button>
+      <small>{words.sub}</small>
+      <button type="button" className="dm-wait-go" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
+        {shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}
+      </button>
+    </div>:<button type="button" className="dm-wait-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
       <ShieldCheck aria-hidden="true"/><b>{words.title}</b><span className={'dash-chip '+(count?'warn':'plain')}>{count}</span>
-      <small>{words.sub}</small><span className="dm-wait-go">{shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}</span></button>
-    {/* 29 Dec 2026 (owner: "the waiting for OTP is not looking proper … hiding between both the tables"): a block of its own under
-        Step 1 of Update progress, its figures always in view; the list opens under them as before. */}
-    {words.twoSteps&&count>0&&(()=>{const all=tally(data.rows),fix=data.rows.filter(row=>row.correction).length;
-      return <div className="dm-wait-tiles" role="group" aria-label="Waiting for OTP, in figures">
-        <div><strong>{all.siteHr}</strong>Waiting for the Site HR's OTP</div><div><strong>{all.rhr}</strong>Waiting for the RHR's OTP</div>
-        <div><strong>{all.sent}</strong>OTP sent, to be entered</div><div className={all.back?'bad':undefined}><strong>{all.back}</strong>Sent back with a reason</div>
-        <div className={fix?'warn':undefined}><strong>{fix}</strong>Correction required: details missing or changed</div></div>;})()}
+      <small>{words.sub}</small><span className="dm-wait-go">{shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}</span></button>}
+    {words.twoSteps&&count>0&&<div className="dm-wait-tiles" role="group" aria-label="Waiting for OTP, in figures">
+      {figures.map(item=>{
+        const n=data.rows.filter(item.matches).length;
+        return <button type="button" key={item.key} disabled={!!busy} aria-pressed={shown&&item===figure}
+          className={n&&item.key==='back'?'bad':n&&item.key==='fix'?'warn':undefined} onClick={()=>showFigure(item)}>
+          <strong>{n}</strong> {item.label}
+        </button>;
+      })}
+    </div>}
     {shown&&<section className="dm-wait" aria-label={words.title}>
       {said&&<p className="dash-lic-done" role="status">{said}</p>}
       {problem&&<p className="error" role="alert">{problem}</p>}
-      {data.batches.map(batch=><div className="dash-lic-otp" key={batch.id} role="group" aria-label={`OTP of ${batch.sentTo.join(' / ')}`}>
+      {figure&&<p className="dm-wait-show"><strong role="status">{figure.label} · {matching.length}</strong>
+        <button type="button" disabled={!!busy} onClick={()=>showFigure(null)}>Show all ({count})</button></p>}
+      {(!figure||figure.key==='sent')&&data.batches.map(batch=><div className="dash-lic-otp" key={batch.id} role="group" aria-label={`OTP of ${batch.sentTo.join(' / ')}`}>
         <p><ShieldCheck aria-hidden="true"/><span>{batch.step==='SITE'?'1st OTP (Site HR): ':''}One list of <b>{batch.count} employee{batch.count===1?'':'s'}</b> sent to <b>{batch.sentTo.join(' / ')}</b> on Telegram · asked by {batch.requestedBy} · valid till {validTill(batch.expires)}.
           {batch.mine?(batch.step==='SITE'?' After this OTP the change goes to the RHR for the 2nd OTP.':' The OTP saves every employee of the list.'):` Only ${batch.requestedBy}, who asked, or ${batch.step==='SITE'?'the Site HR':'the RHR'} can enter it.`}</span></p>
         {batch.mine&&<><input aria-label={`OTP from ${batch.sentTo.join(' / ')}`} inputMode="numeric" autoComplete="off" name={words.otpName+batch.id} maxLength={6} placeholder="6 digits" value={otps[batch.id]||''} disabled={Boolean(busy)}
@@ -150,7 +177,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <button type="button" className="dash-lic-go" disabled={Boolean(busy)||(otps[batch.id]||'').length!==6} onClick={()=>verify(batch)}>{busy==='verify:'+batch.id?'Saving…':batch.step==='SITE'?'Verify and send to RHR':`Verify and save ${batch.count}`}</button>
           <button type="button" disabled={Boolean(busy)} onClick={()=>void act('cancel',{action:'cancel',batch:batch.id},()=>{setSaid('The OTP request was cancelled. Its changes are still in the list.');reload();})}>Cancel this request</button></>}
       </div>)}
-      {count?<>
+      {figure&&!matching.length?<p className="dash-empty">No employees in this status.</p>:count?<>
         {byRegion&&<div className="dm-wait-region">
           <p className="dm-wait-show"><label>Show <select aria-label="Show employees" value={show} disabled={Boolean(busy)} onChange={event=>narrow(()=>setShow(event.target.value as Show))}>{SHOW.map(one=><option key={one}>{one}</option>)}</select></label>
             {(region||site)&&<button type="button" disabled={Boolean(busy)} onClick={()=>narrow(()=>{setRegion('');setSite('');})}>Show all regions</button>}
