@@ -1,0 +1,40 @@
+/* Payroll Management › Salary Headcount Reconciliation (SalaryReconciliation.tsx). Every rule is under .sr-page. */
+.sr-page{color:#241a3a}
+.sr-page .sr-top{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
+.sr-page .sr-top>div{flex:1 1 320px}
+.sr-page .sr-top h2{margin:0 0 2px;font-size:22px}
+.sr-page .sr-top p{margin:0;color:#5d5275;font-size:13.5px}
+.sr-page .sr-top label{display:flex;flex-direction:column;font-size:12px;color:#5d5275;gap:2px}
+.sr-page .sr-top select{min-width:210px}
+.sr-page button{display:inline-flex;gap:6px;align-items:center}
+.sr-page .sr-sum{display:flex;align-items:stretch;gap:8px;background:#f5effc;border-radius:12px;padding:12px;flex-wrap:wrap}
+.sr-page .sr-sum>div{flex:1 1 130px;text-align:center;padding:6px;border-radius:9px;color:#5d5275;font-size:13px}
+.sr-page .sr-sum strong{display:block;font-size:24px;color:#241a3a}
+.sr-page .sr-sum i{align-self:center;font-style:normal;color:#6b6180;font-size:20px}
+.sr-page .sr-ok{background:#dff5e6}.sr-page .sr-ok strong{color:#0d6b3a}
+.sr-page .sr-part{background:#fff0d6}.sr-page .sr-part strong{color:#9a5a00}
+.sr-page .sr-red{background:#fde3e1}.sr-page .sr-red strong{color:#a3261f}
+.sr-page .sr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
+.sr-page .sr-tiles>div{background:#fff;border:1px solid #e2d8f2;border-radius:10px;padding:10px 12px}
+.sr-page .sr-tiles strong{font-size:22px;display:block}.sr-page .sr-tiles span{font-size:13px;color:#5d5275}
+.sr-page .sr-g{color:#0d6b3a;font-weight:700}.sr-page .sr-o{color:#9a5a00;font-weight:700}.sr-page .sr-r{color:#a3261f;font-weight:700}.sr-page .sr-z{color:#8d85a0}
+.sr-page .sr-scroll{overflow-x:auto}
+.sr-page .sr-table{border-collapse:collapse;width:100%;font-size:14px;overflow-wrap:normal}
+.sr-page .sr-table th{font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;color:#4c3f66;text-align:right;padding:8px 10px;border-bottom:1.5px solid #d9cdee;vertical-align:bottom}
+.sr-page .sr-table td{padding:9px 10px;border-bottom:1px solid #eee7f7;text-align:right;white-space:nowrap;vertical-align:top}
+.sr-page .sr-table th.l,.sr-page .sr-table td.l{text-align:left}
+.sr-page .sr-table td.w{white-space:normal;min-width:240px}
+.sr-page .sr-table tfoot td{font-weight:700;border-top:1.5px solid #cdbfe6}
+.sr-page .sr-lines select{max-width:330px;width:100%;border:1.5px solid #d9a441;background:#fffaf0;border-radius:8px;padding:5px 8px}
+.sr-page .sr-chip{border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;display:inline-block;white-space:nowrap}
+.sr-page .sr-chip.bad{background:#fde3e1;color:#a3261f}.sr-page .sr-chip.warn{background:#fff0d6;color:#9a5a00}.sr-page .sr-chip.good{background:#dff5e6;color:#0d6b3a}.sr-page .sr-chip.plain{background:#ece2fa;color:#5b2d9c}
+.sr-page .sr-proof{display:block;color:#5d5275;font-size:12.5px;white-space:normal}
+.sr-page .sr-rem{display:inline-flex;gap:6px;align-items:center;margin-top:5px;flex-wrap:wrap}
+.sr-page .sr-rem input{min-width:230px}
+.sr-page .sr-acts{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;background:#f5effc;border-radius:12px;padding:12px}
+.sr-page .sr-acts>span:first-child{margin-right:auto}
+.sr-page .sr-main{background:#5b2d9c;color:#fff;border-color:#5b2d9c}
+.sr-page .sr-main:disabled{opacity:.45}
+.sr-page .sr-error{background:#fff5f4;border:1px solid #e7b1ab;color:#a3261f;border-radius:9px;padding:8px 12px}
+.sr-page .sr-done{background:#f0faf3;border:1px solid #a9d9b8;color:#0d6b3a;border-radius:9px;padding:8px 12px}
+.sr-page .sr-wait,.sr-page .sr-note{color:#5d5275;font-size:13.5px}
