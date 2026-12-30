@@ -1,4 +1,4 @@
-/* A rejected candidate waits 3 months, then is taken again only with the Directors' OTP (owner, 30 Dec 2026, with
+/* A rejected candidate waits 3 months, then is taken again only with the Directors' or Regional HR's OTP (owner, 30 Dec 2026, with
    Employee Verify full of REJECTED joining forms: "any employee … whose trial has been rejected or his joining has been
    rejected due to some reason … should not be allowed to join till 3 months. After 3 months he will be eligible to get
    joined, but with the director OTP"; shown docs/Rejected-Candidate-3-Month-Preview.html with twelve points and a
@@ -165,7 +165,7 @@ export async function candidateState(db, aadhaar, now = Date.now(), exceptTrial 
 
 const rejectedLine = last => `rejected on ${dayText(indiaDay(last.at))} (${last.what}${last.site ? ' at ' + last.site : ''}, by ${last.step})`;
 export const blockedMessage = (who, state) => `${who} was ${rejectedLine(state.last)}; the 3 months end on ${dayText(state.until)}. The form opens only with the Directors' OTP: ask for it at the Aadhaar check of the form.`;
-export const otpNeededMessage = (who, state) => `${who} was ${rejectedLine(state.last)}. The 3 months are over, but the form opens only with the Directors' OTP: ask for it at the Aadhaar check of the form.`;
+export const otpNeededMessage = (who, state) => `${who} was ${rejectedLine(state.last)}. The 3 months are over, but the form opens only with the Regional HR's OTP: ask for it at the Aadhaar check of the form.`;
 
 /** Refuses a trial, joining or rejoining form of a rejected candidate. form: the form's own number (trial form no.,
     Employee Code); the clearance is kept for that one form. Returns the clearance id used, or null. */
@@ -180,9 +180,9 @@ export async function assertCandidateFree(db, {aadhaar, name = '', siteName = ''
   const clearance = state.clearance, code = text(form), key = siteKey(siteName, siteCode);
   if (clearance.used_form) {
     if (code && norm(clearance.used_form) === norm(code)) return clearance.id;
-    fail(`The Directors' OTP of ${dayText(indiaDay(clearance.opened_at))} opened one form for ${who} (${clearance.used_form}). Another form needs a new OTP.`, 409, 'CANDIDATE_OTP_NEEDED');
+    fail(`The OTP of ${dayText(indiaDay(clearance.opened_at))} opened one form for ${who} (${clearance.used_form}). Another form needs a new OTP.`, 409, 'CANDIDATE_OTP_NEEDED');
   }
-  if (clearance.site_key && key && clearance.site_key !== key) fail(`The Directors' OTP opened ${who} for ${clearance.site_name || 'another site'} only. Ask for a new OTP for this site.`, 409, 'CANDIDATE_OTP_NEEDED');
+  if (clearance.site_key && key && clearance.site_key !== key) fail(`The OTP opened ${who} for ${clearance.site_name || 'another site'} only. Ask for a new OTP for this site.`, 409, 'CANDIDATE_OTP_NEEDED');
   if (!code) return clearance.id;
   await db.query('UPDATE hr_candidate_clearances SET used_form=$2,used_at=$3,used_by=$4 WHERE id=$1 AND used_form IS NULL', [clearance.id, code, new Date(now), text(actor)]);
   await db.query('INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,$3,$4,$5)', [text(actor) || 'system', 'CANDIDATE_CLEARANCE_USED', 'candidateBlock', clearance.id,
@@ -203,4 +203,4 @@ export const rejectKindOf = value => (norm(value) === 'candidate' ? 'candidate' 
 
 /** What a rejection message says about the block, by the kind the approver chose. */
 export const rejectionNote = (kind, at) => kind === 'correction' ? 'Sent back for correction: the candidate is not blocked.'
-  : `Candidate rejected: can be put up again only with the Directors' OTP (3 months end on ${dayText(addMonths(indiaDay(at || Date.now()), BLOCK_MONTHS))}).`;
+  : `Candidate rejected: can be put up again only with an OTP: the Directors' till ${dayText(addMonths(indiaDay(at || Date.now()), BLOCK_MONTHS))}, the Regional HR's after that.`;

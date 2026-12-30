@@ -1,4 +1,4 @@
-/* A rejected candidate waits 3 months, then is taken again only with the Directors' OTP (owner, 30 Dec 2026). */
+/* A rejected candidate waits 3 months, then is taken again only with the Directors' or Regional HR's OTP (owner, 30 Dec 2026). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addMonths, indiaDay, dayText, siteKey, maskedAadhaar, trialHistoryOf, joiningHistoryOf, candidateStateOf, assertCandidateFree, rejectKindOf, rejectionNote, BLOCK_MONTHS, CLEARANCE_DAYS}
@@ -17,7 +17,7 @@ const trialRow = (extra = {}) => ({id: 't1', code: 'TF/2026-27/014', name: 'Samp
   last: {reviewer: 'rhr', at: ago(120)}, history: [{role: 'pm', action: 'Approved', at: ago(125)}, {role: 'rhr', action: 'Rejected', by: 'Vinod Pinjarkar', at: ago(120), note: 'Behaviour'}], ...extra});
 
 /** A stand-in database holding trial forms, joining forms and the clearances table. */
-function world({trials = [], forms = [], onBot = ['mohitchadda', 'manishchadda', 'rahulchadda']} = {}) {
+function world({trials = [], forms = [], onBot = ['mohitchadda', 'manishchadda', 'rahulchadda', 'vinodpinjarkar', 'viratsingh']} = {}) {
   const clearances = [], audits = [], sent = [], closed = [], marks = [];
   let clock = NOW;
   const query = async (sql, params = []) => {
@@ -83,7 +83,7 @@ test('what counts as a rejection on a trial form and on a joining form', () => {
   assert.equal(joined.events.length, 1); assert.equal(joined.events[0].site, 'Jayant OB'); assert.deepEqual(joined.lifts, []);
   assert.deepEqual(joiningHistoryOf({id: 'e2', status: 'REJECTED', rejections: null}).events, [], 'a joining form rejected with no entry was sent back for correction');
   assert.equal(rejectKindOf('candidate'), 'candidate'); assert.equal(rejectKindOf(''), 'correction'); assert.equal(rejectKindOf(undefined), 'correction');
-  assert.match(rejectionNote('candidate', '2026-12-14T03:58:00Z'), /only with the Directors' OTP \(3 months end on 14 Mar 2027\)/); assert.match(rejectionNote('correction'), /not blocked/);
+  assert.match(rejectionNote('candidate', '2026-12-14T03:58:00Z'), /the Directors' till 14 Mar 2027, the Regional HR's after that/); assert.match(rejectionNote('correction'), /not blocked/);
 });
 
 test('blocked for 3 months, then the OTP, then one open form; a later rejection starts again', () => {
@@ -114,6 +114,7 @@ test('inside the 3 months the form is refused without the OTP, and the Directors
   assert.equal(w.sent.length, 1);
   assert.match(w.sent[0].message, /still inside the 3 months, which end on 14 Mar 2027/); assert.match(w.sent[0].message, /Valid for 1 hour\./);
   assert.equal((await w.act(siteHr, {action: 'check', aadhaar: AADHAAR})).request.id, asked.request.id, 'the OTP box is there inside the 3 months too');
+  assert.deepEqual([asked.request.from, w.sent[0].usernames], ['Directors', ['mohitchadda', 'manishchadda', 'rahulchadda']], 'inside the 3 months the Directors give it');
   await w.act(siteHr, {action: 'verify', id: asked.request.id, otp: otpOf(w.sent[0].message)});
   assert.equal((await w.act(siteHr, {action: 'check', aadhaar: AADHAAR})).state, 'open');
   assert.equal(await assertCandidateFree(w.pool, {aadhaar: AADHAAR, siteName: 'Dudhichua OB East', form: 'TF/2026-27/020', actor: 'sitehr', now: NOW}), asked.request.id);
@@ -124,17 +125,24 @@ test('inside the 3 months the form is refused without the OTP, and the Directors
   await assert.rejects(w.act(siteHr, {action: 'check', aadhaar: '123'}), e => e.status === 400);
 });
 
-test('after 3 months: the Site HR asks, the three Directors get the OTP, and the right OTP opens one form at that site', async () => {
+/* Owner, 30 Dec 2026: once the 3 months are over the OTP goes to the Regional HR of the site, not to the Directors. */
+test('after 3 months: the Site HR asks, the Regional HR of the site gets the OTP, and the right OTP opens one form at that site', async () => {
   const w = world({trials: [trialRow()]});
   assert.equal((await w.act(siteHr, {action: 'check', aadhaar: AADHAAR})).state, 'otp');
   await assert.rejects(assertCandidateFree(w.pool, {aadhaar: AADHAAR, form: 'TF/2026-27/020', now: NOW}), e => e.code === 'CANDIDATE_OTP_NEEDED');
   await assert.rejects(w.act(pm, {action: 'request', aadhaar: AADHAAR, reason: 'Shortage of operators'}), e => e.status === 403, 'a PM login does not ask');
   await assert.rejects(w.act(siteHr, {action: 'request', aadhaar: AADHAAR, reason: 'ok'}), e => e.status === 400, 'a reason is needed');
   const asked = await w.act(siteHr, {action: 'request', aadhaar: AADHAAR, site: 'Dudhichua OB East', formKind: 'trial', reason: 'Shortage of dumper operators'});
-  assert.deepEqual(asked.request.sentTo, ['Mohit Chadda', 'Manish Chadda', 'Rahul Chadda']); assert.equal(asked.request.triesLeft, CANDIDATE_OTP_TRIES);
-  assert.equal(w.sent.length, 1); assert.deepEqual(w.sent[0].usernames, ['mohitchadda', 'manishchadda', 'rahulchadda']);
+  assert.deepEqual([asked.request.sentTo, asked.request.from], [['Vinod Pinjarkar'], 'Regional HR'], 'Dudhichua is NCL: Vinod Pinjarkar, and no Director'); assert.equal(asked.request.triesLeft, CANDIDATE_OTP_TRIES);
+  assert.equal(w.sent.length, 1); assert.deepEqual(w.sent[0].usernames, ['vinodpinjarkar']);
+  assert.match(w.sent[0].message, /Regional HR, the 3 months are over/);
+  assert.equal((await w.act(siteHr, {action: 'check', aadhaar: AADHAAR})).otpFrom, 'Regional HR');
+  // The Regional HR fills the form himself: he does not get his own OTP, the Directors do.
+  const own = world({trials: [trialRow()]});
+  const self = await own.act({actor: 'vinodpinjarkar', name: 'Vinod Pinjarkar', permissions: {hrDesktopAccess: ['Employee Master', 'Approval Management']}}, {action: 'request', aadhaar: AADHAAR, site: 'Dudhichua OB East', reason: 'Shortage of dumper operators'});
+  assert.deepEqual([self.request.from, own.sent[0].usernames], ['Directors', ['mohitchadda', 'manishchadda', 'rahulchadda']]);
   const message = w.sent[0].message, otp = otpOf(message);
-  assert.ok(message.includes('XXXX XXXX 7736') && !message.includes(AADHAAR), 'the Directors see the last 4 of the Aadhaar only');
+  assert.ok(message.includes('XXXX XXXX 7736') && !message.includes(AADHAAR), 'the last 4 of the Aadhaar only');
   assert.match(message, /Rejected by: Regional HR \(Vinod Pinjarkar\)/); assert.match(message, /Why again: Shortage of dumper operators/); assert.match(message, /For: Vehicle trial form/);
   assert.ok(!JSON.stringify(w.audits).includes(AADHAAR) && !JSON.stringify(w.audits).includes(otp), 'neither the Aadhaar nor the OTP is in the audit');
   assert.equal(w.clearances[0].otp_hash.length, 64, 'kept only as a hash');

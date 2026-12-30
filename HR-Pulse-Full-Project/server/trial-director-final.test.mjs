@@ -53,9 +53,9 @@ test('a candidate rejected less than 3 months ago is refused a fresh Part 1 tria
  await assert.rejects(call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_BLOCKED'&&/only with the Directors' OTP/.test(e.message)&&/by Director/.test(e.message));
  assert.equal(writes.length,0);
 });
-test('after 3 months the Part 1 trial needs the Directors\' OTP, and is saved once it opened the form',async()=>{
+test('after 3 months the Part 1 trial needs the Regional HR\'s OTP, and is saved once it opened the form',async()=>{
  const locked=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(120)});
- await assert.rejects(locked.call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_OTP_NEEDED'&&/Directors' OTP/.test(e.message));
+ await assert.rejects(locked.call('trial-part1',part1),e=>e.status===409&&e.code==='CANDIDATE_OTP_NEEDED'&&/Regional HR's OTP/.test(e.message));
  assert.equal(locked.writes.length,0);
  const opened=api(null,{rejectedCode:'TF/2026-27/0001',rejectedAt:daysAgo(120),clearance:{id:'c1',status:'OPEN',opened_at:daysAgo(1),valid_till:new Date(Date.now()+29*86_400_000).toISOString(),site_key:'dudhichua ob east',site_name:'Dudhichua OB East',used_form:null}});
  const out=await opened.call('trial-part1',part1);

@@ -3,7 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import CandidateGate,{RejectKindChoice} from './CandidateGate';
 import RejectedCandidates from './RejectedCandidates';
 
-/* A rejected candidate waits 3 months, then is taken again only with the Directors' OTP (owner, 30 Dec 2026). The gate
+/* A rejected candidate waits 3 months, then is taken again only with the Directors' or Regional HR's OTP (owner, 30 Dec 2026). The gate
    under the Aadhaar number says where the person stands and asks the OTP; the list names everybody. The people are made up. */
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 
@@ -46,16 +46,16 @@ it('inside the 3 months says how many days are left, and the Directors\' OTP can
 
 it('after 3 months asks the Directors\' OTP with a reason, and a right OTP opens the form',async()=>{
  const request={id:'r-1',expires:'2027-03-20T06:30:00Z',triesLeft:5,sentTo:['Manish Chadda','Mohit Chadda'],notOnBot:['Rahul Chadda']};
- const api=server({state:'otp',times:1,aadhaar:'XXXX XXXX 9012',untilText:'14-03-2027',canAsk:true,last},{
+ const api=server({state:'otp',otpFrom:'Regional HR',times:1,aadhaar:'XXXX XXXX 9012',untilText:'14-03-2027',canAsk:true,last},{
   request:()=>({request}),
-  verify:body=>{if(body.otp!=='654321')return new Error('Wrong OTP. 4 tries left.');api.set({state:'open',aadhaar:'XXXX XXXX 9012',last,clearance:{openedDay:'20-03-2027',validTill:'19-04-2027',site:'Majri OB',usedForm:''}});return {ok:true};},
+  verify:body=>{if(body.otp!=='654321')return new Error('Wrong OTP. 4 tries left.');api.set({state:'open',aadhaar:'XXXX XXXX 9012',last,clearance:{openedDay:'20-03-2027',validTill:'19-04-2027',site:'Majri OB',usedForm:'',from:'Regional HR'}});return {ok:true};},
  });
  render(<CandidateGate grant="g" aadhaar="123456789012" name="Sample Driver" site="Majri OB" formKind="joining"/>);
- const ask=await screen.findByRole('button',{name:"Ask Directors' OTP"});
+ const ask=await screen.findByRole('button',{name:"Ask Regional HR's OTP"});
  expect(ask).toBeDisabled();
  fireEvent.change(screen.getByRole('textbox'),{target:{value:'Needed for the new Volvo fleet'}});
  fireEvent.click(ask);
- const otp=await screen.findByLabelText("Directors' OTP");
+ const otp=await screen.findByLabelText("Regional HR's OTP");
  expect(api.posts.at(-1)).toMatchObject({action:'request',aadhaar:'123456789012',site:'Majri OB',formKind:'joining',reason:'Needed for the new Volvo fleet'});
  expect(screen.getByText(/Not on CMLLHRBOT, so not told: Rahul Chadda/)).toBeInTheDocument();
  /* A refused OTP never stays in the box. */
@@ -63,11 +63,11 @@ it('after 3 months asks the Directors\' OTP with a reason, and a right OTP opens
  fireEvent.click(screen.getByRole('button',{name:'Verify and open the form'}));
  await screen.findByText(/Wrong OTP/);
  fireEvent.change(await screen.findByRole('textbox',{name:/Why is this person/}),{target:{value:'Needed for the new Volvo fleet'}});
- fireEvent.click(screen.getByRole('button',{name:"Ask Directors' OTP"}));
- fireEvent.change(await screen.findByLabelText("Directors' OTP"),{target:{value:'654321'}});
+ fireEvent.click(screen.getByRole('button',{name:"Ask Regional HR's OTP"}));
+ fireEvent.change(await screen.findByLabelText("Regional HR's OTP"),{target:{value:'654321'}});
  fireEvent.click(screen.getByRole('button',{name:'Verify and open the form'}));
  const open=await screen.findByRole('status');
- expect(open.textContent).toContain("The Directors' OTP opened a form for this candidate on 20-03-2027");
+ expect(open.textContent).toContain("The Regional HR's OTP opened a form for this candidate on 20-03-2027");
  expect(open.textContent).toContain('to be started by 19-04-2027');
 });
 
@@ -77,7 +77,7 @@ it('a Reject offers the two kinds and starts on Send back for correction',()=>{
  expect(screen.getByRole('radio',{name:/Send back for correction/})).toBeChecked();
  fireEvent.click(screen.getByRole('radio',{name:/Reject the candidate/}));
  expect(change).toHaveBeenCalledWith('candidate');
- expect(screen.getByText(/blocked at every site and taken again only with the Directors' OTP/)).toBeInTheDocument();
+ expect(screen.getByText(/blocked at every site and taken again only with the Directors' or Regional HR's OTP/)).toBeInTheDocument();
 });
 
 it('the list names each rejected candidate with the status, and only a Director or Regional HR marks one',async()=>{
@@ -95,8 +95,8 @@ it('the list names each rejected candidate with the status, and only a Director 
  const view=render(<RejectedCandidates grant="g" notice={notice}/>);
  const table=await screen.findByRole('table');
  expect(within(table).getAllByRole('row')).toHaveLength(4);
- expect(within(table).getByText('Inside 3 months · 74 days left')).toBeInTheDocument();
- expect(within(table).getByText("Needs Directors' OTP")).toBeInTheDocument();
+ expect(within(table).getByText("Inside 3 months · 74 days left · Directors' OTP")).toBeInTheDocument();
+ expect(within(table).getByText("3 months over · Regional HR's OTP")).toBeInTheDocument();
  expect(within(table).queryByRole('button',{name:/Mark/})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Inside 3 months 1'}));
  expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);

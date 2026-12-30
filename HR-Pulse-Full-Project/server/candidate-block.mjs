@@ -1,4 +1,4 @@
-/* A rejected candidate waits 3 months, then is taken again only with the Directors' OTP (owner, 30 Dec 2026; the rule
+/* A rejected candidate waits 3 months, then is taken again only with the Directors' or Regional HR's OTP (owner, 30 Dec 2026; the rule
    and its reads are in candidate-block-rules.mjs). This file is the Directors' OTP, the list and the route.
 
      GET  candidate-block                                   → Employee Management › Rejected candidates (the login's sites)
@@ -19,7 +19,7 @@ import {createHash, randomInt, randomUUID} from 'node:crypto';
 import {grantedMenus, selfOnly, canWrite} from './modules.mjs';
 import {assignedSites} from './scope.mjs';
 import {siteDisplayName} from './site-names.mjs';
-import {SITE_STAFF_DIRECTORS, SITE_STAFF_REGIONAL_HR} from './site-staff-routing.mjs';
+import {SITE_STAFF_DIRECTORS, SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {approvalSteps} from './joining-hierarchy.mjs';
 import {queueTelegram, mainBotConnected, closeTelegramMessages} from './telegram.mjs';
 import {BLOCK_MONTHS, CLEARANCE_DAYS, aadhaarDigits, maskedAadhaar, indiaDay, addMonths, dayText, siteKey, loadCandidateHistory, candidateStateOf,
@@ -46,8 +46,8 @@ export function cleanAgainReason(value) {
 }
 
 /** The Directors' message. The OTP line and the line under it are taken out once the OTP is used, cancelled or replaced. */
-export function candidateOtpMessage({name, aadhaar, formKind, site, last, times, until, requestedBy, at, reason, otp, minutes = CANDIDATE_OTP_MINUTES}) {
-  return ['🔐 OTP: take a rejected candidate again', '',
+export function candidateOtpMessage({role = 'Directors', name, aadhaar, formKind, site, last, times, until, requestedBy, at, reason, otp, minutes = CANDIDATE_OTP_MINUTES}) {
+  return [`🔐 OTP: take a rejected candidate again${role === 'Regional HR' ? ' (Regional HR, the 3 months are over)' : ''}`, '',
     `Candidate: ${name}`, `Aadhaar: ${maskedAadhaar(aadhaar)}`, `For: ${FORM_KIND[formKind] || 'Trial or joining form'}`, `Site: ${site || '–'}`, '',
     'Earlier rejection', `${dayText(indiaDay(last.at))} · ${last.site || '–'} · ${last.what}`, `Rejected by: ${last.step}${last.by ? ' (' + last.by + ')' : ''}`, `Reason: ${last.reason || '–'}`,
     `Rejected before: ${times} time${times === 1 ? '' : 's'} · ${indiaDay(at) < until ? '⚠️ still inside the 3 months, which end on' : '3 months over on'} ${dayText(until)}`, '',
@@ -78,8 +78,8 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
 
   const eventView = last => ({name: last.name, at: last.at, day: dayText(indiaDay(last.at)), site: last.site, form: last.what, code: last.code, step: last.step, reason: last.reason});
   const requestView = row => ({id: row.id, expires: new Date(row.expires_at).toISOString(), triesLeft: Math.max(0, CANDIDATE_OTP_TRIES - row.wrong), reason: row.reason, site: row.site_name,
-    sentTo: (row.sent_to || []).map(person => person.name)});
-  const clearanceView = row => ({openedAt: new Date(row.opened_at).toISOString(), openedDay: dayText(indiaDay(row.opened_at)), validTill: dayText(indiaDay(row.valid_till)), site: row.site_name, usedForm: row.used_form || ''});
+    sentTo: (row.sent_to || []).map(person => person.name), from: roleOf(row)});
+  const clearanceView = row => ({openedAt: new Date(row.opened_at).toISOString(), openedDay: dayText(indiaDay(row.opened_at)), validTill: dayText(indiaDay(row.valid_till)), site: row.site_name, usedForm: row.used_form || '', from: roleOf(row)});
 
   async function standing(db, digits) {
     const person = (await loadCandidateHistory(db, digits)).get(digits) || {events: [], lifts: []};
@@ -95,7 +95,7 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
     if (state.state === 'free') return {state: 'free', times: state.times || 0};
     const mine = ['otp', 'blocked'].includes(state.state) ? clearances.find(row => row.status === 'PENDING' && norm(row.requested_by) === actorOf(profile) && new Date(row.expires_at).getTime() > now()) : null;
     return {state: state.state, times: state.times, aadhaar: maskedAadhaar(digits), until: state.until, untilText: dayText(state.until), daysLeft: state.daysLeft || 0, last: eventView(state.last),
-      canAsk: canWrite(profile, 'employees'), ...(mine ? {request: requestView(mine)} : {}), ...(state.clearance ? {clearance: clearanceView(state.clearance)} : {})};
+      canAsk: canWrite(profile, 'employees'), otpFrom: state.state === 'blocked' ? 'Directors' : state.state === 'otp' ? 'Regional HR' : '', ...(mine ? {request: requestView(mine)} : {}), ...(state.clearance ? {clearance: clearanceView(state.clearance)} : {})};
   }
 
   async function siteOf(db, input) {
@@ -103,35 +103,49 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
     const row = UUID.test(id) ? (await db.query("SELECT code,name FROM hr_records WHERE kind='sites' AND id=$1", [id])).rows[0]
       : name ? (await db.query("SELECT code,name FROM hr_records WHERE kind='sites' AND (lower(code)=lower($1) OR lower(name)=lower($1)) ORDER BY status='ACTIVE' DESC LIMIT 1", [name])).rows[0] : null;
     const shown = row ? siteDisplayName(row.name, row.code) : siteDisplayName(name);
-    return {key: row ? siteKey(row.name, row.code) : siteKey(name), name: shown || name};
+    return {key: row ? siteKey(row.name, row.code) : siteKey(name), name: shown || name, code: row?.code || ''};
   }
 
-  /** The Directors' OTP for one rejected candidate, inside the 3 months or after them. */
+  /** Who gets the OTP (owner, 30 Dec 2026: "if the … joining form has been start filling after 3 months of his rejection,
+      that OTP should be going to RHR, not director"). Inside the 3 months: the three Directors. After them: the Regional
+      HR of the site's region (NCL Vinod Pinjarkar, WCL Virat Singh; a site of no region, both), never the login that
+      asks; when that leaves nobody (the Regional HR fills the form himself), the Directors. */
+  function approversFor(state, siteCode, actor) {
+    if (state.state === 'otp') {
+      const one = siteStaffRegionalHr(siteCode), people = (one ? [one] : SITE_STAFF_REGIONAL_HR).filter(person => person.username !== actor).map(person => ({name: person.name, username: person.username}));
+      if (people.length) return {role: 'Regional HR', people};
+    }
+    return {role: 'Directors', people: SITE_STAFF_DIRECTORS.map(person => ({name: person.name, username: person.username}))};
+  }
+  const roleOf = row => text(row?.rejection?.otpFrom) || 'Directors';
+
+  /** The OTP for one rejected candidate: the Directors' inside the 3 months, the Regional HR's after them. */
   async function request(profile, input) {
-    if (!canWrite(profile, 'employees')) fail('Only the Site HR who fills the form can ask for the Directors\' OTP.', 403);
+    if (!canWrite(profile, 'employees')) fail('Only the Site HR who fills the form can ask for the OTP.', 403);
     const digits = aadhaarDigits(input?.aadhaar), actor = actorOf(profile);
     if (!digits) fail('Enter the 12-digit Aadhaar number.');
     const reason = cleanAgainReason(input?.reason), formKind = Object.hasOwn(FORM_KIND, text(input?.formKind)) ? text(input.formKind) : '';
     const out = await tx(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['candidate-block-otp:' + actor]);
       const recent = (await db.query('SELECT requested_at FROM hr_candidate_clearances WHERE requested_by=$1 ORDER BY requested_at DESC LIMIT 1', [actor])).rows[0];
-      if (recent && now() - new Date(recent.requested_at).getTime() < CANDIDATE_OTP_RESEND_SECONDS * 1000) fail('You asked for a Directors\' OTP less than a minute ago. Wait a minute and ask again.', 429);
+      if (recent && now() - new Date(recent.requested_at).getTime() < CANDIDATE_OTP_RESEND_SECONDS * 1000) fail('You asked for an OTP less than a minute ago. Wait a minute and ask again.', 429);
       const {state} = await standing(db, digits);
       if (state.state === 'free') fail('No rejection is on record for this Aadhaar: no OTP is needed.', 409);
-      if (state.state === 'open') fail(`The Directors' OTP already opened a form for this candidate on ${dayText(indiaDay(state.clearance.opened_at))}.`, 409);
-      const onBot = await connected(db, directors), notOnBot = SITE_STAFF_DIRECTORS.filter(person => !onBot.has(person.username)).map(person => person.name);
-      if (notOnBot.length === SITE_STAFF_DIRECTORS.length) fail('None of the Directors is connected to CMLLHRBOT on Telegram, so the OTP cannot reach anybody. Nothing was sent.', 409);
+      if (state.state === 'open') fail(`An OTP already opened a form for this candidate on ${dayText(indiaDay(state.clearance.opened_at))}.`, 409);
       const site = await siteOf(db, input), last = state.last, name = text(input?.name).slice(0, 120) || last.name;
+      const {role, people} = approversFor(state, site.code, actor), usernames = people.map(person => person.username);
+      const onBot = await connected(db, usernames), notOnBot = people.filter(person => !onBot.has(person.username)).map(person => person.name);
+      if (notOnBot.length === people.length) fail(`${role === 'Directors' ? 'None of the Directors is' : people.map(person => person.name).join(' and ') + ' (Regional HR) ' + (people.length > 1 ? 'are' : 'is') + ' not'} connected to CMLLHRBOT on Telegram, so the OTP cannot reach anybody. Nothing was sent.`, 409);
       // One OTP waits for a person: asking again stops the earlier one.
       const replaced = (await db.query(`UPDATE hr_candidate_clearances SET status='REPLACED',otp_hash=NULL WHERE aadhaar=$1 AND status='PENDING' RETURNING id`, [digits])).rows.map(row => row.id);
       const id = randomUUID(), otp = String(randomInt(100000, 1000000)), at = new Date(now()), expires = new Date(now() + CANDIDATE_OTP_MINUTES * 60_000);
       await db.query(`INSERT INTO hr_candidate_clearances(id,aadhaar,candidate_name,site_key,site_name,form_kind,reason,rejection,otp_hash,sent_to,expires_at,requested_by,requested_name,requested_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, [id, digits, name, site.key, site.name, formKind, reason, JSON.stringify({...eventView(last), times: state.times, until: state.until}),
-        otpHash(id, otp), JSON.stringify(SITE_STAFF_DIRECTORS), expires, actor, nameOf(profile), at]);
-      await notify(db, `candidate-otp:${id}`, directors, candidateOtpMessage({name, aadhaar: digits, formKind, site: site.name, last, times: state.times, until: state.until, requestedBy: nameOf(profile), at, reason, otp}));
-      await audit(db, profile.actor, 'CANDIDATE_OTP_REQUEST', id, {aadhaar: maskedAadhaar(digits), name, site: site.name, formKind, reason, sentTo: directors, notOnBot,
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`, [id, digits, name, site.key, site.name, formKind, reason, JSON.stringify({...eventView(last), times: state.times, until: state.until, otpFrom: role}),
+        otpHash(id, otp), JSON.stringify(people), expires, actor, nameOf(profile), at]);
+      await notify(db, `candidate-otp:${id}`, usernames, candidateOtpMessage({role, name, aadhaar: digits, formKind, site: site.name, last, times: state.times, until: state.until, requestedBy: nameOf(profile), at, reason, otp}));
+      await audit(db, profile.actor, 'CANDIDATE_OTP_REQUEST', id, {aadhaar: maskedAadhaar(digits), name, site: site.name, formKind, reason, otpFrom: role, sentTo: usernames, notOnBot,
         rejection: {on: last.at, form: last.what, code: last.code, site: last.site, step: last.step, reason: last.reason}, times: state.times});
-      return {replaced, request: {...requestView({id, expires_at: expires, wrong: 0, reason, site_name: site.name, sent_to: SITE_STAFF_DIRECTORS}), notOnBot}};
+      return {replaced, request: {...requestView({id, expires_at: expires, wrong: 0, reason, site_name: site.name, sent_to: people, rejection: {otpFrom: role}}), notOnBot}};
     });
     for (const id of out.replaced) later(`candidate-otp:${id}%`, `♻️ This OTP no longer works: a new OTP was asked on ${istTime(now())}.`);
     return {request: out.request};
@@ -169,14 +183,14 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
       const opened = new Date(now()), till = new Date(now() + CLEARANCE_DAYS * 86_400_000);
       await db.query(`UPDATE hr_candidate_clearances SET status='OPEN',otp_hash=NULL,opened_by=$2,opened_at=$3,valid_till=$4 WHERE id=$1`, [row.id, actorOf(profile), opened, till]);
       await audit(db, profile.actor, 'CANDIDATE_OTP_ACCEPTED', row.id, {aadhaar: maskedAadhaar(row.aadhaar), name: row.candidate_name, site: row.site_name, formKind: row.form_kind, reason: row.reason,
-        requestedBy: row.requested_by, otpSentTo: directors, validTill: till.toISOString()});
-      // The three Directors are told what the OTP did, so an OTP given by one is known to all.
+        requestedBy: row.requested_by, otpFrom: roleOf(row), otpSentTo: (row.sent_to || []).map(person => person.username), validTill: till.toISOString()});
+      // Everybody the OTP went to is told what it did, so an OTP given by one is known to all.
       await db.query('SAVEPOINT candidate_told');
       try {
-        await notify(db, `candidate-otp-done:${row.id}`, directors, `🔓 Opened with a Director's OTP (asked and entered by ${row.requested_name || row.requested_by}): one form for ${row.candidate_name} (${maskedAadhaar(row.aadhaar)}) at ${row.site_name || '–'}, to be started by ${dayText(indiaDay(till))}. It goes through every approval step.`);
+        await notify(db, `candidate-otp-done:${row.id}`, (row.sent_to || []).map(person => person.username).filter(Boolean), `🔓 Opened with ${roleOf(row) === 'Regional HR' ? 'the Regional HR\'s' : 'a Director\'s'} OTP (asked and entered by ${row.requested_name || row.requested_by}): one form for ${row.candidate_name} (${maskedAadhaar(row.aadhaar)}) at ${row.site_name || '–'}, to be started by ${dayText(indiaDay(till))}. It goes through every approval step.`);
         await db.query('RELEASE SAVEPOINT candidate_told');
       } catch { await db.query('ROLLBACK TO SAVEPOINT candidate_told'); }
-      return {opened: {...clearanceView({opened_at: opened, valid_till: till, site_name: row.site_name, used_form: ''}), name: row.candidate_name}, id: row.id, by: nameOf(profile)};
+      return {opened: {...clearanceView({opened_at: opened, valid_till: till, site_name: row.site_name, used_form: '', rejection: row.rejection}), name: row.candidate_name}, id: row.id, by: nameOf(profile)};
     });
     if (out.closedId) later(`candidate-otp:${out.closedId}`, '🔒 This OTP is closed. Nothing was opened.');
     if (out.refuse) fail(...out.refuse);

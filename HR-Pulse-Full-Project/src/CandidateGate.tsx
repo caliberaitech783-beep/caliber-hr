@@ -1,4 +1,4 @@
-/* A rejected candidate waits 3 months, then is taken again only with the Directors' OTP (owner, 30 Dec 2026; the rule
+/* A rejected candidate waits 3 months, then is taken again only with the Directors' or Regional HR's OTP (owner, 30 Dec 2026; the rule
    is server/candidate-block-rules.mjs). Three pieces the forms share:
      RejectKindChoice   the two choices under a Reject: Send back for correction / Reject the candidate
      CandidateGate      the Aadhaar check on a trial, joining or rejoining form: blocked till …, or the Directors' OTP
@@ -12,14 +12,14 @@ export function RejectKindChoice({value,onChange,name,many=false}:{value:RejectK
  const who=many?'These candidates are':'The candidate is';
  return <fieldset className="cg-kind"><legend>What kind of rejection?</legend>
   <label className={value==='correction'?'cg-opt on':'cg-opt'}><input type="radio" name={name} checked={value==='correction'} onChange={()=>onChange('correction')}/><span><b>Send back for correction</b>A detail or document is wrong. Site HR corrects it and sends it again. {who} not blocked.</span></label>
-  <label className={value==='candidate'?'cg-opt on bad':'cg-opt'}><input type="radio" name={name} checked={value==='candidate'} onChange={()=>onChange('candidate')}/><span><b>Reject the candidate</b>Not to be taken. {who} blocked at every site and taken again only with the Directors' OTP.</span></label>
+  <label className={value==='candidate'?'cg-opt on bad':'cg-opt'}><input type="radio" name={name} checked={value==='candidate'} onChange={()=>onChange('candidate')}/><span><b>Reject the candidate</b>Not to be taken. {who} blocked at every site and taken again only with the Directors' or Regional HR's OTP.</span></label>
  </fieldset>;
 }
 
 export type GateState='free'|'blocked'|'otp'|'open'|'unknown';
-type Seen={state:GateState;times?:number;aadhaar?:string;untilText?:string;daysLeft?:number;canAsk?:boolean;
+type Seen={state:GateState;otpFrom?:string;times?:number;aadhaar?:string;untilText?:string;daysLeft?:number;canAsk?:boolean;
  last?:{name:string;day:string;site:string;form:string;code:string;step:string;reason:string};
- request?:{id:string;expires:string;triesLeft:number;sentTo:string[];notOnBot?:string[]};clearance?:{openedDay:string;validTill:string;site:string;usedForm:string}};
+ request?:{id:string;expires:string;triesLeft:number;sentTo:string[];notOnBot?:string[];from?:string};clearance?:{openedDay:string;validTill:string;site:string;usedForm:string;from?:string}};
 const clock=(iso:string)=>new Date(iso).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit'});
 
 /** aadhaar: as typed; nothing is asked until it is 12 digits. site / siteId: where the form is for. onState: tells the form. */
@@ -53,19 +53,21 @@ export default function CandidateGate({grant,aadhaar,name='',site='',siteId='',f
   setOtp('');await look();
  });
  const cancel=()=>run('Cancelling…',async()=>{await api(grant,'candidate-block','POST',{action:'cancel',id:seen.request?.id});setOtp('');await look();});
- if(seen.state==='open'){const c=seen.clearance;return <div className="cg-box cg-ok" role="status"><b>The Directors' OTP opened a form for this candidate{c?` on ${c.openedDay}`:''}.</b><p>{facts}</p>
+ if(seen.state==='open'){const c=seen.clearance;return <div className="cg-box cg-ok" role="status"><b>{c?.from==='Regional HR'?"The Regional HR's OTP":"The Directors' OTP"} opened a form for this candidate{c?` on ${c.openedDay}`:''}.</b><p>{facts}</p>
   <p>{c?.usedForm?`Opened for form ${c.usedForm}.`:`One form${c?.site?` at ${c.site}`:''}, to be started by ${c?.validTill||'the date given'}.`} It goes through every approval step. A new rejection starts a new 3 months.</p></div>;}
  const request=seen.request;
  /* Inside the 3 months (red) or after them (amber): either way only the Directors' OTP opens the form (owner, 30 Dec 2026). */
  const inside=seen.state==='blocked';
+ /* Inside the 3 months the Directors give the OTP; after them the Regional HR of the site (owner, 30 Dec 2026). */
+ const from=(seen.request?.from||seen.otpFrom)==='Regional HR'?"Regional HR's":"Directors'";
  return <div className={inside?'cg-box cg-bad':'cg-box cg-warn'} role="alert"><b>{inside?`This candidate was rejected less than 3 months ago (${seen.daysLeft} day${seen.daysLeft===1?'':'s'} left, till ${seen.untilText}).`:`This candidate was rejected earlier. The 3 months are over (since ${seen.untilText}).`}</b><p>{facts}</p>
-  <p>The form is saved only with the Directors' OTP.</p>
+  <p>The form is saved only with the {from} OTP{inside?'':' (the 3 months are over, so it no longer goes to the Directors)'}.</p>
   {!request&&(seen.canAsk===false?<p>The Site HR who fills the form asks for the OTP.</p>:<>
-   <label className="cg-field">Why is this person being taken again? (sent to the Directors)<textarea rows={2} maxLength={300} value={reason} onChange={event=>setReason(event.target.value)}/></label>
-   <div className="cg-row"><button type="button" className="cg-btn pri" disabled={!!busy||reason.replace(/[^A-Za-z]/g,'').length<5} onClick={()=>void ask()}>{busy||"Ask Directors' OTP"}</button></div></>)}
+   <label className="cg-field">Why is this person being taken again? (sent with the OTP request)<textarea rows={2} maxLength={300} value={reason} onChange={event=>setReason(event.target.value)}/></label>
+   <div className="cg-row"><button type="button" className="cg-btn pri" disabled={!!busy||reason.replace(/[^A-Za-z]/g,'').length<5} onClick={()=>void ask()}>{busy||`Ask ${from} OTP`}</button></div></>)}
   {request&&<>
-   <p className="cg-sent">OTP sent on CMLLHRBOT to {request.sentTo.join(', ')}. Any one Director tells it to you. Valid for 1 hour, till {clock(request.expires)} · {request.triesLeft} tr{request.triesLeft===1?'y':'ies'} left.</p>
-   <div className="cg-row"><input className="cg-otp" inputMode="numeric" autoComplete="off" name={`candidate-otp-${request.id}`} aria-label="Directors' OTP" maxLength={6} placeholder="······" value={otp} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/>
+   <p className="cg-sent">OTP sent on CMLLHRBOT to {request.sentTo.join(', ')}. {request.from==='Regional HR'?'The Regional HR tells it to you.':'Any one Director tells it to you.'} Valid for 1 hour, till {clock(request.expires)} · {request.triesLeft} tr{request.triesLeft===1?'y':'ies'} left.</p>
+   <div className="cg-row"><input className="cg-otp" inputMode="numeric" autoComplete="off" name={`candidate-otp-${request.id}`} aria-label={`${from} OTP`} maxLength={6} placeholder="······" value={otp} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/>
     <button type="button" className="cg-btn pri" disabled={!!busy||otp.length!==6} onClick={()=>void verify()}>{busy||'Verify and open the form'}</button>
     <button type="button" className="cg-btn" disabled={!!busy||reason.replace(/[^A-Za-z]/g,'').length<5} title="Write the reason again to ask a new OTP; the earlier one stops working" onClick={()=>void ask()}>Send again</button>
     <button type="button" className="cg-btn" disabled={!!busy} onClick={()=>void cancel()}>Cancel this request</button></div>

@@ -10,7 +10,7 @@ import './employee-verify.css';
 
 export type Rejection={actor:string;name?:string;designation?:string;step?:string;stage:number;comments:string;at:string;kind?:string};
 /* Owner, 30 Dec 2026: a rejection is "Sent back for correction" (Resubmit open) or "Candidate rejected" (blocked 3 months, then the Directors' OTP). */
-const kindText=(h?:Rejection)=>h?.kind==='candidate'?'Candidate rejected: blocked, Directors\' OTP needed · ':h?.kind==='correction'?'Sent back for correction · ':'';
+const kindText=(h?:Rejection)=>h?.kind==='candidate'?'Candidate rejected: blocked, OTP needed · ':h?.kind==='correction'?'Sent back for correction · ':'';
 type Tab='PENDING'|'REJECTED';
 type Props={
   rows:Approval[];actor:string;loading:boolean;tab:Tab;changeTab:(tab:Tab)=>void;
