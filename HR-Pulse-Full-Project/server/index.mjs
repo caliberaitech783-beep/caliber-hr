@@ -127,6 +127,8 @@ let gratuityReminding=false;const gratuityTimer=setInterval(async()=>{if(gratuit
 let probationReminding=false;const probationTimer=setInterval(async()=>{if(probationReminding)return;probationReminding=true;try{await service.probationReminders();}catch{console.error('Probation reminders failed');}finally{probationReminding=false;}},60*60*1000);probationTimer.unref();
 // Compliance reminders on the CALIBER HR bot (due dates, late filings, licences ending), checked every hour.
 let complianceReminding=false;const complianceTimer=setInterval(async()=>{if(complianceReminding)return;complianceReminding=true;try{await service.complianceReminders();}catch{console.error('Compliance reminders failed');}finally{complianceReminding=false;}},60*60*1000);complianceTimer.unref();
+// Driving licence expiry alerts on the CALIBER HR bot (licence-alerts.mjs): 30 days, 15 days and the day, once a day from 9:00 India time; checked every hour.
+let licenceAlerting=false;const licenceAlertTimer=setInterval(async()=>{if(licenceAlerting)return;licenceAlerting=true;try{await service.licenceAlerts();}catch(error){console.error('Licence alerts failed:',error instanceof Error?error.message:error);}finally{licenceAlerting=false;}},60*60*1000);licenceAlertTimer.unref();
 // Task reminders on the CALIBER HR bot (the day's list from 9:00, late steps, no update), every 15 minutes, each once.
 let taskReminding=false;const taskTimer=setInterval(async()=>{if(taskReminding)return;taskReminding=true;try{await service.taskReminders();}catch{console.error('Task reminders failed');}finally{taskReminding=false;}},15*60*1000);taskTimer.unref();
 // Dashboard › Serial No. 3, Biometric Live (biometric-live.mjs): every minute, which machines are in touch; alerts on the CALIBER HR bot.

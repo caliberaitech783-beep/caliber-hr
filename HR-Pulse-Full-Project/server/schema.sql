@@ -163,6 +163,8 @@ CREATE TABLE IF NOT EXISTS hr_licence_updates(
 );
 CREATE INDEX IF NOT EXISTS hr_licence_updates_person ON hr_licence_updates(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_licence_updates_waiting ON hr_licence_updates(status) WHERE status='PENDING';
+-- Driving licence expiry alerts (licence-alerts.mjs, 30 Dec 2026): one line a person's licence and alert (30, 15, 0 days), and one a day run. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_licence_alerts(key text PRIMARY KEY, sent_at timestamptz NOT NULL DEFAULT now());
 -- A driving licence checked with the transport department (licence-verify.mjs, owner 21 Dec 2026): only the result, never the service's full answer. Never in a purge.
 CREATE TABLE IF NOT EXISTS hr_licence_checks(
  id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',

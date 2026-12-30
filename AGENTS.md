@@ -1,3 +1,16 @@
+# Driving licence expiry alerts on Telegram (30 December 2026)
+
+Owner, 30 December 2026, offered "the Telegram expiry alerts" as the part of Serial No. 4 still not built (its first design: "alerts to the site in-charge at 30 days, 15 days and on the expiry date"): "YES PLZ". Built without a preview; the choices below are the build's, told to him. Change them on his word.
+
+- **What** (`server/licence-alerts.mjs`, `createLicenceAlerts`, `service.licenceAlerts`, timer in `index.mjs` every hour): each driving licence gives three alerts, each once: **30 days before, 15 days before and on the day it expires** (`ALERT_DAYS`). Kept in `hr_licence_alerts` (`dl:<person>:<DL valid upto>:<mark>`, `schema.sql`, never in a purge), so a renewed licence (another date) gets its own alerts.
+- **Who is read**: the people Serial No. 4 counts (active drivers and operators, and anybody else with a DL date), from `loadPeople`. A person who left gets none.
+- **To whom**: **one message a site a day**, from **9:00 India time** (`ALERT_HOUR`; a day's run is marked `run:<day>`), to the site's **HR Manager** of Approval Master › Hierarchy and the **Regional HR** of its region (`licenceRhr`: a site of no region, an office or Lalpeth, goes to both). Not the PM. CALIBER HR bot (`mt`), with Open HR Analytics; split at 4,000 characters.
+- **No flood**: an alert is sent only on its day or up to 2 days late (`ALERT_CATCH_UP`, a day the server was down); a licence already past those days is never told, so the first run does not list every expired licence (those are in Serial No. 4's Expired list).
+- The message lists name, Employee ID, designation, DL number and valid upto under Expires today / expired, Expiring in 15 days, Expiring in 30 days, and says to renew with Update licence (the RHR's OTP saves it). Nothing is changed by an alert.
+- A site whose message cannot be queued keeps its alerts unsent (rolled back) and is logged; its alerts come again the next day while inside the 2 days.
+- Not built (not asked): a switch to turn them off, alerts to the employee, to the PM or to the Directors, a weekly summary.
+- Checked by `server/licence-alerts.test.mjs` (in the API deploy list) on a stand-in database; not run on a real PostgreSQL before release, no real Telegram message was sent, and how many people the first run tells was not read on the live data.
+
 # Employee Master › Employee Separation: form, five approvals, exit date, F&F, then inactive (30 December 2026)
 
 Owner, 30 December 2026, with his own page `employee-separation.html` on the screen and a note on "POSH separation": "create the employee separation for all ... in which after doing this process it should auto generate the exit date and add the addational doc type - (p-3) ... it should highlight and that employee should be inactive or deactive after seperation is done and F&F is also done". Built without a preview; he ruled on those four things only. The form, doc types and checklist are his page's; everything else below is the build's choice, told to him. Change it on his word.
@@ -1060,7 +1073,7 @@ Owner, 21 December 2026: "We need to make serial number 2 called driver license 
 - **Who**: active people of the Employee Master who are drivers or operators (`groupOf`), and anybody else with a DL date. The date is `dlTill` (DL Valid Upto, `dashboard-data.mjs`). A driver or operator with no date is **DL date not entered**, never valid. Category as Serial No. 1 (`categoryOf`).
 - **One bucket a person**, so the buckets add up to the total. Standard: Expired · within 15 days · 16 days to 1 month · 1 to 3 months · 3 to 6 months · valid beyond 6 months. A period (next 1 to 6 months, or a custom From–To): Expired · due in the period · valid beyond it (and valid until it, when From is after today). **Expired is always its own column.** Today counts as not expired. Months are calendar months (`addMonths`: 31 Jan + 1 month = 28 Feb), compared in India time (`ctx.today`).
 - A renewed licence is entered from the lists with **Update licence** and saved after the RHR's OTP (section above); anything else is corrected in Employee Master › Edit.
-- Not yet: Serial No. 2 and 3 (none was asked for); alerts before expiry.
+- Alerts before expiry: section "Driving licence expiry alerts on Telegram" (30 December 2026).
 - `server/licence-compliance.test.mjs` (in the API deploy list) and `src/LicenceCompliance.test.tsx` check it.
 
 # Smart Search on every list, as in Pulse-II (21 December 2026)
