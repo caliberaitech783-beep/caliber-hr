@@ -661,3 +661,19 @@ test('in the RHR\'s message the designation changes of joined employees stand fi
   assert.match(message,/1\. A2 · N A2 · Majri OB\n   ⚠ DESIGNATION CHANGE \(joined employee\)\n   Designation: Executive → Senior Executive\n   Reason: Promotion\n2\. A1 /);
   assert.match(message,/3\. A3 · N A3 · Majri OB\n   Designation: HELPER → FITTER\n/,'an Excel person\'s designation is a plain line');
 });
+
+/* Owner, 30 Dec 2026: "allow the driver or operator designation change with RHR OTP". Before, the form refused it for a
+   person who is not a driver or operator today ("Update the designation in Employee Master … first"). */
+test('a helper can be made a driver: the change is kept and goes for its OTPs, and the approver is told the licence comes after',async()=>{
+  // A helper from Excel (no joining form): the box is open, the route is the usual one. It was refused outright before.
+  const {service,sent,requests}=fake({required:['designation'],siteHr:personFormSiteHr});
+  const kept=await service.personFormSave(hr,{person:'l2',line:1,form:null,send:true,fields:{designation:'TIPPER DRIVER'}});
+  assert.equal(kept.waiting,true);assert.equal(kept.notSent,undefined);assert.equal(requests.length,1);
+  assert.match(sent[0].message,/Designation: HELPER → TIPPER DRIVER\n   ⚠ Becomes a driver \/ operator: the driving licence and its scan are entered after this OTP/);
+  // A joined employee: with the reason, in the RHR's list.
+  const [locked]=personOtpMessages({otp:'123456',requestedBy:'HR One',rows:[{employee_code:'A2',employee_name:'N',site_name:'Majri OB',changes:{designation:{from:'Executive',to:'Dozer Operator',reason:'Change of work'}}}]});
+  assert.match(locked,/Reason: Change of work\n   ⚠ Becomes a driver \/ operator/);
+  // One driver's designation to another is no such change.
+  const [plain]=personOtpMessages({otp:'123456',requestedBy:'HR One',rows:[{employee_code:'A1',employee_name:'N',site_name:'Majri OB',changes:{designation:{from:'TIPPER DRIVER',to:'VOLVO DRIVER'}}}]});
+  assert.ok(!plain.includes('Becomes a driver'));
+});

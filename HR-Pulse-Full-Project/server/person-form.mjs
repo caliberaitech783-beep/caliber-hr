@@ -147,6 +147,8 @@ export function firstStage(actor, siteCode, siteHrOf = personFormSiteHr) {
    change itself (changes.designation.reason, no new column); a change of the designation alone goes straight to the RHR. */
 export const DESIGNATION_REASON_MIN = 5, DESIGNATION_REASON_MAX = 200;
 export const lockedDesignation = row => Boolean(row?.changes?.designation?.reason);
+/** Does this designation change make a driver or operator of somebody who is not one by the designation on record? */
+export const becomesDriver = change => /driver|operator/i.test(text(change?.to)) && !/driver|operator/i.test(text(change?.from));
 const designationOf = row => lockedDesignation(row) ? {from: text(row.changes.designation.from), to: text(row.changes.designation.to), reason: row.changes.designation.reason} : null;
 /* A value as Telegram shows it: a bank, UAN or PAN number by its last 4 characters only. */
 const told = (field, value) => !value ? '(blank)' : SENSITIVE.has(field) ? '••••' + String(value).slice(-4) : PERSON_FORM_FIELDS[field].date ? showDay(value) : value;
@@ -158,7 +160,8 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
   const blocks = [(site ? '🧾 Employee details: your OTP as Site HR is needed (1st OTP)\n' : '🧾 Employee details: your OTP is needed\n') + `${rows.length} employee${rows.length === 1 ? '' : 's'} · asked by ${requestedBy}\n`,
     ...rows.map((row, index) => [`${index + 1}. ${row.employee_code} · ${row.employee_name} · ${row.site_name}`,
       ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (field === 'designation' && change.reason ? '   ⚠ DESIGNATION CHANGE (joined employee)\n' : '')
-        + `   ${PERSON_FORM_FIELDS[field].label}: ${told(field, change.from)} → ${told(field, change.to)}` + (field === 'designation' && change.reason ? `\n   Reason: ${change.reason}` : ''))].join('\n')),
+        + `   ${PERSON_FORM_FIELDS[field].label}: ${told(field, change.from)} → ${told(field, change.to)}` + (field === 'designation' && change.reason ? `\n   Reason: ${change.reason}` : '')
+        + (field === 'designation' && becomesDriver(change) ? '\n   ⚠ Becomes a driver / operator: the driving licence and its scan are entered after this OTP' : ''))].join('\n')),
     `\nOTP: ${otp}\nValid for ${valid}. Tell the OTP only if the list is right. ` + (site ? 'After your OTP the change goes to the RHR for his OTP; nothing changes in the Employee Master before that.' : 'Nothing changes in the Employee Master until it is entered in HR Pulse.')];
   const parts = []; let part = '';
   for (const block of blocks) { if (part && (part + '\n' + block).length > max) { parts.push(part); part = block; } else part = part ? part + '\n' + block : block; }
@@ -227,7 +230,9 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const issues = [...missing];
     if (placeholder(person.code)) issues.push('Employee ID');
     if (placeholder(person.name)) issues.push('Employee name');
-    if (!needsLicence(person) && /driver|operator/i.test(values.designation) && required.length) fail('Update the designation in Employee Master and complete the driving licence details first.',409);
+    // Owner, 30 Dec 2026 ("allow the driver or operator designation change with RHR OTP"): a person who is not a driver or
+    // operator today may be given such a designation. The licence and its scan cannot be entered before that (they are asked
+    // of drivers and operators only), so they are not asked here: they become missing once the RHR's OTP saves the change.
     if (needsLicence(person)) {
       if (placeholder(person.dlNo)) issues.push('Licence number');
       if (!showDay(person.dlTill)) issues.push('Licence validity');
