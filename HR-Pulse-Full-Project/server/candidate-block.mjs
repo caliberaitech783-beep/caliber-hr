@@ -219,11 +219,17 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
         ...(state.clearance ? {openedDay: dayText(indiaDay(state.clearance.opened_at)), usedForm: state.clearance.used_form || ''} : {})});
     }
     // Joining forms rejected with nobody choosing "Reject the candidate": not blocked; a Director or Regional HR may mark one.
-    const sentBack = (await pool.query(`SELECT e.id::text AS id,e.code,e.name,e.updated_at,right(${JOIN_AADHAAR},4) AS last4,COALESCE(s.name,'') AS site_name,COALESCE(s.code,'') AS site_code,a.history,a.approval_steps,a.approvers
+    const sentBack = (await pool.query(`SELECT e.id::text AS id,e.code,e.name,e.updated_at,right(${JOIN_AADHAAR},4) AS last4,COALESCE(s.name,'') AS site_name,COALESCE(s.code,'') AS site_code
       FROM hr_records e LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId'
-      LEFT JOIN LATERAL (SELECT * FROM hr_approvals x WHERE x.record_id=e.id AND x.state='REJECTED' ORDER BY x.updated_at DESC LIMIT 1) a ON true
       WHERE e.kind='employees' AND e.status='REJECTED' AND COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(e.data->'candidateRejections')='array' THEN e.data->'candidateRejections' END),0)=0
       ORDER BY e.updated_at DESC LIMIT 2000`)).rows;
+    // The rejected approval of each, in one read (the approvals have no index by form).
+    if (sentBack.length) {
+      const last = new Map();
+      for (const row of (await pool.query(`SELECT record_id::text AS id,history,approval_steps,approvers FROM hr_approvals WHERE state='REJECTED' AND record_id=ANY($1::uuid[]) ORDER BY updated_at DESC`, [sentBack.map(row => row.id)])).rows)
+        if (!last.has(row.id)) last.set(row.id, row);
+      for (const row of sentBack) Object.assign(row, last.get(row.id) || {});
+    }
     for (const row of sentBack) {
       if (allowed && !allowed.has(siteKey(row.site_name, row.site_code))) continue;
       const entry = lastRejection(row);
@@ -240,7 +246,7 @@ export function createCandidateBlock(pool, {now = () => Date.now(),
     const entry = [...(Array.isArray(row.history) ? row.history : [])].reverse().find(item => item?.decision === 'REJECTED') || {};
     let step = '';
     try { step = row.approvers ? text(approvalSteps(row)[Number(entry.stage) - 1]?.label).replace(/ — .*/, '') : ''; } catch { step = ''; }
-    return {at: entry.at ? new Date(entry.at).toISOString() : '', step: step || (entry.stage ? 'Step ' + entry.stage : 'Approver'), by: text(entry.actor), reason: text(entry.comments), kind: text(entry.kind)};
+    return {at: Number.isFinite(Date.parse(entry.at)) ? new Date(entry.at).toISOString() : '', step: step || (entry.stage ? 'Step ' + entry.stage : 'Approver'), by: text(entry.actor), reason: text(entry.comments), kind: text(entry.kind)};
   }
 
   /** Point 10: a joining form rejected before the rule (or sent back) is marked "Candidate rejected" by a Director or Regional HR. */

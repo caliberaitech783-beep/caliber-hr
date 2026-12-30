@@ -23,8 +23,13 @@ function world({trials = [], forms = [], onBot = ['mohitchadda', 'manishchadda',
   const query = async (sql, params = []) => {
     const q = sql.replace(/\s+/g, ' ').trim();
     if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/.test(q) || q.includes('pg_advisory_xact_lock')) return {rows: []};
-    if (q.includes("t.data->'lastDecision' AS last")) return {rows: trials.filter(row => params[0] == null || row.aadhaar === params[0])};
-    if (q.includes("e.data->'candidateRejections' AS rejections") && q.includes('approved_at')) return {rows: forms.filter(row => (params[0] == null || row.aadhaar === params[0]) && (Array.isArray(row.rejections) || ['ACTIVE', 'APPROVED', 'INACTIVE'].includes(row.status)))};
+    if (q.includes("t.data->'lastDecision' AS last")) { const who = params[0], cleared = row => row.stage === 'CLEARED';
+      return {rows: trials.filter(row => typeof who === 'string' ? row.aadhaar === who : Array.isArray(who) ? who.includes(row.aadhaar) && cleared(row) : !cleared(row))}; }
+    // One person: params[0] is the Aadhaar. The list: first the rejected forms (no params), then the taken forms of those people (params[0] is their Aadhaars).
+    if (q.includes("e.data->'candidateRejections' AS rejections") && !q.includes('FOR UPDATE')) { const taken = row => ['ACTIVE', 'APPROVED', 'INACTIVE'].includes(row.status), who = params[0];
+      return {rows: forms.filter(row => typeof who === 'string' ? row.aadhaar === who && (Array.isArray(row.rejections) || taken(row)) : Array.isArray(who) ? who.includes(row.aadhaar) && taken(row) : Array.isArray(row.rejections)).map(row => ({...row}))}; }
+    if (q.startsWith("SELECT record_id::text AS id,max(updated_at) AS at FROM hr_approvals")) return {rows: forms.filter(row => params[0].includes(row.id) && row.approved_at).map(row => ({id: row.id, at: row.approved_at}))};
+    if (q.startsWith("SELECT record_id::text AS id,history,approval_steps,approvers FROM hr_approvals")) return {rows: forms.filter(row => params[0].includes(row.id)).map(row => ({id: row.id, history: row.history, approvers: row.approvers, approval_steps: row.approval_steps}))};
     if (q.startsWith('INSERT INTO hr_audit')) { audits.push({actor: params[0], action: params[1], id: params[3], detail: params[4]}); return {rows: []}; }
     if (q.includes("e.kind='employees' AND e.status='REJECTED'")) return {rows: forms.filter(row => row.status === 'REJECTED' && !(row.rejections || []).length).map(row => ({...row, last4: row.aadhaar.slice(8)}))};
     if (q.includes("kind='sites'")) return {rows: [{code: 'NCL-DUDE', name: 'Dudhichua OB East'}]};

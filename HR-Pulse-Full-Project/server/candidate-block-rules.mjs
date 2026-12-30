@@ -89,25 +89,42 @@ export function joiningHistoryOf(row) {
 /** Every rejection and every lift, by Aadhaar: of one person, or (aadhaar null) of everybody for the list. */
 export async function loadCandidateHistory(db, aadhaar = null) {
   const out = new Map(), of = key => out.get(key) || out.set(key, {events: [], lifts: []}).get(key);
-  const trials = (await db.query(`SELECT t.id::text AS id,t.code,t.name,t.status,t.updated_at,${TRIAL_AADHAAR} AS aadhaar,t.data->>'site' AS site,t.data->>'stage' AS stage,
+  const TRIAL = `SELECT t.id::text AS id,t.code,t.name,t.status,t.updated_at,${TRIAL_AADHAAR} AS aadhaar,t.data->>'site' AS site,t.data->>'stage' AS stage,
      t.data->'lastDecision' AS last,t.data->'history' AS history,t.data->>'resultAt' AS result_at,t.data->>'savedAt' AS saved_at,t.data->>'trialBy' AS trial_by,
      t.data->'fields'->>'Result' AS result,t.data->'fields'->>'Name of candidate' AS candidate,t.data->'fields'->>'If FAIL – reason' AS fail_reason,
      t.data->'fields'->>'Reason for fail' AS fail_reason2,t.data->'fields'->>'Trial conducted by' AS conducted,t.data->'fields'->>'Examiner name' AS examiner
-    FROM hr_records t WHERE t.kind='trialForms' AND t.code<>'SETTINGS'
-     AND (t.status='REJECTED' OR t.data->>'stage' IN ('REJECTED','CLEARED') OR t.data->'fields'->>'Result'='FAIL')
-     AND ($1::text IS NULL OR ${TRIAL_AADHAAR}=$1)`, [aadhaar])).rows;
+    FROM hr_records t WHERE t.kind='trialForms' AND t.code<>'SETTINGS'`;
+  const FORM = `SELECT e.id::text AS id,e.code,e.name,e.status,e.created_at,${JOIN_AADHAAR} AS aadhaar,e.data->'candidateRejections' AS rejections,
+     COALESCE(s.name,'') AS site_name,COALESCE(s.code,'') AS site_code
+    FROM hr_records e LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId' WHERE e.kind='employees'`;
+  const REJECTED_TRIAL = `(t.status='REJECTED' OR t.data->>'stage'='REJECTED' OR t.data->'fields'->>'Result'='FAIL')`, REJECTED_FORM = `jsonb_typeof(e.data->'candidateRejections')='array'`;
+  const TAKEN_TRIAL = `t.data->>'stage'='CLEARED'`, TAKEN_FORM = `e.status IN ('ACTIVE','APPROVED','INACTIVE')`;
+  /* The list (aadhaar null) reads the rejections first and then, only for those people, whether they were taken again:
+     reading every cleared trial and every employee with its approvals in one statement ran past the 5 seconds a
+     statement gets on the live database (30 Dec 2026, "Unable to complete the request" on Rejected Candidates). */
+  const one = aadhaar != null;
+  const trials = (await db.query(`${TRIAL} AND ${one ? `(${REJECTED_TRIAL} OR ${TAKEN_TRIAL}) AND ${TRIAL_AADHAAR}=$1` : REJECTED_TRIAL}`, one ? [aadhaar] : [])).rows;
+  const forms = (await db.query(`${FORM} AND ${one ? `(${REJECTED_FORM} OR ${TAKEN_FORM}) AND ${JOIN_AADHAAR}=$1` : REJECTED_FORM}`, one ? [aadhaar] : [])).rows;
+  if (!one) {
+    const people = [...new Set([...trials, ...forms].map(row => row.aadhaar).filter(aadhaarDigits))];
+    if (people.length) {
+      trials.push(...(await db.query(`${TRIAL} AND ${TAKEN_TRIAL} AND ${TRIAL_AADHAAR}=ANY($1::text[])`, [people])).rows);
+      const seen = new Set(forms.map(row => row.id));
+      forms.push(...(await db.query(`${FORM} AND ${TAKEN_FORM} AND ${JOIN_AADHAAR}=ANY($1::text[])`, [people])).rows.filter(row => !seen.has(row.id)));
+    }
+  }
+  // When each taken form was approved: one read of the approvals of those forms, never one read a form.
+  const taken = forms.filter(row => ['ACTIVE', 'APPROVED', 'INACTIVE'].includes(row.status)).map(row => row.id);
+  if (taken.length) {
+    const approved = new Map((await db.query(`SELECT record_id::text AS id,max(updated_at) AS at FROM hr_approvals WHERE state='APPROVED' AND record_id=ANY($1::uuid[]) GROUP BY record_id`, [taken])).rows.map(row => [row.id, row.at]));
+    for (const row of forms) row.approved_at = approved.get(row.id) || null;
+  }
   for (const row of trials) {
     if (!aadhaarDigits(row.aadhaar)) continue;
     const {event, lift} = trialHistoryOf(row), person = of(row.aadhaar);
     if (event) person.events.push(event);
     if (lift) person.lifts.push(lift);
   }
-  const forms = (await db.query(`SELECT e.id::text AS id,e.code,e.name,e.status,e.created_at,${JOIN_AADHAAR} AS aadhaar,e.data->'candidateRejections' AS rejections,
-     COALESCE(s.name,'') AS site_name,COALESCE(s.code,'') AS site_code,
-     (SELECT max(a.updated_at) FROM hr_approvals a WHERE a.record_id=e.id AND a.state='APPROVED') AS approved_at
-    FROM hr_records e LEFT JOIN hr_records s ON s.kind='sites' AND s.id::text=e.data->>'siteId'
-    WHERE e.kind='employees' AND (jsonb_typeof(e.data->'candidateRejections')='array' OR e.status IN ('ACTIVE','APPROVED','INACTIVE'))
-     AND ($1::text IS NULL OR ${JOIN_AADHAAR}=$1)`, [aadhaar])).rows;
   for (const row of forms) {
     if (!aadhaarDigits(row.aadhaar)) continue;
     const {events, lifts} = joiningHistoryOf(row), person = of(row.aadhaar);

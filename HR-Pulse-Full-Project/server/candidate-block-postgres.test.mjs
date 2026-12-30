@@ -85,6 +85,20 @@ export async function candidateBlockScenario(pool) {
   await joining(5, 'CMLL23101', 'Sample Trial', TRIAL, 'ACTIVE');
   assert.equal(await state(TRIAL, clock + 5 * DAY), 'free');
 
+  // As many joined employees and approvals as the live database holds and more: the list must still answer inside the
+  // 5 seconds a statement gets (30 Dec 2026: the first release read every employee with its approvals in one statement,
+  // and the live tab said "Unable to complete the request").
+  await pool.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
+    SELECT gen_random_uuid(),'employees','BULK'||n,'Bulk '||n,jsonb_build_object('siteId',$1::text,'officeData',jsonb_build_object('Aadhaar No. *',(300000000000+n)::text)),'ACTIVE','test','test' FROM generate_series(1,6000) n`, [majri.id]);
+  await pool.query(`INSERT INTO hr_approvals(id,record_id,approvers,record_snapshot,stage,state,requested_by,history)
+    SELECT gen_random_uuid(),e.id,'[]','{}',1,s.state,'test','[]' FROM hr_records e CROSS JOIN (VALUES('APPROVED'),('RESUBMITTED'),('REJECTED')) s(state) WHERE e.kind='employees' AND e.code LIKE 'BULK%'`);
+  await pool.query(`INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by)
+    SELECT gen_random_uuid(),'trialForms','TFB/'||n,'Bulk trial '||n,jsonb_build_object('stage','CLEARED','site','Majri OB','fields',jsonb_build_object('Result','PASS','Aadhaar no.',(300000000000+n)::text),'history','[]'::jsonb),'ACTIVE','test','test' FROM generate_series(1,3000) n`);
+  const began = Date.now();
+  assert.equal((await api.candidateBlock(director)).rows.length, 4, 'the bulk employees were never rejected, so they are not listed');
+  assert.ok(Date.now() - began < 4000, `the list took ${Date.now() - began} ms`);
+  assert.equal(await state(TRIAL, clock + 5 * DAY), 'free');
+
   // The list: the login's own sites; a Director sees all and marks the joining form nobody gave a kind.
   const mine = await api.candidateBlock(siteHr);
   assert.deepEqual(mine.rows.map(row => [row.name, row.status]).sort(), [['Sample Failed', 'blocked'], ['Sample Sent Back', 'notblocked'], ['Sample Trial', 'taken']]);
