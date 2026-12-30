@@ -36,10 +36,10 @@ export default function RejectedCandidates({grant,notice}:{grant:string;notice?:
    <div><h2>Rejected candidates</h2><p>A rejected or failed candidate cannot be taken again for 3 months at any site. After that the form opens only with the Directors' OTP, asked under the Aadhaar number of the trial or joining form.</p></div>
    <button onClick={()=>void load()} disabled={loading}><RefreshCw/>Refresh</button>
   </div>
-  {error&&<p className="employee-import-error" role="alert">{error}</p>}
-  <div className="rc-chips" role="group" aria-label="Show">{CHIPS.map(([value,label])=>{const count=value?rows.filter(row=>row.status===value).length:rows.length;
-   return (!value||count>0)&&<button key={value||'all'} type="button" aria-pressed={chip===value} onClick={()=>setChip(value)}>{label} {count}</button>;})}</div>
-  {loading?<p role="status">Reading the rejected candidates…</p>:!rows.length?<p>No rejected candidate at your sites.</p>:
+  {error&&<p className="employee-import-error" role="alert">The list could not be read: {error} Press Refresh.</p>}
+  {!(error&&!rows.length)&&<div className="rc-chips" role="group" aria-label="Show">{CHIPS.map(([value,label])=>{const count=value?rows.filter(row=>row.status===value).length:rows.length;
+   return (!value||count>0)&&<button key={value||'all'} type="button" aria-pressed={chip===value} onClick={()=>setChip(value)}>{label} {count}</button>;})}</div>}
+  {loading?<p role="status">Reading the rejected candidates…</p>:error&&!rows.length?null:!rows.length?<p>No rejected candidate at your sites.</p>:
   <div className="table-scroll rc-scroll" role="region" aria-label="Rejected candidates" tabIndex={0}>
    <table data-smart-print-list="rejected-candidates">
     <thead><tr><th scope="col">Sr. No.</th>{COLUMNS.map(([label,key])=><SortableHeader key={key} scope="col" label={label} sortKey={key} sort={sort} onSort={onSort}/>)}{canMark&&<th scope="col" className="row-action-heading">Actions</th>}</tr></thead>
