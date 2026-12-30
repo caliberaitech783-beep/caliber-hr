@@ -18,6 +18,7 @@ import {createDriverMaster,DRIVER_REPORTS,loadUpdated,loadSaves,missingKeysOf} f
 import {createLicenceCompliance,LICENCE_REPORTS} from './licence-compliance.mjs';
 import {createLicenceUpdate} from './licence-update.mjs';
 import {createEmployeeDelete} from './employee-delete.mjs';
+import {createSalaryReconciliation} from './salary-reconciliation.mjs';
 import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createPersonScans} from './person-scans.mjs';
@@ -97,7 +98,7 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck,statusLoad=loadEmployeeStatuses}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck,statusLoad=loadEmployeeStatuses,roster}={}){
   const keep=keeper(now);
 
   /* One reading of everybody's Employee Status, kept ten minutes: the lists of Serial No. 1 and the employee form read the same one. */
@@ -996,5 +997,8 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
      from the kept reading of the people, as "Still missing" reads it. null when it could not be read. */
   const mandatoryMissing=()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)).then(base=>id=>{const person=base.byId.get(String(id));return person?missingKeysOf(person):null;},
     error=>{log('Mandatory missing: '+error.message);return null;});
-  return {dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
+  /* Payroll Management › Salary Headcount Reconciliation (salary-reconciliation.mjs, owner 30 Dec 2026): the same kept reading of the people. */
+  const salaryRecon=createSalaryReconciliation(pool,{now,log,sheet:salarySheet,roster:roster||(async()=>fail('The Final Attendance Roster is not connected on this server.',503)),
+    people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),leave:from=>keep('requests:'+from,LIVE_KEEP_MS,()=>loadRequests(pool,from,log)).then(all=>all.leave||[])});
+  return {...salaryRecon,dashboard,dashboardList,hrAnalytics,employeeStatuses,mandatoryMissing,...licenceUpdate,...personForm,personScans:personScans.personScans,personScanSave:async(...args)=>{const out=await personScans.personScanSave(...args);keep.forget('scans');return out;},...employeeDelete};
 }
