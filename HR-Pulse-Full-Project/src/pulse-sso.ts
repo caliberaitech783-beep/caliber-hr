@@ -7,6 +7,7 @@ import type {Session} from './api';
 // noaccess, and HR Pulse shows its own sign-in form as before. HR access is still required.
 export const PULSE_ORIGIN = 'https://pulse.cmll.in';
 export const HR_SITE_ORIGIN = 'https://hrpulse.cmll.in';
+export const ELSEWHERE_NOTICE = 'This login is signed in to HR Pulse on another device. Sign in below to use HR Pulse here; the other device is then signed out.';
 export const SIGN_OUT_MESSAGE = 'caliber-one:sign-out';
 const PENDING = 'hrPulseSsoPending';
 const TRIED = 'hrPulseSsoTriedAt';
@@ -19,7 +20,7 @@ const proof = (value: unknown): value is string => typeof value === 'string' && 
 export type SsoStep =
   | {kind: 'exchange'; code: string; state: string}
   | {kind: 'start'}
-  | {kind: 'form'; reason?: 'signin' | 'noaccess'};
+  | {kind: 'form'; reason?: 'signin' | 'noaccess' | 'elsewhere'};
 
 type Place = {origin: string; search: string; embedded: boolean; inPulseII: boolean};
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -39,6 +40,8 @@ export function ssoStep(place: Place, store: Store, now = Date.now()): SsoStep {
   // also right after a sign-out. Pulse's answer never carries "start", so it cannot go round.
   if (back === 'start') return {kind: 'start'};
   if (back === 'noaccess') return {kind: 'form', reason: 'noaccess'};
+  // Pulse did not open HR here: the password was typed on this form on another device since (30 Dec 2026).
+  if (back === 'elsewhere') return {kind: 'form', reason: 'elsewhere'};
   if (back) return {kind: 'form', reason: 'signin'};
   if (store.getItem(SIGNED_OUT) === '1') return {kind: 'form'};
   // A failed or refused sign-in is not repeated at once, so the page can never bounce in a loop.

@@ -24,6 +24,7 @@ describe('when HR Pulse asks Pulse',()=>{
   const store=memory();
   expect(ssoStep(place(`?hrCode=${code}&hrState=${'s'.repeat(43)}`),store)).toEqual({kind:'exchange',code,state:'s'.repeat(43)});
   expect(ssoStep(place('?hrSso=noaccess'),store)).toEqual({kind:'form',reason:'noaccess'});
+  expect(ssoStep(place('?hrSso=elsewhere'),store)).toEqual({kind:'form',reason:'elsewhere'});
   expect(ssoStep(place('?hrSso=signin'),store)).toEqual({kind:'form',reason:'signin'});
   expect(cleanSsoAddress(`${HR_SITE_ORIGIN}/?hrCode=${code}&hrState=x&keep=1#Dashboard`)).toBe('/?keep=1#Dashboard');
  });
