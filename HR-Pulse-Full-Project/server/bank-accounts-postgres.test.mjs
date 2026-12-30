@@ -213,6 +213,38 @@ export async function bankAccountsScenario(pool){
   assert.equal((await changesOf(rhr)).changes.length,4);
   await assert.rejects(changesOf(noEdit),error=>error.status===403);
   await assert.rejects(changesOf(junior,{from:'30-12-2026'}),/Choose the dates again/);
+
+  // 10. The second bank account of a joining form: taken into the list as Inactive once the employee is Active, once, with its passbook.
+  const office=(first,second)=>({'Bank Name':'Bank of India','IFSC Code':'BKID0008712','Branch Name':'Majri','Bank Account No':first,
+    'Second Bank Name':'Canara Bank','Second Account No':second,'Second IFSC Code':'CNRB0001234','Second Branch Name':'Warora','Second bank passbook / cancelled cheque':'second.png'});
+  const joined=(n,code,name,status,data)=>pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'employees',$2,$3,$4,$5,'majri.junior','majri.junior')",
+    [id(n),code,name,JSON.stringify({siteId:majri.id,designation:'Helper',officeData:data}),status]);
+  await joined(301,'CMLL22601','Anil Kol','ACTIVE',office('870010110001234','110022003300'));
+  await joined(302,'CMLL22602','Bablu Gond','ACTIVE',office('870010110005678','30111222333'));   // Mahesh's account
+  await joined(303,'CMLL22603','Chotu Sen','PENDING',office('870010110009999','110022004400'));  // not approved yet
+  const png=Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
+  await pool.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES($1,'employeeDocuments',$3,'second.png',$2,'ACTIVE','majri.junior','majri.junior')",
+    [id(401),JSON.stringify({name:'second.png',mime:'image/png',content:png.toString('base64'),employeeId:id(301),employeeCode:'CMLL22601',documentType:'Second bank passbook / cancelled cheque'}),'DOC-401']);
+  clock+=10*60_000;
+  // The kept reading of the people is given as it is while a new one is read, so a new employee is taken a minute later.
+  let took={employees:0,added:0};
+  for(let tries=0;tries<40&&!took.employees;tries++){took=await service.joiningBankAccounts();if(!took.employees)await new Promise(done=>setTimeout(done,250));}
+  assert.deepEqual(took,{employees:2,added:1});
+  const anil=await view(junior,id(301));
+  assert.deepEqual(anil.accounts.map(one=>[one.accountNo,one.active,one.origin,one.file]).sort(),[['110022003300',false,'JOINING',true],['870010110001234',true,'RECORD',false]],'the second account is Inactive; the first stays the salary bank');
+  assert.match(anil.accounts.find(one=>one.origin==='JOINING').addedBy,/Joining form/);
+  const kept=(await pool.query("SELECT file_data,mime FROM hr_bank_accounts WHERE account_no='110022003300'")).rows[0];
+  assert.equal(Buffer.compare(kept.file_data,png),0);assert.equal(kept.mime,'image/png');
+  // Another employee's account is not taken: noted with the reason, and whoever made the form is told.
+  assert.equal((await view(junior,id(302))).accounts.length,1);
+  const note=(await pool.query('SELECT data FROM hr_bank_account_joining WHERE employee_id=$1',[id(302)])).rows[0].data;
+  assert.equal(note.added,false);assert.match(note.reason,/CMPL202 Mahesh Sahu/);
+  const toldHr=(await pool.query("SELECT actor,message FROM hr_telegram_outbox WHERE event_key=$1",['bank-account-joining:'+id(302)])).rows;
+  assert.equal(toldHr.length,1);assert.equal(toldHr[0].actor,'majri.junior');assert.match(toldHr[0].message,/NOT added/);assert.ok(!toldHr[0].message.includes('30111222333'),'the account no. is never in Telegram');
+  // Once only; a form not approved yet is not read; no bank change is listed for it (no salary moved).
+  assert.deepEqual(await service.joiningBankAccounts(),{employees:0,added:0});
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_bank_accounts WHERE origin='JOINING'")).rows[0].n,1);
+  assert.equal((await changesOf(junior)).changes.length,4);
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.

@@ -15,6 +15,7 @@
      POST bank-accounts {action:'activate',person,account,reason}                 → asks the OTP; Active after both
      POST bank-accounts {action:'verify',request,otp} | {action:'resend',request} | {action:'cancel',request}
      POST bank-accounts {action:'remove',person,account,reason}                   → an account never used for salary
+     joiningBankAccounts()  (every minute, index.mjs) → the second account of a joining form, Inactive, once the employee is Active
 
    The rules:
    1. One Active only. The Active account is the bank on the Employee Master itself (where Bank Details, payroll and the
@@ -39,6 +40,7 @@ import {personFormSiteHr} from './person-form-approvers.mjs';
 import {SITE_STAFF_DIRECTORS} from './site-staff-routing.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
 import {queueTelegram} from './telegram.mjs';
+import {SECOND_BANK, SECOND_BANK_PROOF} from './joining-required.mjs';
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), {status}); };
 const text = value => String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -199,7 +201,7 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
       ...approversOf(profile, site), payroll: (profile.permissions?.hrDesktopAccess || []).includes('Payroll Management'),
       accounts: state.rows.map(row => ({id: row.id, bankName: row.bank_name, accountNo: row.account_no, ifsc: row.ifsc, branch: row.branch, active: row.id === state.active?.id,
         used: used.get(row.id) || [], file: Boolean(row.has_file), fileName: row.file_name || '', origin: row.origin,
-        addedBy: row.origin === 'RECORD' ? 'On record' : row.added_name || row.added_by, at: showTime(row.added_at),
+        addedBy: row.origin === 'RECORD' ? 'On record' : row.origin === 'JOINING' ? `Joining form (${row.added_by})` : row.added_name || row.added_by, at: showTime(row.added_at),
         approvedBy: [row.approval?.siteHr?.name, row.approval?.rhr?.name].filter(Boolean)})),
       pending: pendingView(waiting, profile)};
   }
@@ -459,6 +461,63 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
     });
   }
 
+  /* The second bank account of a joining form (owner, 30 Dec 2026: "allow a second bank account in the joining form"). The form
+     keeps it with its passbook; once the employee is Active (the joining's own approvals, the Site HR and the RHR among them, are
+     the approval: no separate OTP) it is taken into the list as Inactive, origin JOINING, once (hr_bank_account_joining). No
+     salary moves: the first account of the form stays the bank on record. An account that cannot be taken (another employee
+     holds it, a wrong number) is noted with the reason and whoever made the form is told. */
+  async function joiningBankAccounts() {
+    const rows = (await pool.query(`SELECT e.id::text AS id,e.code,e.name,e.created_by,e.data->'officeData' AS office FROM hr_records e
+      WHERE e.kind='employees' AND e.status='ACTIVE' AND btrim(coalesce(e.data->'officeData'->>$1,''))<>''
+      AND NOT EXISTS (SELECT 1 FROM hr_bank_account_joining j WHERE j.employee_id=e.id) ORDER BY e.updated_at LIMIT 50`, [SECOND_BANK.accountNo])).rows;
+    if (!rows.length) return {employees: 0, added: 0};
+    const base = await people();
+    let added = 0, seen = 0;
+    for (const e of rows) {
+      const person = base.byId.get(e.id);
+      if (!person) continue; // not in the kept reading of the people yet: the next minute
+      seen++;
+      try {
+        const out = await tx(async db => {
+          const key = keyOf(person);
+          await lock(db, key);
+          if (!(await db.query('INSERT INTO hr_bank_account_joining(employee_id,data) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING employee_id', [e.id, {}])).rowCount) return null;
+          const office = e.office || {}, site = base.sites.find(one => one.id === person.siteId), siteName = siteDisplayName(site?.name || person.site || 'Unassigned', site?.code || '');
+          let account = null, reason = '';
+          try { account = cleanAccount({bankName: office[SECOND_BANK.bankName], accountNo: office[SECOND_BANK.accountNo], ifsc: office[SECOND_BANK.ifsc], branch: office[SECOND_BANK.branch]}); }
+          catch (error) { reason = error.message; }
+          const state = account ? await sync(db, person) : null;
+          if (account && state.rows.some(row => digits(row.account_no) === account.accountNo)) reason = 'This account is already in the bank accounts of this employee.';
+          if (account && !reason) {
+            const other = (base.people || []).find(one => one.id !== person.id && !one.gone && keyOf(one) !== key && digits(one.accountNo) === account.accountNo);
+            const listed = other ? {employee_code: other.code, employee_name: other.name}
+              : (await db.query(`SELECT employee_code,employee_name FROM hr_bank_accounts WHERE status='LISTED' AND account_no=$1 AND person_key<>$2 LIMIT 1`, [account.accountNo, key])).rows[0]
+              || (await db.query(`SELECT employee_code,employee_name FROM hr_bank_account_requests WHERE status='WAITING' AND kind='ADD' AND detail->>'accountNo'=$1 AND person_key<>$2 LIMIT 1`, [account.accountNo, key])).rows[0];
+            if (listed) reason = `This account is already the bank account of ${listed.employee_code} ${listed.employee_name}. One account cannot be on two employees.`;
+          }
+          if (reason) {
+            await db.query('UPDATE hr_bank_account_joining SET data=$2 WHERE employee_id=$1', [e.id, {added: false, reason}]);
+            await audit(db, 'system', 'BANK_ACCOUNT_JOINING_NOT_ADDED', e.id, {code: person.code, name: person.name, site: siteName, account: maskAccount(office[SECOND_BANK.accountNo]), reason});
+            if (e.created_by) await notify(db, `bank-account-joining:${e.id}`, [e.created_by], ['🏦 Second bank account of the joining form was NOT added', `${person.code} · ${person.name} · ${siteName}`,
+              `a/c ${maskAccount(office[SECOND_BANK.accountNo])}`, `Why: ${reason}`, 'Add it under Bank accounts (Employee Master › Bank Details) with the Site HR\'s and the RHR\'s OTP.'].join('\n'));
+            return {added: false};
+          }
+          // The passbook uploaded with the form (the Document Checklist's own line), kept with the account as Add keeps it.
+          const paper = (await db.query(`SELECT data FROM hr_records WHERE kind='employeeDocuments' AND data->>'employeeId'=$1 AND data->>'documentType'=$2 AND status='ACTIVE' ORDER BY updated_at DESC LIMIT 1`, [e.id, SECOND_BANK_PROOF])).rows[0]?.data;
+          const file = paper && typeof paper.content === 'string' ? Buffer.from(paper.content, 'base64') : null, id = randomUUID(), at = new Date(now());
+          await db.query(`INSERT INTO hr_bank_accounts(id,person_key,person_id,employee_code,employee_name,bank_name,account_no,ifsc,branch,origin,mime,file_name,file_size,file_data,added_by,added_name,added_at,approval)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'JOINING',$10,$11,$12,$13,$14,'',$15,$16)`, [id, key, person.id, person.code || '', person.name || '', account.bankName, account.accountNo, account.ifsc, account.branch,
+            file ? paper.mime || null : null, file ? paper.name || null : null, file ? file.length : null, file, e.created_by || 'system', at, JSON.stringify({joining: {form: e.code || '', at: at.toISOString()}})]);
+          await db.query('UPDATE hr_bank_account_joining SET data=$2 WHERE employee_id=$1', [e.id, {added: true, account: id}]);
+          await audit(db, 'system', 'BANK_ACCOUNT_ADDED', id, {code: person.code, name: person.name, site: siteName, bank: account.bankName, account: maskAccount(account.accountNo), branch: account.branch, file: file ? paper.name || '' : null, requestedBy: e.created_by || '', source: 'Joining form'});
+          return {added: true};
+        });
+        if (out?.added) added++;
+      } catch (error) { log('Second bank account of a joining form failed:', error instanceof Error ? error.message : error); }
+    }
+    return {employees: seen, added};
+  }
+
   async function action(profile, input) {
     const what = String(input?.action || '');
     if (what === 'add') return add(profile, input);
@@ -469,5 +528,5 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
     if (what === 'remove') return remove(profile, input);
     return fail('This action is not known.');
   }
-  return {bankAccounts: list, bankAccountsAction: action};
+  return {bankAccounts: list, bankAccountsAction: action, joiningBankAccounts};
 }

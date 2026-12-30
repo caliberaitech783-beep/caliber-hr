@@ -68,7 +68,7 @@ import {checkTrialEmployeeId} from './trial-employee-id.mjs';
 import {joiningReader,joiningEditor,formLocations,mayReadTrial} from './submitted-forms.mjs';
 import {requireTrialRole,trialSite} from './trial-access.mjs';
 import {isProjectManager,PM_EMPLOYEE_WRITE_ERROR} from './pm-access.mjs';
-import {joiningFieldLabel, missingJoiningField, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
+import {joiningFieldLabel, missingJoiningField, secondBankProblem, requiredEmployeeDetail, siteProjectMismatch, underageBirthDate} from './joining-required.mjs';
 import {DEFAULT_WORKING_HOURS,WORKING_HOURS_FIELD,loadWorkingHours,normalizeWorkingHours,workingHoursProblem} from './working-hours.mjs';
 import {importWithDrafts,resolveImportReferences,scheduleImportDraftRepair} from './import-drafts.mjs';
 import {createDeletion} from './deletion.mjs';
@@ -801,6 +801,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           if (submitForApproval||trialClearance) {
             const missing=missingJoiningField(officeData);
             if(missing)throw problem('Row '+(count+1)+': '+joiningFieldLabel(missing)+' is required');
+            const secondBank=secondBankProblem(officeData);
+            if(secondBank)throw problem('Row '+(count+1)+': '+secondBank);
             const underage=underageBirthDate(officeData?.['Date of Birth']||input.dateOfBirth);
             if(underage)throw problem('Row '+(count+1)+': '+underage);
           }

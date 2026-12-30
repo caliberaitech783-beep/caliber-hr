@@ -5,3 +5,6 @@ export function siteProjectMismatch(office?:Record<string,unknown>):string;
 export const BANK_PROOF: string;
 export const BANK_PROOF_LABEL: string;
 export function joiningFieldLabel(label:string):string;
+export const SECOND_BANK: {bankName:string;accountNo:string;ifsc:string;branch:string};
+export const SECOND_BANK_PROOF: string;
+export function secondBankProblem(office?:Record<string,unknown>):string;

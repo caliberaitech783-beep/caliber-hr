@@ -13,6 +13,24 @@ const requiredDetails = new Set([
    "make the bank passbook mandate while uploading"; shown docs/Bank-Passbook-Mandatory-Preview.html, "Build as shown … no bank account
    stops Submit"). It is saved under the name it always had, so every form saved before is read as before; only the words shown changed. */
 export const BANK_PROOF = 'Bank proof / cancelled cheque', BANK_PROOF_LABEL = 'Bank passbook / cancelled cheque';
+/* A second bank account on the joining form (owner, 30 Dec 2026: "allow a second bank account in the joining form"): optional. When
+   any of its boxes is filled, all four and its own passbook are needed; it is taken into Bank accounts as Inactive once the
+   employee is Active (bank-accounts.mjs joiningBankAccounts). The first account of the form stays the bank for salary. */
+export const SECOND_BANK = {bankName: 'Second Bank Name', accountNo: 'Second Account No', ifsc: 'Second IFSC Code', branch: 'Second Branch Name'};
+export const SECOND_BANK_PROOF = 'Second bank passbook / cancelled cheque';
+/** What is wrong with the second bank account of a joining form; '' when none is entered or it is right. */
+export function secondBankProblem(office = {}) {
+  const of = key => String(office[key] ?? '').trim(), flat = value => value.replace(/[\s-]/g, '').toUpperCase();
+  const bank = of(SECOND_BANK.bankName), account = flat(of(SECOND_BANK.accountNo)), ifsc = flat(of(SECOND_BANK.ifsc)), branch = of(SECOND_BANK.branch);
+  if (!bank && !account && !ifsc && !branch) return '';
+  if (bank.length < 3) return 'Second bank account: enter the bank name, or clear its boxes.';
+  if (!/^\d{9,18}$/.test(account)) return 'Second bank account: the account no. is 9 to 18 digits.';
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return 'Second bank account: the IFSC is 11 characters and its 5th is a zero, e.g. SBIN0001234.';
+  if (branch.length < 2) return 'Second bank account: enter the branch.';
+  if ([office['Bank Account No'], office['New Account No']].some(value => flat(String(value ?? '')) === account)) return 'Second bank account: it is the same account no. as the first bank account.';
+  if (!of(SECOND_BANK_PROOF)) return 'Second bank account: upload its passbook or a cancelled cheque (Document Checklist).';
+  return '';
+}
 /** A required detail in the words the screen shows. */
 export const joiningFieldLabel = label => label === BANK_PROOF ? BANK_PROOF_LABEL : String(label || '').replace(/\s*\*$/, '');
 const messPlanSites = new Set(['Jayant OB East','Jayant OB West','Dhudhichua OB West','Dhudhichua OB East']);

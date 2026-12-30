@@ -45,3 +45,18 @@ test('the salary of a month goes to the account of the last period that counts f
 test('User Access: the bank accounts need Edit on Employee Master, also to read them',()=>{
   assert.deepEqual(routeNeed('GET','/api/bank-accounts',{}),routeNeed('POST','/api/person-form',{}));
 });
+
+// Owner, 30 Dec 2026: "allow a second bank account in the joining form".
+test('joining form: the second bank account is optional, but once begun it is whole, differs from the first and has its passbook',async()=>{
+  const {secondBankProblem,SECOND_BANK_PROOF}=await import('./joining-required.mjs');
+  const first={'Bank Account No':'870010110001234'},second={'Second Bank Name':'Canara Bank','Second Account No':'110022003300','Second IFSC Code':'cnrb0001234','Second Branch Name':'Warora',[SECOND_BANK_PROOF]:'second.png'};
+  assert.equal(secondBankProblem(first),'');
+  assert.equal(secondBankProblem({...first,...second}),'');
+  assert.match(secondBankProblem({...first,'Second Account No':'110022003300'}),/enter the bank name/);
+  assert.match(secondBankProblem({...first,...second,'Second Account No':'1234'}),/9 to 18 digits/);
+  assert.match(secondBankProblem({...first,...second,'Second IFSC Code':'CNRB1001234'}),/IFSC/);
+  assert.match(secondBankProblem({...first,...second,'Second Branch Name':''}),/branch/);
+  assert.match(secondBankProblem({...first,...second,'Second Account No':'8700 1011 0001234'}),/same account no\. as the first/);
+  assert.match(secondBankProblem({...first,'New Account No':'110022003300',...second}),/same account no\. as the first/);
+  assert.match(secondBankProblem({...first,...second,[SECOND_BANK_PROOF]:''}),/passbook/);
+});

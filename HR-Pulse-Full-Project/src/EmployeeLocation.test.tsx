@@ -588,6 +588,12 @@ describe('Employee Master tabs',()=>{
   expect(screen.getByLabelText('New Account No')).not.toBeRequired();
   // 30 Dec 2026: the form says this is the first bank account and where more are kept.
   expect(screen.getByRole('note',{name:'Bank accounts'})).toHaveTextContent(/first bank account.*under Bank accounts/);
+  // 30 Dec 2026: a second bank account can be entered, optional, kept Inactive.
+  const secondBank=within(screen.getByRole('group',{name:'Second bank account'}));
+  for(const box of ['Second Bank Name','Second Account No','Second IFSC Code','Second Branch Name'])expect(secondBank.getByLabelText(box)).not.toBeRequired();
+  expect(screen.getByRole('note',{name:'Second bank account rule'})).toHaveTextContent(/Kept as Inactive.*once the joining is approved/);
+  fireEvent.input(secondBank.getByLabelText('Second Account No'),{target:{value:'11 00-22a003300'}});
+  expect(secondBank.getByLabelText('Second Account No')).toHaveValue('110022003300');
   expect(screen.getByLabelText(/^IFSC Code/)).toBeRequired();
   expect(screen.getByLabelText(/^Branch Name/)).toBeRequired();
   expect(screen.getByLabelText(/^Payment Mode/)).toBeRequired();
