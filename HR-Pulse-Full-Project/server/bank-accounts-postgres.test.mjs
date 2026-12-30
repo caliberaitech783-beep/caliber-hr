@@ -187,6 +187,32 @@ export async function bankAccountsScenario(pool){
   // The same account cannot be added to another employee's list.
   clock+=61_000;
   await assert.rejects(act(junior,{action:'add',person:ramesh,bankName:'Canara Bank',accountNo:'20334455667',ifsc:'CNRB0001234',branch:'Wani',file:{name:'c.png',data:PNG}}),error=>error.status===409&&/One account cannot be on two employees/.test(error.message));
+
+  /* 9. The list of all changes of bank across employees (30 Dec 2026): every time another account became the salary bank,
+     newest first; the bank that was on record before the list is no change. */
+  const changesOf=(profile,more={})=>service.bankAccounts(profile,new URLSearchParams({changes:'1',...more}));
+  const all=await changesOf(junior);
+  assert.deepEqual(all.changes.map(one=>[one.code,one.reason,one.how]),[
+    ['CMPL203','First bank of the employee','Make Active (OTP)'],
+    ['CMPL201','Found on the Employee Master (changed outside Bank accounts)','Outside Bank accounts'],
+    ['CMPL201',"Employee's request",'Make Active (OTP)'],
+    ['CMPL201','Old account closed','Make Active (OTP)']]);
+  const [firstBank,outside,wentBack,moved]=all.changes;
+  // A bank changed by another road was found when the window was opened: no asker, no OTP, the day it was found.
+  assert.deepEqual([outside.oldAccount,outside.by,outside.approvedBy],['39996200001','',[]]);assert.match(outside.from,/^Found on \d\d-\d\d-\d{4}$/);
+  assert.equal(firstBank.oldAccount,'','no bank on record before');assert.equal(firstBank.newAccount,'20334455667');assert.equal(firstBank.from,'The next salary sheet saved');
+  assert.deepEqual([moved.oldBank,moved.oldAccount,moved.newAccount,moved.from],['State Bank of India','39996200001',moved.newAccount,'Dec 2026 salary']);
+  assert.deepEqual([wentBack.oldAccount,wentBack.newAccount],[moved.newAccount,'39996200001'],'going back is a change too');
+  assert.equal(moved.by,'Majri HR');assert.deepEqual(moved.approvedBy,['Manohar Sheshrao Deoke','Virat Singh']);
+  assert.equal(moved.site,(await view(junior,ramesh)).person.site);assert.equal(all.more,false);assert.equal(all.allSites,false);
+  // Dates are India days; a login of another site sees none of them; a login without Edit is refused.
+  const today=new Date(clock+19_800_000).toISOString().slice(0,10),next=new Date(clock+19_800_000+86_400_000).toISOString().slice(0,10);
+  assert.equal((await changesOf(junior,{from:today,to:today})).changes.length,4);
+  assert.equal((await changesOf(junior,{from:next})).changes.length,0);
+  assert.equal((await changesOf(sastiHr)).changes.length,0);
+  assert.equal((await changesOf(rhr)).changes.length,4);
+  await assert.rejects(changesOf(noEdit),error=>error.status===403);
+  await assert.rejects(changesOf(junior,{from:'30-12-2026'}),/Choose the dates again/);
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.
