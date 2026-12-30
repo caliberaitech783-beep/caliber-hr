@@ -10,6 +10,8 @@ type Props={
   savedLabel?:string;
   resultLimit?:number;
   clearable?:boolean;
+  /** In an approval, editing a selection must invalidate the previous employee immediately. */
+  clearOnType?:boolean;
   onChange:(value:string)=>void;
 };
 
@@ -17,7 +19,7 @@ const normalize=(text:string)=>text.normalize('NFKD').replace(/[\u0300-\u036f]/g
 const employeeCode=(text:string)=>normalize(text).replace(/[\s/-]/g,'').replace(/^cmpl/,'cmll');
 const employeeNumber=(text:string)=>employeeCode(text).match(/^(?:cmll)?(\d+)$/)?.[1].replace(/^0+(?=\d)/,'');
 
-export default function TransferPicker({label,value,options,placeholder,disabled,required,savedLabel,resultLimit,clearable,onChange}:Props){
+export default function TransferPicker({label,value,options,placeholder,disabled,required,savedLabel,resultLimit,clearable,clearOnType,onChange}:Props){
   const id=useId();
   const [query,setQuery]=useState<string|null>(null);
   const [active,setActive]=useState(-1);
@@ -46,7 +48,10 @@ export default function TransferPicker({label,value,options,placeholder,disabled
       autoComplete="off" disabled={disabled} placeholder={placeholder} value={query??selected}
       onFocus={()=>{if(query===null)setQuery('');}}
       onClick={()=>{if(query===null)setQuery('');}}
-      onBlur={close} onChange={event=>{setQuery(event.target.value);setActive(-1);}}
+      onBlur={close} onChange={event=>{
+        if(clearOnType&&value)onChange('');
+        setQuery(event.target.value);setActive(-1);
+      }}
       onKeyDown={event=>{
         if(event.key==='ArrowDown'||event.key==='ArrowUp'){
           event.preventDefault();
