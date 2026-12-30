@@ -137,6 +137,15 @@ export const SALARY_RECON_SCHEMA=`CREATE TABLE IF NOT EXISTS hr_salary_recon(
   PRIMARY KEY(site_code,month))`;
 
 /** Which roster of a site and month is still not final: '' when both are (or the month is locked for salary). */
+/* When each roster was marked final, and when the month was locked (Pulse-II keeps {by,name,at} on a final mark): kept with
+   the figures when a site is worked out, and compared at Send and at Pass. A roster opened, changed and marked final again
+   reads "final" both times; only its time tells (owner, 30 Dec 2026: "close the gap between Send and Pass"). */
+const moment=value=>{const at=Date.parse(value||'');return Number.isFinite(at)?new Date(at).toISOString():'';};
+export const rosterMark=state=>[moment(state?.roster1?.at),moment(state?.roster2?.at),moment(state?.lockedAt)];
+/* A lock made after the site was worked out is no change of the roster; a lock that differs from the one seen is. Figures
+   kept before the marks were kept (no mark) are not judged, and neither is a time Pulse-II did not give when the site was worked out:
+   a missing time must never stop a Send. */
+export const rosterMoved=(kept,now)=>Array.isArray(kept)&&Array.isArray(now)&&[0,1,2].some(i=>Boolean(kept[i])&&kept[i]!==now[i]);
 export const rosterWaits=got=>got?.locked?'':[!got?.state?.roster1&&'Roster 1 (drivers / operators)',!got?.state?.roster2&&'Roster 2 (other staff)'].filter(Boolean).join(' and ');
 export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet,roster,rosterStates,leave=async()=>[],syncKey=process.env.MIS_SYNC_KEY,log=console.error}={}){
   const kept=new Map();
@@ -193,15 +202,16 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
   };
   /* What Pulse-II's light list says of the site's rosters: '' both final (or locked), the rosters awaited, or null when the
      list does not hold the site (or is not connected). It throws when the list cannot be read. */
-  const listedWaits=async(profile,code,month)=>{
+  const listed=async(profile,code,month)=>{
     if(!rosterStates)return null;
     const one=((await rosterStates(profile,month))?.sites||[]).find(site=>siteDisplayName(text(site?.site))===SITE_NAMES[code]);
-    return one?rosterWaits({locked:Boolean(one.lockedAt),state:{roster1:one.roster1,roster2:one.roster2}}):null;
+    return one?{waits:rosterWaits({locked:Boolean(one.lockedAt),state:{roster1:one.roster1,roster2:one.roster2}}),mark:rosterMark(one)}:null;
   };
   /* The rosters at the moment of a Send or a Pass: Pulse-II's light list, else the roster itself. Not checked = refused (503),
      never guessed; a login Pulse-II does not let read the roster gets Pulse-II's own words. */
-  const checkedWaits=async(profile,code,month,then)=>{
-    try{const waits=await listedWaits(profile,code,month);return waits===null?rosterWaits(await roster(profile,SITE_NAMES[code],month)):waits;}
+  const checked=async(profile,code,month,then)=>{
+    try{const one=await listed(profile,code,month);if(one)return one;
+      const got=await roster(profile,SITE_NAMES[code],month);return {waits:rosterWaits(got),mark:rosterMark(got?.state)};}
     catch(error){if([401,403].includes(error?.status))throw error;
       fail('The rosters of this site could not be checked with Pulse-II just now, so '+then,503);}
   };
@@ -214,7 +224,7 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
        (2nd)"): siteDisplayName gives the final name. A list that cannot be read, or does not hold the site, decides nothing:
        the roster itself is asked below, as before. */
     let early=null;
-    try{early=await listedWaits(profile,code,month);}
+    try{early=(await listed(profile,code,month))?.waits??null;}
     catch(error){if([401,403].includes(error?.status))throw error;log('Salary reconciliation: roster list not read: '+(error?.message||error));}
     await notFinal(code,month,early);
     const jobs=mines.map(([key,site])=>[key,site]);
@@ -244,7 +254,7 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
         WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id=ANY($1::uuid[]) AND (detail->'fields' ? 'status' OR detail->'fields' ? 'leavingDate') GROUP BY record_id`,[gone])).rows)entries.set(row.id,{at:row.at,by:row.by});
     }catch(error){log('Salary reconciliation: Audit Trail not read: '+(error?.message||error));}
     const made=reconcile({code,month,before:own.people,roster:got.people,elsewhere,people:base.people,placeOf,siteName:key=>SITE_NAMES[key]||key,leave:onLeave,entries});
-    const info={last:made.last,now:made.now,unread,rosterAt:text(got.builtAt)};
+    const info={last:made.last,now:made.now,unread,rosterAt:text(got.builtAt),rosterMark:rosterMark(got.state)};
     const row=(await pool.query(`INSERT INTO hr_salary_recon(site_code,month,lines,base,computed_at) VALUES($1,$2,$3,$4,now())
       ON CONFLICT(site_code,month) DO UPDATE SET lines=EXCLUDED.lines,base=EXCLUDED.base,computed_at=now() WHERE hr_salary_recon.status='OPEN' RETURNING *`,[code,month,JSON.stringify(made.lines),JSON.stringify(info)])).rows[0]||await rowOf(code,month);
     return row;
@@ -305,7 +315,12 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
       /* Both rosters must still be final at the moment of sending (owner, 30 Dec 2026: "make Send to RHR check the rosters
          are final too"): a roster opened again after the site was worked out changes who is to be paid. Asked from Pulse-II's
          light list, else from the roster itself. Not checked = not sent, never guessed. */
-      await notFinal(code,month,await checkedWaits(profile,code,month,'nothing was sent. Wait a minute and press Send to RHR again.'));
+      const seen=await checked(profile,code,month,'nothing was sent. Wait a minute and press Send to RHR again.');
+      await notFinal(code,month,seen.waits);
+      if(rosterMoved(row.base?.rosterMark,seen.mark)){
+        await pool.query("UPDATE hr_salary_recon SET lines='[]'::jsonb,summary=NULL,computed_at=NULL WHERE site_code=$1 AND month=$2 AND status='OPEN'",[code,month]);
+        fail(`The Final Attendance Roster of ${SITE_NAMES[code]} for ${monthWords(month)} was opened and marked final again after these differences were worked out, so they may no longer be right. Nothing was sent. Press the site to work it out again: the reasons already chosen are kept.`,409);
+      }
       const saved=(await pool.query(`UPDATE hr_salary_recon SET status='SENT',snapshot=$3,summary=$4,sent_by=$5,sent_at=now(),back_by=NULL,back_at=NULL,back_reason=NULL
         WHERE site_code=$1 AND month=$2 AND status='OPEN' RETURNING *`,[code,month,JSON.stringify(lines),JSON.stringify(summaryOf(row.base||{},lines)),actor])).rows[0];
       if(!saved)fail('This site was changed meanwhile. Press Refresh.',409);
@@ -319,8 +334,9 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
         /* Both rosters must still be final when the RHR passes (owner, 30 Dec 2026: "Make the RHR's Pass check the rosters
            too"): the pass opens Salary Processing for the site. The site stays with the RHR as sent: the RHR sends it back
            to be worked out again, or passes it once the rosters are final again. */
-        const waits=await checkedWaits(profile,code,month,'the site was not passed. Wait a minute and press Pass again.');
+        const seen=await checked(profile,code,month,'the site was not passed. Wait a minute and press Pass again.'),waits=seen.waits;
         if(waits)fail(`The Final Attendance Roster of ${SITE_NAMES[code]} for ${monthWords(month)} is no longer final: ${waits} is not marked final. The site is not passed. Send it back so that it is worked out again once the rosters are final, or pass it after they are marked final again.`,409);
+        if(rosterMoved(row.base?.rosterMark,seen.mark))fail(`The Final Attendance Roster of ${SITE_NAMES[code]} for ${monthWords(month)} was opened and marked final again after this site was worked out, so the differences sent may no longer be right. The site is not passed. Send it back so that it is worked out again.`,409);
         const saved=(await pool.query("UPDATE hr_salary_recon SET status='PASSED',passed_by=$3,passed_at=now() WHERE site_code=$1 AND month=$2 AND status='SENT' RETURNING *",[code,month,actor])).rows[0];
         if(!saved)fail('This site is not waiting for the RHR. Press Refresh.',409);
         await audit(actor,'PASS',{site:code,month});
