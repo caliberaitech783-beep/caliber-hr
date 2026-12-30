@@ -61,6 +61,9 @@ export default function SalaryReconciliation({grant}:{grant:string}){
    if(run.current===mine&&now&&!now.sites.find(site=>site.code===code)?.summary)setDetail(null);}
   finally{if(run.current===mine)setLoading('');}
  };
+ /* Refresh also tries again a site that did not open: its message asks for Refresh (sign in to Pulse-II, then Refresh),
+    and the old message must not stay on the screen as if the new try had failed too. */
+ const refresh=()=>{if(picked&&!detail&&!loading)void openSite(picked);else{if(!detail)setSiteError('');void readList(month);}};
  const changeMonth=(value:string)=>{run.current++;setMonth(value);setPicked('');setDetail(null);setSiteError('');setLoading('');void readList(value);};
  const act=async(body:Record<string,unknown>,done:string)=>{
   if(!detail)return;setBusy(String(body.key||body.action));setSiteError('');setNote('');
@@ -82,7 +85,7 @@ export default function SalaryReconciliation({grant}:{grant:string}){
    <p>Last month&apos;s paid people are matched with this month&apos;s roster. Every difference must have a reason before the new salary is made.
     {list&&<> {list.all?'You see every site.':'You see the sites of your login.'}</>}</p></div>
    <label>Month<select aria-label="Month" value={month} onChange={event=>changeMonth(event.target.value)}>{(list?.months||[]).map(one=><option key={one.key} value={one.key}>{one.label}</option>)}</select></label>
-   <button type="button" onClick={()=>void readList(month)}><RefreshCw aria-hidden="true" size={15}/> Refresh</button></div>
+   <button type="button" onClick={refresh}><RefreshCw aria-hidden="true" size={15}/> Refresh</button></div>
   {error&&<p className="sr-error" role="alert">{error}</p>}
   {list&&<>
    <div className="sr-sum">

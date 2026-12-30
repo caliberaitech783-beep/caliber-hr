@@ -83,3 +83,18 @@ it('a refusal that dropped the site\'s figures takes the old list off the screen
  await waitFor(()=>expect(screen.queryByText('Vanished')).toBeNull());
  expect(screen.getByText(/Not worked out yet/)).toBeTruthy();
 });
+
+it('Refresh tries again a site that did not open, so the sign-in message does not stay', async()=>{
+ const usual=vi.mocked(api).getMockImplementation()!;let signedIn=false;
+ vi.mocked(api).mockImplementation(async(g,path,method,body,wait)=>{
+  if(method!=='POST'&&String(path).includes('&site=')&&!signedIn)throw new Error('Open Pulse-II once and sign in, then come back and press Refresh.');
+  return usual(g,path,method,body,wait);
+ });
+ render(<SalaryReconciliation grant="g"/>);
+ fireEvent.click(await screen.findByText('Dhoptala OB 2nd'));
+ expect((await screen.findByRole('alert')).textContent).toContain('sign in');
+ signedIn=true;
+ fireEvent.click(screen.getByRole('button',{name:/^Refresh$/}));
+ expect(await screen.findByText('Vanished')).toBeTruthy();
+ expect(screen.queryByRole('alert')).toBeNull();
+});

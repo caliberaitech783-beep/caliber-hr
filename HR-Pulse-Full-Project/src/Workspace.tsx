@@ -155,8 +155,10 @@ export default function Workspace({session,initialConfig,logout,leaveOnly=false}
   const[talentNote,setTalentNote]=useState<TalentStep|null>(null);
   const[selection,setSelection]=useState<TrialSelection>(()=>workflow==='trial'?{...loadSelection(),employeeGroup:'OB / COAL'}:loadSelection()),trialVisible=showsTrialForm(selection);
   useEffect(()=>{if(employeeMenu==='Trial Form'&&!trialVisible)setEmployeeMenu('Employee Management');},[trialVisible]);const updateSelection=(next:TrialSelection)=>{setSelection(next);saveSelection(next);};
-  /* A CALIBER HR bot message opens Salary Hold with ?payrollMenu=Salary%20Hold#Payroll%20Management. */
-  const[payrollMenu,setPayrollMenu]=useState(()=>new URLSearchParams(window.location.search).get('payrollMenu')==='Salary Hold'?'Salary Hold':'Salary Scheme');
+  /* A link names the payroll page: ?payrollMenu=Salary%20Hold#Payroll%20Management (the CALIBER HR bot's Salary Hold, Loan,
+     Gratuity and Salary Increment messages, Salary Headcount Reconciliation). A name the login may not open, or that is
+     no payroll page, gives way to the first one it may (firstOpen below). */
+  const[payrollMenu,setPayrollMenu]=useState(()=>new URLSearchParams(window.location.search).get('payrollMenu')||'Salary Scheme');
   const[approvalMenu,setApprovalMenu]=useState<PmApprovalMenu>(()=>new URLSearchParams(window.location.search).get('employeeMenu')==='Probation Evaluation'?'Probation Approvals':'Trial Approvals');
   /* The approval the pop-up's Open full form asked for: Employee Verify opens its review form (owner, 28 Dec 2026). */
   const[verifyId,setVerifyId]=useState('');const verifyOpened=useCallback(()=>setVerifyId(''),[]);
