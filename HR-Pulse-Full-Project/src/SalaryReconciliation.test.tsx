@@ -98,3 +98,20 @@ it('Refresh tries again a site that did not open, so the sign-in message does no
  expect(await screen.findByText('Vanished')).toBeTruthy();
  expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('Send to RHR refused for a roster not final takes the old list off the screen', async()=>{
+ answered='notDone';
+ render(<SalaryReconciliation grant="g"/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Dhoptala OB 2nd'}));
+ expect(await screen.findByText('Vanished')).toBeTruthy();
+ const usual=vi.mocked(api).getMockImplementation()!;
+ vi.mocked(api).mockImplementation(async(g,path,method,body,wait)=>{
+  if(method==='POST')throw new Error('The Final Attendance Roster of Dhoptala OB 2nd for Dec 2026 is not final yet: Roster 2 (other staff) is not marked final.');
+  const got=await usual(g,path,method,body,wait) as {sites?:{summary:unknown}[]};
+  if(got.sites)got.sites[0].summary=null;
+  return got;
+ });
+ fireEvent.click(screen.getByRole('button',{name:/Send to RHR/}));
+ expect((await screen.findByRole('alert')).textContent).toContain('is not final yet');
+ await waitFor(()=>expect(screen.queryByText('Vanished')).toBeNull());
+});

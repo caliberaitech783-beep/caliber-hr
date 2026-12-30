@@ -68,7 +68,9 @@ export default function SalaryReconciliation({grant}:{grant:string}){
  const act=async(body:Record<string,unknown>,done:string)=>{
   if(!detail)return;setBusy(String(body.key||body.action));setSiteError('');setNote('');
   try{const got=await api<Detail>(grant,'salary-reconciliation','POST',{site:detail.code,month:detail.month,...body});setDetail(got);setNote(done);setBackReason('');void readList(detail.month);}
-  catch(problem){setSiteError(message(problem));}
+  catch(problem){setSiteError(message(problem));
+   /* Send refused because a roster is no longer final: the server dropped the figures, so the old lines go too. */
+   const now=await readList(detail.month);if(now&&!now.sites.find(site=>site.code===detail.code)?.summary)setDetail(null);}
   finally{setBusy('');}
  };
  const choose=(line:Line,choice:string)=>{
