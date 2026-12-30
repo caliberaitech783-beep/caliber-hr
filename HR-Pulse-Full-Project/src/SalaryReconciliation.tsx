@@ -53,7 +53,12 @@ export default function SalaryReconciliation({grant}:{grant:string}){
   const mine=++run.current;setPicked(code);setSiteError('');setNote('');setLoading(code);if(detail?.code!==code)setDetail(null);
   try{const got=await api<Detail>(grant,`salary-reconciliation?month=${asked}&site=${encodeURIComponent(code)}${fresh?'&fresh=1':''}`,'GET',undefined,90000);
    if(run.current!==mine)return;setDetail(got);setRemarks({});setOther({});void readList(asked);}
-  catch(problem){if(run.current===mine)setSiteError(message(problem));}
+  catch(problem){
+   if(run.current!==mine)return;setSiteError(message(problem));
+   /* A refusal may have dropped the site's kept figures on the server (a roster not final): the list says so, and the
+      old lines must not stay on screen under the red message. */
+   const now=await readList(asked);
+   if(run.current===mine&&now&&!now.sites.find(site=>site.code===code)?.summary)setDetail(null);}
   finally{if(run.current===mine)setLoading('');}
  };
  const changeMonth=(value:string)=>{run.current++;setMonth(value);setPicked('');setDetail(null);setSiteError('');setLoading('');void readList(value);};
