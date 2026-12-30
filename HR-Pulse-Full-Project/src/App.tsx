@@ -2,7 +2,7 @@ import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {api,pulse,clearSession,savedSession,type Session,type HRConfig} from './api';
 import HrLogin from './HrLogin';
 import {inPulseII} from './hr-paths';
-import {cleanSsoAddress,finishPulseSignIn,isCaliberOneSignOut,markSignedOut,pulseSignInUrl,ssoAllowed,ssoStep,startAsked,type SsoStep} from './pulse-sso';
+import {ELSEWHERE_NOTICE,cleanSsoAddress,finishPulseSignIn,isCaliberOneSignOut,markSignedOut,pulseSignInUrl,ssoAllowed,ssoStep,startAsked,type SsoStep} from './pulse-sso';
 
 const loadWorkspace=()=>import('./Workspace');
 const Workspace=lazy(loadWorkspace);
@@ -24,7 +24,7 @@ export const temporaryStartupError=(message:string)=>/could not be reached|took 
 export default function App(){
   const[session,setSession]=useState(savedSession);
   const[sso,setSso]=useState<SsoStep>(()=>savedSession()?.grant?{kind:'form'}:ssoStep(ssoPlace(),sessionStorage));
-  const[ssoNotice,setSsoNotice]=useState(()=>sso.kind==='form'&&sso.reason==='noaccess'?'HR access is not assigned to your Pulse account.':'');
+  const[ssoNotice,setSsoNotice]=useState(()=>sso.kind==='form'&&sso.reason==='noaccess'?'HR access is not assigned to your Pulse account.':sso.kind==='form'&&sso.reason==='elsewhere'?ELSEWHERE_NOTICE:'');
   const[config,setConfig]=useState<HRConfig>();
   const[error,setError]=useState('');
   const[reconnecting,setReconnecting]=useState('');
