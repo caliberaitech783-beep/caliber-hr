@@ -1,3 +1,4 @@
+import EmployeeVerify,{type Rejection} from './EmployeeVerify';
 import {siteDisplayName} from './siteNames';
 import RequestEmployeePicker from './RequestEmployeePicker';
 import {downloadExcel,excelAccept,readExcelImport} from './excelFiles';
@@ -224,7 +225,7 @@ type ApprovalStep={stage:number;label:string;approvers:string[];otp?:boolean;otp
 
 const stepsFor=(a:Approval):ApprovalStep[]=>a.approval_steps?.length?a.approval_steps:a.approvers.map(actor=>({stage:1,label:'Approval',approvers:[actor]}));
 
-type Approval={created_at?:string;trial_number?:string;telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation?:string;id:string;code:string;name:string;kind:string;data:Record<string,unknown>;state:string;stage:number;approvers:string[];requested_by:string;version:number;history:{actor:string;stage:number;decision:string;comments:string;at:string}[]};
+export type Approval={rejections?:Rejection[];updated_at?:string;created_at?:string;trial_number?:string;telegram_flow?:boolean;approval_steps?:ApprovalStep[];designation?:string;id:string;code:string;name:string;kind:string;data:Record<string,unknown>;state:string;stage:number;approvers:string[];requested_by:string;version:number;history:{actor:string;stage:number;decision:string;comments:string;at:string}[]};
 
 const approvalModule=(kind:string)=>kind==='employees'?'Employee':kind==='employeeTransfers'?'Employee transfer':kind==='leaveEncashments'?'Encashment':kind==='outDutyRequests'?'Out duty':kind==='gatePasses'?'Gate pass':'Leave';
 const submissionDate=(timestamp?:string)=>timestamp?new Date(timestamp).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
@@ -255,17 +256,19 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
   /** the approval whose review form opens by itself once the list is read (the approvals pop-up's Open full form) */
   openId?:string;onOpened?:()=>void}){
 
+  const verify=kind==='employees'&&!completed;
+  const [verifyTab,setVerifyTab]=useState<'PENDING'|'REJECTED'>('PENDING');
   const[localReviewChanged,setLocalReviewChanged]=useState(false);
   const[chargeEmployeeId,setChargeEmployeeId]=useState(''),[chargeEmployees,setChargeEmployees]=useState<Lookup[]>([]);
   const[rows,setRows]=useState<Approval[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[selected,setSelected]=useState<Approval|null>(null),[letter,setLetter]=useState<{employee:Approval;kind:EmployeeLetterKind;serial:number}|null>(null),[comments,setComments]=useState(''),[busy,setBusy]=useState(false);
 
-  async function load(){setLoading(true);try{const result=await api<Approval[]>(grant,kind==='employees'?(completed?'approvals/completed-employees':completed===false?'approvals/employees':'approvals'):'approvals');const list=result.filter(row=>(!kind||row.kind===kind)&&(completed===undefined||(completed?row.state==='APPROVED':row.state!=='APPROVED')));setRows(list);setError('');return list;}catch(e){setError((e as Error).message);return null;}finally{setLoading(false);}}
+  async function load(){setLoading(true);try{const result=await api<Approval[]>(grant,kind==='employees'?(completed?'approvals/completed-employees':'approvals/employees'):'approvals');const list=result.filter(row=>(!kind||row.kind===kind)&&(completed===undefined||(completed?row.state==='APPROVED':row.state!=='APPROVED')));setRows(list);setError('');return list;}catch(e){setError((e as Error).message);return null;}finally{setLoading(false);}}
 
   useEffect(()=>{setSelected(null);if(!openId)void load();},[grant,kind,completed]);
   /* Open full form of the approvals pop-up (owner, 28 Dec 2026): the list is read afresh and that employee's review form opens by itself. */
   useEffect(()=>{if(!openId)return;let live=true;
     void load().then(list=>{if(!live)return;const row=list?.find(item=>item.id===openId);
-      if(row){setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}
+      if(row){setVerifyTab(row.state==='REJECTED'?'REJECTED':'PENDING');setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}
       else if(list)notice('That form is no longer waiting here. It may have been approved, rejected or resubmitted meanwhile.');
       onOpened?.();});
     return()=>{live=false;};},[openId]);
@@ -287,7 +290,7 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
 
   /* Only the submitter may correct pending or rejected joining forms. */
   const canResubmit=!!selected&&selected.kind==='employees'&&selected.requested_by===actor&&['PENDING','REJECTED'].includes(selected.state);
-  async function resubmitEmployee(changes:Record<string,string>){if(!selected)return;setBusy(true);setError('');try{const r=await api<{changed:string[]}>(grant,`approvals/${selected.id}/resubmit`,'POST',{version:selected.version,officeData:changes});const name=`${selected.code} · ${selected.name}`;setSelected(null);notice(`${name} resubmitted${r?.changed?.length?` with ${r.changed.length} changed detail${r.changed.length>1?'s':''}`:''}. It is back with the first approver.`);await load();}finally{setBusy(false);}}
+  async function resubmitEmployee(changes:Record<string,string>){if(!selected)return;setBusy(true);setError('');try{const r=await api<{changed:string[]}>(grant,`approvals/${selected.id}/resubmit`,'POST',{version:selected.version,officeData:changes});const name=`${selected.code} · ${selected.name}`;setSelected(null);notice(`${name} resubmitted${r?.changed?.length?` with ${r.changed.length} changed detail${r.changed.length>1?'s':''}`:''}. It is back with the first approver.`);setVerifyTab('PENDING');await load();}finally{setBusy(false);}}
   const canDecide=!!selected&&!(selected.kind==='employees'&&localReviewChanged)&&stepsFor(selected)[selected.stage]?.approvers.includes(actor)&&selected.requested_by!==actor;
 
   const employeeApprovals=kind==='employees';
@@ -296,11 +299,14 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
   const lineKind:ListKind|''=kind==='leaveRequests'||kind==='outDutyRequests'||kind==='gatePasses'?kind:'';
   return <section className={employeeApprovals?'data-card employee-approvals':'data-card'}>
     <div className="data-heading">
-      <div><h2>{completed?'Completed employee forms':employeeApprovals?'Employee Verify':transferApprovals?'Transfer approvals':lineKind==='leaveRequests'?'Leave approvals':lineKind==='outDutyRequests'?'OD approvals':lineKind==='gatePasses'?'Gate pass approvals':'Your approval inbox'}</h2><p>{completed&&kind==='employees'?'Every fully approved employee in your sites, whoever submitted or approved the form.':'Requests assigned to you or submitted by you. Latest 200 requests.'}</p></div>
+      <div><h2>{completed?'Completed employee forms':employeeApprovals?'Employee Verify':transferApprovals?'Transfer approvals':lineKind==='leaveRequests'?'Leave approvals':lineKind==='outDutyRequests'?'OD approvals':lineKind==='gatePasses'?'Gate pass approvals':'Your approval inbox'}</h2><p>{completed&&kind==='employees'?'Every fully approved employee in your sites, whoever submitted or approved the form.':verify?'Employee forms you can access, grouped by current status.':'Requests assigned to you or submitted by you. Latest 200 requests.'}</p></div>
       <button onClick={()=>void load()} disabled={loading}><RefreshCw/>Refresh</button>
     </div>
     <ErrorBox message={error}/>
-    {loading?<p role="status">Loading approvals…</p>:rows.length&&lineKind?<ApprovalList kind={lineKind} rows={rows} actor={actor} grant={grant} notice={notice} done={async()=>{await load();}} onReview={row=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}/>:rows.length?(
+    {verify?<EmployeeVerify rows={rows} actor={actor} loading={loading} tab={verifyTab} changeTab={setVerifyTab}
+      site={approvalSite} date={submissionDate} stage={approvalStage} designation={row=>approvalDesignation(row,false)}
+      review={row=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}/>:
+    loading?<p role="status">Loading approvals…</p>:rows.length&&lineKind?<ApprovalList kind={lineKind} rows={rows} actor={actor} grant={grant} notice={notice} done={async()=>{await load();}} onReview={row=>{setLocalReviewChanged(false);setSelected(row);setComments('');setError('');}}/>:rows.length?(
       <div className="table-scroll" role="region" aria-label={completed?'Completed employee forms':'Approval requests'} tabIndex={0}>
         <table className={completed?'approval-table completed-approval-table':transferApprovals?'approval-table transfer-approval-table':'approval-table'}>
           <thead><tr>
@@ -339,6 +345,11 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
         <button aria-label="Close review" disabled={busy} onClick={()=>setSelected(null)}><X/></button>
       </div>
       <div className="approval-review-body">
+        {verify&&!!selected.rejections?.length&&<details className="verify-history" open={selected.state==='REJECTED'}>
+          <summary>Rejection history ({selected.rejections.length})</summary>
+          {selected.rejections.map((h,i)=><div key={i}><strong>{h.comments||'Reason not recorded'}</strong>
+            <div>{h.name||h.actor} · {h.designation||h.step||'Stage '+h.stage} · {submissionDate(h.at)} IST</div></div>)}
+        </details>}
         {selected.kind==='employees'?<LocalEmployeeReviewForm key={selected.id+selected.state} readOnly={!canResubmit} submitted={selected.state!=='APPROVED'} owner={actor} record={{id:selected.id,code:selected.code,name:selected.name,data:selected.data}} onChange={setLocalReviewChanged} resubmit={canResubmit?resubmitEmployee:undefined}/>:<ReviewFields data={selected.data}/>}
         <div className="approval-history">
           <h3>Decision history</h3>

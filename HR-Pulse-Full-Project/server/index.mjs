@@ -1,6 +1,7 @@
 import {seedTelegram,deliverTelegram,registerTrialWebhook,registerJoiningWebhook,registerNagpurWebhook,registerBotWebhook,workflowChatIds} from './telegram.mjs';
 import {seedQuestionLibrary} from './question-library.mjs';
 import {seedAssets,assetReminders,issueJoiningAssets} from './assets.mjs';
+import {linkJoinedTrials} from './trial-joining.mjs';
 import {registerTripBatchWebhook} from './trip-batch-bot.mjs';
 import pg from 'pg';
 import { DefaultAzureCredential } from '@azure/identity';
@@ -135,6 +136,9 @@ await refreshAssetReminders();
 const assetReminderTimer=setInterval(refreshAssetReminders,60*60*1000);assetReminderTimer.unref();
 // The joining form's Assets step: an employee made Active gets the assets chosen there, once (assets.mjs), every minute.
 let joiningAssetsGiving=false;const joiningAssetTimer=setInterval(async()=>{if(joiningAssetsGiving)return;joiningAssetsGiving=true;try{await issueJoiningAssets(pool);}catch{console.error('Joining assets failed');}finally{joiningAssetsGiving=false;}},60*1000);joiningAssetTimer.unref();
+// A cleared trial candidate who joined through the normal joining form is linked to the trial by Aadhaar (trial-joining.mjs), every minute.
+let trialsLinking=false;const linkTrials=async()=>{if(trialsLinking)return;trialsLinking=true;try{await linkJoinedTrials(pool);}catch{console.error('Linking joined trial candidates failed');}finally{trialsLinking=false;}};
+void linkTrials();const trialLinkTimer=setInterval(linkTrials,60*1000);trialLinkTimer.unref();
 if(process.env.HR_VERIFY_DATABASE==='true')await verifyDatabase(pool);
 // HR's own copy of the roster, salary and other income records (roster-copy.mjs), refreshed every hour from Pulse-II.
 // On a connection of its own: the API's pool gives up after a few seconds.

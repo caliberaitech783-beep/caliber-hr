@@ -47,7 +47,7 @@ it('opens the full trial workflow directly from the Trial Form menu',async()=>{
  expect(screen.getByRole('button',{name:'Upload Front Driving License Image'})).toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Upload Back Driving License Image'})).toBeInTheDocument();
  expect(Array.from(preview?.querySelectorAll('#tabs button')??[],button=>button.getAttribute('data-tab')))
-  .toEqual(['aadhaar','hr','trainer','approve','overview']);
+  .toEqual(['aadhaar','hr','trainer','approve','overview','cleared']);
  for(const tab of ['hr','trainer','approve','overview']){
   fireEvent.click(preview!.querySelector(`[data-tab="${tab}"]`)!);
   expect(stages).not.toHaveAttribute('hidden');
@@ -94,8 +94,11 @@ it('finds candidates saved under the original sign-in and current HR account key
  const preview=container.querySelector('[aria-label="Trial workflow local preview"]')!.shadowRoot!;
  await waitFor(()=>expect(preview.querySelector('#v-aadhaar')).not.toHaveAttribute('hidden'));
  fireEvent.click(preview.querySelector('[data-tab="overview"]')!);
- expect(preview.querySelector('#ovList')).toHaveTextContent(trial.name);
+ expect(preview.querySelector('#ovList')).not.toHaveTextContent(trial.name);   // cleared by the Directors: on the Cleared tab
  expect(preview.querySelector('#ovList')).toHaveTextContent(failed.name);
+ fireEvent.click(preview.querySelector('[data-tab="cleared"]')!);
+ expect(preview.querySelector('#ovList')).toHaveTextContent(trial.name);
+ expect(preview.querySelector('#ovList')).not.toHaveTextContent(failed.name);
  expect(preview.querySelector('#ovList')).not.toHaveTextContent(other.name);
  expect(preview.querySelectorAll('#ovList [data-open="passed"]')).toHaveLength(1);
  fireEvent.click(preview.querySelector('[data-stage="done"]')!);

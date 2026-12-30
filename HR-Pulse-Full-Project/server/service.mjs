@@ -214,7 +214,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     await followLines();
     const sites=locations?locations.ids:await siteIds(pool,profile),params=mine?[profile.actor,sites]:[sites];
     const where=[mine?'(a.approvers ? $1 OR a.requested_by=$1)':'',filter,locations?"r.status<>'DRAFT'":'',scopeSql('r',mine?'$2':'$1')].filter(Boolean).join(' AND ');
-    return (await pool.query("SELECT a.*,r.kind,a.record_snapshot->>'code' AS code,a.record_snapshot->>'name' AS name,a.record_snapshot->'data' AS data,(a.record_snapshot ? 'telegramFlow') AS telegram_flow,COALESCE(a.record_snapshot->'data'->'officeData'->>'Designation *',a.record_snapshot->'data'->>'designationTitle',(SELECT d.name FROM hr_records d WHERE d.kind='designations' AND d.id::text=a.record_snapshot->'data'->>'designationId')) AS designation FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE "+where+" ORDER BY a.created_at DESC"+(locations?"":" LIMIT "+Number(limit)),params)).rows;
+    return (await pool.query("SELECT a.*,r.kind,a.record_snapshot->>'code' AS code,a.record_snapshot->>'name' AS name,a.record_snapshot->'data' AS data,(a.record_snapshot ? 'telegramFlow') AS telegram_flow,COALESCE(a.record_snapshot->'data'->'officeData'->>'Designation *',a.record_snapshot->'data'->>'designationTitle',(SELECT d.name FROM hr_records d WHERE d.kind='designations' AND d.id::text=a.record_snapshot->'data'->>'designationId')) AS designation FROM hr_approvals a JOIN hr_records r ON r.id=a.record_id WHERE "+where+" ORDER BY a.created_at DESC"+(locations||limit===null?"":" LIMIT "+Number(limit)),params)).rows;
   };
   const audit = (db,actor,action,kind,id,detail={}) => db.query('INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,$3,$4,$5)',[actor,action,kind,id,detail]);
   async function transaction(fn) {
@@ -874,7 +874,36 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     async employeeApprovals(profile) {
       const shared=joiningReader(profile);
       const locations=shared?await formLocations(pool,profile):undefined;
-      return approvalRows(profile,{mine:!shared,locations,filter:"r.kind='employees' AND a.state IN ('PENDING','REJECTED')",limit:200});
+      // Filter by the caller's sites and assignment before loading any earlier decisions.
+      const rows=await approvalRows(profile,{mine:!shared,locations,filter:"r.kind='employees' AND a.state IN ('PENDING','REJECTED')",limit:null});
+      const ids=[...new Set(rows.map(row=>row.record_id).filter(Boolean))];
+      if(!ids.length)return rows;
+      const prior=await pool.query(
+        "SELECT record_id,approval_steps,history FROM hr_approvals WHERE state='RESUBMITTED' AND record_id=ANY($1::uuid[])"+
+        (shared?"":" AND (approvers ? $2 OR requested_by=$2)")+" ORDER BY created_at DESC,id DESC",
+        shared?[ids]:[ids,profile.actor]);
+      const rejections=row=>(row.history||[]).filter(h=>h.decision==='REJECTED').map(h=>({
+        actor:h.actor, name:h.name, designation:h.designation, stage:h.stage, at:h.at, comments:h.comments,
+        step:row.approval_steps?.[h.stage-1]?.label
+      }));
+      const previous=new Map();
+      for(const row of prior.rows){
+        if(!previous.has(row.record_id))previous.set(row.record_id,[]);
+        previous.get(row.record_id).push(...rejections(row));
+      }
+      const result=rows.map(row=>({...row,rejections:[...rejections(row),...(previous.get(row.record_id)||[])]}));
+      const actors=[...new Set(result.flatMap(row=>row.rejections.map(h=>h.actor)).filter(Boolean))];
+      if(actors.length){
+        const directory=await pool.query("SELECT actor,name,role FROM hr_task_people WHERE actor=ANY($1::text[])",[actors])
+          .catch(error=>{if(error.code==='42P01')return {rows:[]};throw error;});
+        const people=new Map(directory.rows.map(user=>[user.actor,user]));
+        for(const row of result)for(const h of row.rejections){
+          const user=people.get(h.actor);
+          if(!h.name||h.name===h.actor)h.name=user?.name||h.actor;
+          h.designation ||= h.step||user?.role||'';
+        }
+      }
+      return result;
     },
     /* Completed Form: every fully approved employee in the user's Pulse sites, whoever submitted or approved it
        (owner, 21 Nov 2026). */
@@ -1027,7 +1056,9 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         }
         const stage=next.stage;
         const state=next.state;
-        const history=[...approval.history,{actor:profile.actor,stage:approval.stage+1,decision:input.decision,comments,at:new Date().toISOString()}];
+        const rejection=record.kind==='employees'&&input.decision==='REJECTED'
+          ?{name:profile.name||profile.actor,designation:profile.designation||approvalSteps(approval)[approval.stage]?.label||profile.assignedRole||''}:{};
+        const history=[...approval.history,{actor:profile.actor,...rejection,stage:approval.stage+1,decision:input.decision,comments,at:new Date().toISOString()}];
         await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[stage,state,JSON.stringify(history),id]);
         if(state!=='PENDING')await db.query('UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3',[state==='APPROVED'&&['employees','holidays'].includes(record.kind)?'ACTIVE':state,profile.actor,record.id]);
         if(state==='APPROVED'&&record.kind==='employeeTransfers')await applyTransfer(db,record,profile.actor);
