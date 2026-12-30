@@ -138,13 +138,31 @@ test('fresh database migration and 10,000-employee register stay within the API 
       ['NCL-DUDE','0',{employeeId:'',department:'0',designation:'0',contact:'0',...source('DUDHICHUA EAST OB / SOFTWARE DATA / row 1212')},false],
       ['NCL-DUDE','Former',source('DUDHICHUA EAST OB / LEFT EMPLOYEE / row 10'),false],
       ['NCL-DUDE','Mixed',{sources:[{label:'DUDHICHUA EAST OB / LEFT EMPLOYEE / row 10'},{label:'Current workbook'}]},true],
-      ['WCL-GAURI','Joining only',source('GOURI POUNI OB 2ND / Joining Form / row 10'),false],
+      // Shown since 30 Dec 2026: such a person punches on the site's machines and HR must be able to open the line.
+      ['WCL-GAURI','Joining only',source('GOURI POUNI OB 2ND / Joining Form / row 10'),true],
       ['WCL-GAURI','Current',{sources:[]},true],
     ]){
       const result=await pool.query('SELECT hr_employee_register_visible($1,$2,$3::jsonb) AS visible',[site,name,JSON.stringify(data)]);
       assert.equal(result.rows[0].visible,visible);
     }
+    const indexOid=async()=>(await pool.query("SELECT to_regclass('hr_employee_register_visible_number')::oid AS oid")).rows[0].oid;
+    const indexBefore=await indexOid();
     await ensureEmployeeRegisterQuery(pool); // Ordinary restart keeps the index.
+    assert.equal(await indexOid(),indexBefore);
+    // A database that still holds an older rule (the Gauri Pauni Joining Form lines hidden, up to 30 Dec 2026):
+    // the next start replaces the rule and rebuilds the index, which kept the entries of the old rule.
+    await pool.query(`CREATE OR REPLACE FUNCTION hr_employee_register_visible(site_code text,name text,data jsonb) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE
+      AS $old$ SELECT NOT (site_code='WCL-GAURI' AND EXISTS (SELECT 1 FROM jsonb_array_elements(data->'sources') AS source
+        HAVING bool_and(COALESCE(source->>'label','') ~ '^GOURI POUNI OB 2ND / Joining Form / row [0-9]+$'))) $old$`);
+    const joiningOnly=['WCL-GAURI','Joining only',JSON.stringify(source('GOURI POUNI OB 2ND / Joining Form / row 10'))];
+    const shown=async()=>(await pool.query('SELECT hr_employee_register_visible($1,$2,$3::jsonb) AS visible',joiningOnly)).rows[0].visible;
+    assert.equal(await shown(),false);
+    await ensureEmployeeRegisterQuery(pool);
+    assert.equal(await shown(),true);
+    assert.notEqual(await indexOid(),indexBefore);
+    const rebuilt=await indexOid();
+    await ensureEmployeeRegisterQuery(pool);
+    assert.equal(await indexOid(),rebuilt);
     const checked=await verifyEmployeeRegisterQuery(pool);
     assert.equal(checked.status,'ok');
     await pool.query(`ALTER TABLE hr_employee_master_register ADD COLUMN IF NOT EXISTS version integer DEFAULT 1,
