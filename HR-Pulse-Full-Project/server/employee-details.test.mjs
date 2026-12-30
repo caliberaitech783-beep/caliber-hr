@@ -72,3 +72,14 @@ test('A-Form No. is optional for site joining',async()=>{
  const {missingJoiningField}=await import('./joining-required.mjs');
  assert.notEqual(missingJoiningField({'Joining Category *':'WCL','A-Form No.':''}),'A-Form No.');
 });
+
+// Owner, 29 Dec 2026: the designation of a joined employee is changed only on the HR Analytics employee form, with the RHR's OTP.
+test('Update Existing Employee no longer changes the designation; its other boxes are saved as before',async()=>{
+ const {service,record,calls}=fixture();
+ record.data.officeData['Designation *']='Executive';
+ await assert.rejects(service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{'Designation *':'Senior Executive',Qualification:'B.Tech'}}),error=>error.status===409&&/Designation is locked here.*RHR's OTP/.test(error.message));
+ await assert.rejects(service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{'Designation *':''}}),/Designation is required/);
+ assert.ok(!calls.some(call=>call.sql.startsWith('UPDATE hr_records')),'nothing is written, the other box of that save neither');
+ const saved=await service.updateEmployeeDetails(profile,employeeId,{version:4,officeData:{Qualification:'B.Tech'}});
+ assert.equal(saved.data.officeData.Qualification,'B.Tech');
+});

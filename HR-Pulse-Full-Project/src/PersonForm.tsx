@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {ChevronsRight,FilePenLine,IdCard,ListPlus,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
+import {ChevronsRight,FilePenLine,IdCard,ListPlus,Lock,Pencil,RefreshCw,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import {departmentStructureFor} from './joiningDepartments';
 import {hasReferenceType,placeholder,fieldProblem,pairProblems,PAIRED_FIELDS} from '../server/person-form-fields.mjs';
@@ -15,8 +15,8 @@ import PersonScans,{type ScanCount} from './PersonScans';
 type Values=Record<string,string>;
 type Status={status:string;absent:number;lastPresent:string;note:string};
 export type OtpBatch={id:string;step?:'SITE'|'RHR';sentTo:string[];count:number;requestedBy:string;expires:string;triesLeft:number;mine:boolean};
-type Waiting={correction?:string;id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Values;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
-type View={approved?:boolean;draft?:Values;staleDraft?:boolean;person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
+type Waiting={designation?:{from:string;to:string;reason:string}|null;correction?:string;id:string;stage?:'SITE'|'RHR'|'BACK';mayReject?:boolean;mayEdit?:boolean;fields:string[];values:Values;requestedBy:string;at:string;note:string;batch:OtpBatch|null};
+type View={designationLocked?:boolean;approved?:boolean;draft?:Values;staleDraft?:boolean;person:{id:string;code:string;name:string;site:string;gone:boolean;source:string};values:Values;line:number|null;form:number|null;referenceTypes:string[];residentTypes?:string[];workingHours?:string[];mandatory?:string[];lists?:Record<string,string[]>;today:string;rhr?:string[];siteHr?:string|null;waiting?:Waiting|null;licence?:{dlNo:string;dlTillLabel:string;expired:boolean}|null};
 type Kept={waiting:true;id:string;stage?:'SITE'|'RHR';siteHr?:string|null;code:string;name:string;fields:string[];rhr:string[];batch?:OtpBatch;notSent?:string};
 export type OtpResult={saved:{code:string;name:string}[];refused:{code:string;name:string;reason:string}[]};
 /** The clock time an OTP is valid till, in India. */
@@ -52,6 +52,10 @@ const BLOCKS:{title:string;fields:Box[]}[]=[
     ['refType','Reference type',{list:'refType'}],['refName','Reference name',{max:80,hint:'Name, and Employee ID if an employee'}]]},
 ];
 const DUP=['aadhaar','uan','accountNo','mobile'];
+/* Owner, 29 Dec 2026 (docs/Designation-Change-RHR-OTP-Preview.html, "Build all ten"): the Designation of an employee who has a
+   joining form is locked. It is changed only through Change designation: a designation of the department master and a reason;
+   alone, it goes straight to the RHR for his OTP. The server asks for the reason too (person-form.mjs). */
+export const DESIGNATION_REASONS=['Promotion','Wrong designation on the joining form','Change of work'],OTHER_REASON='Other (type it)';
 const BOXES=BLOCKS.flatMap(block=>block.fields.filter((box):box is [Field,string,Opt]=>box.length===3));
 const DATED=new Set(BOXES.filter(box=>box[2].date).map(box=>box[0]));
 const said=(field:Field,value:string)=>DATED.has(field)&&/^\d{4}-\d{2}-\d{2}$/.test(value)?`${value.slice(8)}-${value.slice(5,7)}-${value.slice(0,4)}`:value;
@@ -82,6 +86,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const kept=useRef(draft),tell=useRef(onDraft);kept.current=draft;tell.current=onDraft;
   const [dups,setDups]=useState<Record<string,Dup>>({}),[onlyMissing,setOnlyMissing]=useState(false),blockAt=useRef<Record<string,HTMLElement|null>>({});
   const [reason,setReason]=useState(''),[backing,setBacking]=useState(false),[editing,setEditing]=useState(false);
+  const [desOpen,setDesOpen]=useState(false),[desWhy,setDesWhy]=useState(''),[desText,setDesText]=useState('');
   /* 29 Dec 2026: the Aadhaar card scan and, for a driver or operator, the driving licence scan (PersonScans.tsx). Mandatory: counted
      and listed with the boxes, and Send OTP is off until they are on record (the server refuses it too). null: not read yet. */
   const [scans,setScans]=useState<ScanCount|null>(null);
@@ -91,8 +96,9 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     api<Status>(grant,'person-form?status=1&person='+encodeURIComponent(person)).then(out=>{if(live&&out&&typeof out.status==='string')setStatus(out);}).catch(()=>{if(live)setStatus({status:'Not known',absent:0,lastPresent:'',note:'The attendance could not be read just now.'});});
     return()=>{live=false;};},[grant,person,again]);
   useEffect(()=>{
-    let live=true;setBusy('load');setScans(null);setProblem('');setView(null);setTyped(null);setEditing(false);
-    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(out.draft||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');
+    let live=true;setBusy('load');setScans(null);setProblem('');setView(null);setTyped(null);setEditing(false);setDesOpen(false);setDesWhy('');setDesText('');
+    api<View>(grant,'person-form?person='+encodeURIComponent(person)).then(out=>{if(!live)return;const values={...EMPTY,...out.values};
+      {const why=out.waiting?.designation?.reason||'';if(why){setDesWhy(DESIGNATION_REASONS.includes(why)?why:OTHER_REASON);setDesText(DESIGNATION_REASONS.includes(why)?'':why);}}setView({...out,values});setTyped({...values,...(out.waiting?.values||{}),...(out.draft||{}),...(!out.waiting||out.waiting.stage==='BACK'?kept.current||{}:{})});setOtp('');
       if(out.draft&&out.waiting?.mayEdit)setEditing(true);
       if(editNext.person===person){editNext.person='';setEditing(Boolean(out.waiting?.mayEdit));}})
       .catch(error=>{if(live)setProblem((error as Error).message);}).finally(()=>{if(live)setBusy('');});
@@ -105,8 +111,14 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   };},[view,typed,changed]);
   const set=(field:Field,value:string)=>setTyped(current=>current?{...current,[field]:value}:current);
   const rhr=view?.rhr?.join(' / ')||'the RHR',wait=view?.waiting||null,sentBack=wait?.stage==='BACK';
+  /* The locked designation of a joined employee: its change, the master's spelling of it, the reason, and what still stops it. */
+  const lockedDes=Boolean(view?.designationLocked),desChanged=lockedDes&&changed.includes('designation');
+  const desMaster=DESIGNATIONS.find(one=>one.toLowerCase()===(typed?.designation||'').trim().toLowerCase())||'';
+  const desReason=(desWhy===OTHER_REASON?desText:desWhy).trim().replace(/\s+/g,' ');
+  /* A change of the designation alone needs only the RHR's OTP. */
+  const direct=desChanged&&changed.length===1;
   /* Who gives the OTPs of this login's change: the Site HR first for the site's HR team, then the RHR. */
-  const chain=view?.siteHr?`the Site HR's OTP (${view.siteHr}), then the RHR's (${rhr})`:`the OTP of ${rhr}`;
+  const chain=view?.siteHr&&!direct?`the Site HR's OTP (${view.siteHr}), then the RHR's (${rhr})`:`the OTP of ${rhr}`;
   /* The form's two buttons: keep the change in the waiting list, or keep it and ask its OTP at once. Nothing is saved yet. */
   async function keep(send:boolean):Promise<string>{
     if(!view||!typed||off||blocked)return '';
@@ -114,7 +126,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     if(!changed.length){setProblem('Make a change before saving.');return '';}
     setBusy(send?'send':'keep');
     try{
-      const out=await api<Kept>(grant,'person-form','POST',{person,line:view.line,form:view.form,fields:Object.fromEntries(changed.map(field=>[field,typed[field].trim()])),...(send?{send:true}:{})},60_000);
+      const out=await api<Kept>(grant,'person-form','POST',{person,line:view.line,form:view.form,fields:Object.fromEntries(changed.map(field=>[field,field==='designation'&&desChanged?desMaster:typed[field].trim()])),...(desChanged?{designationReason:desReason}:{}),...(send?{send:true}:{})},60_000);
       const what=`${out.fields.join(', ')} of ${out.code} ${out.name}`;
       return (out.batch?`${out.batch.step==='SITE'?'1st OTP (Site HR) sent to':'OTP sent to'} ${out.batch.sentTo.join(' / ')} on Telegram for ${what}. Enter it below; nothing is saved until ${out.batch.step==='SITE'?'the RHR\'s OTP after it':'then'}.`
         :`Kept in the waiting list: ${what}. Nothing is saved until ${out.siteHr?`the Site HR's OTP (${out.siteHr}) and then the RHR's (${out.rhr.join(' / ')})`:`the OTP of ${out.rhr.join(' / ')}`}.${out.notSent?' '+out.notSent:''}`);
@@ -129,6 +141,8 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const reload=()=>setAgain(count=>count+1);
   /* Owner, 25 Dec 2026: a kept change is edited before its OTP is asked (Edit details); never once an OTP was given. */
   const edit=editing&&Boolean(wait?.mayEdit),open=!wait||sentBack||edit;
+  /* Asked only while the boxes are open: a change kept before this rule still gets its OTP. */
+  const desStop=desChanged&&open?(!desMaster?'Choose the new designation from the department master.':desReason.length<5?'Give the reason for the designation change (5 letters at least).':''):'';
   const stopEdit=()=>{setEditing(false);setProblem('');if(view)setTyped({...view.values,...(wait?.values||{})});};
   const off=Boolean(busy)||Boolean(view?.person.gone)||!open;
   const noBank=view&&!(view.values.accountNo&&view.values.ifscCode);
@@ -175,7 +189,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   const ready=Boolean(view&&typed&&scans),doneCount=total-missing.length;
 
   const checking=askKey!=='{}'&&checked!==askKey;
-  const blocked=!ready||!must.size||missing.length>0||stops.length>0||checking||Boolean(view?.person.gone);
+  const blocked=!ready||!must.size||missing.length>0||stops.length>0||checking||Boolean(view?.person.gone)||Boolean(desStop);
   const approved=Boolean(view?.approved&&!changed.length&&!wait&&!blocked);
   useEffect(()=>{if(ready)count.current?.(doneCount,total,approved);},[ready,doneCount,total,approved]);
   if(keeper)keeper.current=!off&&changed.length&&!blocked?()=>keep(false):null;
@@ -186,6 +200,23 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
     if(onlyMissing&&!(blank||why||dup||moved))return null;
     const name=<span>{label}{req&&star}</span>,cls=why||dup?.stop?'bad':blank||dup?'miss':undefined;
     const note=o.lock&&view.values[field]?<em>{o.lock}</em>:why?<em className="bad">{stopping(field)?why:'On record: '+why}</em>:dup?<em className={dup.stop?'bad':'warn'}>{dup.message}</em>:blank?<em className="warn">{field==='category'&&value?'Not one of the four: choose it here':o.list?'Missing: choose it here':'Missing: enter it here'}</em>:moved?<em className="chg">Changed · was {said(field,view.values[field]||'')||'blank'}</em>:o.hint&&!o.digits&&!o.upper?<em>{o.hint}</em>:null;
+    if(field==='designation'&&lockedDes){
+      /* A <div>, not a <label>: it holds several controls. The box on record is never typed in. */
+      const was=view.values.designation||'',panel=!off&&(desOpen||moved)||off&&moved;
+      return <div key={field} data-field={field} className="dash-pform-des" role="group" aria-label="Designation">{name}
+        <input className={blank&&!moved?'miss':undefined} value={was||'Not entered'} readOnly disabled aria-label="Designation on record"/>
+        {!panel&&<button type="button" disabled={off} onClick={()=>setDesOpen(true)}><Lock aria-hidden="true"/>{was?'Change designation (RHR\'s OTP)':'Enter designation (RHR\'s OTP)'}</button>}
+        {panel&&<>
+          <input aria-label="New designation" className={moved&&!desMaster?'bad':undefined} list="dash-pform-designations" maxLength={80} placeholder="New designation: type to search" value={moved?value:''} disabled={off} onChange={event=>set(field,event.target.value||was)}/>
+          <select aria-label="Reason for the designation change" className={moved&&!desWhy?'miss':undefined} value={desWhy} disabled={off} onChange={event=>setDesWhy(event.target.value)}>
+            <option value="">Reason for the change</option>{[...DESIGNATION_REASONS,OTHER_REASON].map(one=><option key={one}>{one}</option>)}</select>
+          {desWhy===OTHER_REASON&&<input aria-label="Reason, typed" maxLength={200} placeholder="Type the reason" value={desText} disabled={off} onChange={event=>setDesText(event.target.value)}/>}
+          {!off&&<button type="button" onClick={()=>{set(field,was);setDesOpen(false);setDesWhy('');setDesText('');}}>Cancel designation change</button>}</>}
+        {moved&&desStop?<em className="bad">{desStop}</em>:moved?<em className="chg">Changed · was {was||'blank'} · reason: {desReason}. {changed.length===1?'Needs only the RHR\'s OTP.':'Waits with the other boxes of this change.'}</em>
+          :<em>Locked: this employee joined through the joining form. Changed only here, with a reason, and saved only after the RHR's OTP.</em>}
+        {moved&&!view.licence&&/driver|operator/i.test(value)&&<em className="bad">A driver's or operator's designation: attendance then comes from the trip card and the driving licence becomes mandatory. This form does not take it for an employee who is not a driver or operator today.</em>}
+      </div>;
+    }
     if(o.list)return <label key={field} data-field={field}>{name}<select className={cls} value={value} disabled={locked} onChange={event=>set(field,event.target.value)}>
       <option value="">Not set</option>{[...new Set([...(lists[o.list]||[]),value].filter(Boolean))].map(one=><option key={one}>{one}</option>)}</select>{note}</label>;
     return <label key={field} data-field={field}>{name}<input className={cls} type={o.date?'date':'text'} inputMode={o.digits?'numeric':undefined} list={o.hints?'dash-pform-'+o.hints:undefined} value={value} maxLength={o.max} placeholder={o.digits||o.upper?o.hint:undefined} disabled={locked}
@@ -208,6 +239,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
       </div>}
       {wait&&!sentBack&&<div className="dash-pform-wait" role="group" aria-label={wait.stage==='SITE'?'Waiting for Site HR\'s OTP':'Waiting for RHR\'s OTP'}>
         <p><b>{wait.stage==='SITE'?'Waiting for the Site HR\'s OTP (1st OTP), then the RHR\'s.':`Waiting for RHR's OTP (${rhr}).`}</b> {wait.fields.join(', ')} · asked by {wait.requestedBy} on {wait.at}. The boxes below show the change; it is not in the Employee Master yet.</p>
+        {wait.designation&&<p><b>Designation change:</b> {wait.designation.from||'blank'} → {wait.designation.to} · reason: {wait.designation.reason}</p>}
         {wait.correction&&<p className="warn">Correction required. {wait.correction}</p>}
         {wait.note&&<p className="warn">Not saved at the last OTP: {wait.note}</p>}
         {edit?<p><b>Editing this change.</b> Correct the boxes below, then press Save changes or send the OTP. The corrected change takes the place of this one; nothing is in the Employee Master until the OTP.</p>
@@ -278,7 +310,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
   </>:null;
   const foot=view&&typed?<>
       <div className="dash-pform-foot">
-        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||blocked} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true).then(message=>{if(message)onSaved(message);})}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr?'Send OTP to Site HR':'Send OTP to RHR'}</button>
+        {open&&<><button type="button" className="dash-lic-go" disabled={off||!changed.length||blocked} title={scanStop?`Upload the ${scanWords} first`:undefined} onClick={()=>void keep(true).then(message=>{if(message)onSaved(message);})}>{busy==='send'?<RefreshCw className="spin" aria-hidden="true"/>:<Send aria-hidden="true"/>}{busy==='send'?'Sending…':view.siteHr&&!direct?'Send OTP to Site HR':'Send OTP to RHR'}</button>
           <button type="button" disabled={off||!changed.length||blocked} onClick={()=>void keep(false).then(message=>{if(message)onSaved(message);})}><ListPlus aria-hidden="true"/>{busy==='keep'?'Keeping…':edit?'Save changes':'Keep in waiting list'}</button>
           {page&&onKeptNext&&!edit&&<button type="button" disabled={off||!changed.length||blocked} onClick={()=>void keep(false).then(message=>{if(message)onKeptNext(message);})}><ChevronsRight aria-hidden="true"/>Keep and open next employee</button>}
           {edit&&<button type="button" disabled={Boolean(busy)} onClick={stopEdit}>Cancel edit</button>}</>}
@@ -289,6 +321,7 @@ export default function PersonForm({grant,person,onSaved,onLicence,draft,onDraft
         {lacking.length>0&&<button type="button" onClick={()=>goTo(lacking[0].at)}>Go to first missing item</button>}
         {!scans&&<span>Waiting for required scan checks.</span>}
         {checking&&<span>Waiting for duplicate checks.</span>}
+        {open&&desStop&&<span className="warn">{desStop}</span>}
         {open&&scanStop&&<span className="warn">Waiting list and OTP require the {scanWords}.</span>}
         {open&&<span>{changed.length?`${changed.length} box${changed.length===1?'':'es'} changed · `:''}Saved only after {chain}.</span>}
       </div>
