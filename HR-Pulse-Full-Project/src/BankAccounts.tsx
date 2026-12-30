@@ -4,6 +4,8 @@
    A window over the page: the accounts with which is Active, Add bank account, Make Active, Remove, the OTP box (the Site
    HR's OTP, then the RHR's) and Salary by bank. Opened from Employee Master › Bank Details and from the employee form.
    Plain <div>s (never <header>, <aside>, <nav>: the theme paints those). */
+import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
+import {listKey,type SpColumn} from './smartPrint/smartPrintModel';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Banknote,Eye,KeyRound,Plus,RefreshCw,Send,Trash2,X} from 'lucide-react';
 import {api} from './api';
@@ -38,6 +40,19 @@ function Reason({label,list,value,onChange,disabled}:{label:string;list:string[]
   </label>;
 }
 
+/* Print/Export (owner, 30 Dec 2026): the shared toolbar over both tables. The lines are made from the answer, not read off
+   the screen: the Actions column is buttons, and the Salary by bank table joins lines under each account. */
+const ACCOUNT_COLUMNS:SpColumn[]=[['bank','Bank name'],['account','Account no.'],['ifsc','IFSC code'],['branch','Branch'],['status','Status'],['used','Salary credited here'],
+  ['addedBy','Added by'],['addedAt','Added on'],['approvedBy','Approved by (OTP)'],['passbook','Passbook']].map(([key,label])=>({key,label}));
+export const accountLines=(accounts:Account[])=>accounts.map(one=>({bank:one.bankName,account:one.accountNo,ifsc:one.ifsc,branch:one.branch,status:one.active?'Active':'Inactive',
+  used:one.used.length?one.used.map(span=>(span.from||'Not known')+' to '+(span.to||'now')).join('; '):'Never used for salary',
+  addedBy:one.addedBy,addedAt:one.origin==='RECORD'?'':one.at,approvedBy:one.approvedBy.join(', '),passbook:one.file?one.fileName||'On record':'Not uploaded here'}));
+const salaryColumns=(amounts:boolean):SpColumn[]=>[['month','Salary month'],['bank','Bank name'],['account','Account no.'],['ifsc','IFSC code'],['accountStatus','Account is now'],
+  ...(amounts?[['net','Net pay (₹)']]:[]),['status','Sheet status']].map(([key,label])=>({key,label}));
+export const salaryLines=(months:Month[],accounts:Account[],amounts:boolean)=>[...months].sort((a,b)=>a.month.localeCompare(b.month)).map(one=>{
+  const account=accounts.find(item=>item.id===one.account);
+  return {month:one.label,bank:account?.bankName||'Not known',account:account?.accountNo||'',ifsc:account?.ifsc||'',accountStatus:account?account.active?'Active':'Inactive':'',
+    ...(amounts?{net:one.net==null?'':rupees(one.net)}:{}),status:one.status};});
 export default function BankAccounts({grant,person,onClose}:{grant:string;person:string;onClose:(changed:boolean)=>void}){
   const [view,setView]=useState<View>();
   const [error,setError]=useState('');
@@ -63,7 +78,8 @@ export default function BankAccounts({grant,person,onClose}:{grant:string;person
   },[grant,person]);
   useEffect(()=>{void load(tab==='salary');},[load,tab,again]);
   useEffect(()=>{
-    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){if(shown)setShown(undefined);else close.current(changed.current);}};
+    // Escape closes the window, unless Smart Print or one of its menus is open on top of it.
+    const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!document.querySelector('.smart-print-backdrop,.sp-menu-popover')){if(shown)setShown(undefined);else close.current(changed.current);}};
     document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);
   },[shown]);
   useEffect(()=>()=>{if(shown)URL.revokeObjectURL(shown.url);},[shown]);
@@ -99,6 +115,7 @@ export default function BankAccounts({grant,person,onClose}:{grant:string;person
     :form.branch.trim().length<2?'Enter the branch.':!file?'Upload the passbook or a cancelled cheque of this account.':'';
   const firstOtp=view?.stage==='SITE'?`Send OTP to Site HR (${view.siteHr})`:'Send OTP to RHR';
   const byId=(id?:string|null)=>view?.accounts.find(one=>one.id===id);
+  const who=view?[view.person.name,view.person.code,view.person.site].join(' · '):'';
   const usedWords=(account:Account)=>account.used.length?account.used.map((one,index)=><span key={index} className="ba-used">{one.from||'Not known'} to {one.to||'now'}</span>)
     :<span className="ba-quiet">Never used for salary</span>;
 
@@ -120,7 +137,9 @@ export default function BankAccounts({grant,person,onClose}:{grant:string;person
 
         {view&&tab==='accounts'&&<>
           {view.person.gone&&<p className="ba-note">This employee has left: the accounts are shown, nothing is changed.</p>}
-          {view.accounts.length?<div className="ba-scroll"><table className="ba-table ba-acting" data-smart-print="off">
+          {view.accounts.length>0&&<SmartPrintToolbar title="Bank accounts" subtitle={who} list={listKey('Bank accounts of an employee',ACCOUNT_COLUMNS)} columns={ACCOUNT_COLUMNS}
+            count={{shown:view.accounts.length,total:view.accounts.length}} read={()=>({columns:ACCOUNT_COLUMNS,rows:accountLines(view.accounts)})}/>}
+          {view.accounts.length?<div className="ba-scroll"><table className="ba-table ba-acting" data-smart-print="manual">
             <thead><tr><th>Sr.</th><th>Bank name</th><th>Account no.</th><th>IFSC code</th><th>Branch</th><th>Status</th><th>Salary credited here</th><th>Added by · approved by</th><th>Passbook</th><th>Actions</th></tr></thead>
             <tbody>{view.accounts.map((account,index)=><tr key={account.id} className={account.active?'on':undefined}>
               <td>{index+1}</td><td>{account.bankName||'—'}</td><td className="ba-num">{account.accountNo}</td><td className="ba-num">{account.ifsc||'—'}</td><td>{account.branch||'—'}</td>
@@ -201,7 +220,10 @@ export default function BankAccounts({grant,person,onClose}:{grant:string;person
 
         {view&&tab==='salary'&&(view.salary?<>
           {!view.salary.read&&<p className="ba-note bad" role="alert">The saved salary sheets could not be read from Pulse-II just now, so some months may be missing. Try again in a minute.</p>}
-          {view.salary.months.length?<div className="ba-scroll"><table className="ba-table" data-smart-print="off">
+          {view.salary.months.length>0&&(()=>{const columns=salaryColumns(view.salary!.amounts);return <SmartPrintToolbar title="Salary by bank" subtitle={who} list={listKey('Salary by bank of an employee',columns)} columns={columns}
+            count={{shown:view.salary!.months.length,total:view.salary!.months.length}} note="One line for each salary month, under the account it was credited to."
+            read={()=>({columns,rows:salaryLines(view.salary!.months,view.accounts,view.salary!.amounts)})}/>;})()}
+          {view.salary.months.length?<div className="ba-scroll"><table className="ba-table" data-smart-print="manual">
             <thead><tr><th>Salary month</th><th>Bank name</th><th>Account no.</th><th>IFSC code</th>{view.salary.amounts&&<th className="ba-num">Net pay (₹)</th>}<th>Status</th></tr></thead>
             <tbody>{view.accounts.map(account=>{
               const mine=view.salary!.months.filter(one=>one.account===account.id);
