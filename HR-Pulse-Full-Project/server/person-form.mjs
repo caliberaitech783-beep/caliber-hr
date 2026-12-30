@@ -159,7 +159,7 @@ export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_
   const site = step === STAGE_SITE, valid = minutes % 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
   const blocks = [(site ? '🧾 Employee details: your OTP as Site HR is needed (1st OTP)\n' : '🧾 Employee details: your OTP is needed\n') + `${rows.length} employee${rows.length === 1 ? '' : 's'} · asked by ${requestedBy}\n`,
     ...rows.map((row, index) => [`${index + 1}. ${row.employee_code} · ${row.employee_name} · ${row.site_name}`,
-      ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (field === 'designation' && change.reason ? '   ⚠ DESIGNATION CHANGE (joined employee)\n' : '')
+      ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (field === 'designation' && change.reason ? '   ⚠ DESIGNATION CHANGE\n' : '')
         + `   ${PERSON_FORM_FIELDS[field].label}: ${told(field, change.from)} → ${told(field, change.to)}` + (field === 'designation' && change.reason ? `\n   Reason: ${change.reason}` : '')
         + (field === 'designation' && becomesDriver(change) ? '\n   ⚠ Becomes a driver / operator: the driving licence and its scan are entered after this OTP' : ''))].join('\n')),
     `\nOTP: ${otp}\nValid for ${valid}. Tell the OTP only if the list is right. ` + (site ? 'After your OTP the change goes to the RHR for his OTP; nothing changes in the Employee Master before that.' : 'Nothing changes in the Employee Master until it is entered in HR Pulse.')];
@@ -383,7 +383,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const resume = own && own.line_version === (line?.version ?? null) && own.form_version === (form?.version ?? null) && own.request_id === (kept?.id || null);
     const batch = !correction && kept?.batch_id ? (await liveBatches(pool)).get(kept.batch_id) : null;
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, gone: Boolean(person.gone), source: form ? 'Joining form' : 'Excel import in HR'},
-      designationLocked: Boolean(form),
+      designationLocked: true,
       // Bank accounts (30 Dec 2026): the bank boxes that hold a value are read only once an account no. is on record.
       bankLocked: Object.keys(bankLocks(values)),
       approved, draft: resume ? own.fields : null, staleDraft: Boolean(own && !resume), values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, residentTypes: RESIDENT_TYPES,
@@ -489,11 +489,11 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       const {before, changed} = plan(line, form, typed, allowed);
       await completeness(db, person, {...before,...changed}, (await scans.lacking([person.id])).get(String(person.id)) || []);
       const changes = Object.fromEntries(Object.entries(changed).map(([field, to]) => [field, {from: before[field], to}]));
-      // The locked Designation of a joined employee: only with its reason; alone, it needs only the RHR's OTP. Other boxes
+      // The locked Designation of every employee, joined or from Excel (owner, 30 Dec 2026: "Lock for everyone"): only with its reason; alone, it needs only the RHR's OTP. Other boxes
       // in the same change keep their route (the Site HR's OTP first when a junior fills it), and the designation waits with them.
-      if (form && 'designation' in changed) {
+      if ('designation' in changed) {
         const reason = text(input.designationReason).replace(/\s+/g, ' ');
-        if (reason.length < DESIGNATION_REASON_MIN) fail('The designation of an employee who joined through the joining form is locked. Press Change designation and give the reason; it is saved only after the RHR\'s OTP.');
+        if (reason.length < DESIGNATION_REASON_MIN) fail('The designation is locked. Press Change designation and give the reason; it is saved only after the RHR\'s OTP.');
         if (reason.length > DESIGNATION_REASON_MAX) fail(`The reason for the designation change is too long (${DESIGNATION_REASON_MAX} letters at most).`);
         changes.designation.reason = reason;
         if (Object.keys(changed).length === 1) stage = STAGE_RHR;

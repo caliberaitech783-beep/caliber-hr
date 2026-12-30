@@ -28,7 +28,7 @@ it('the box of a joined employee is locked; Change designation asks a master des
   const group=await screen.findByRole('group',{name:'Designation'});
   const onRecord=within(group).getByLabelText('Designation on record') as HTMLInputElement;
   expect(onRecord.value).toBe('Executive');expect(onRecord.disabled).toBe(true);
-  expect(within(group).queryByLabelText('New designation')).toBeNull();expect(group.textContent).toContain('Locked: this employee joined through the joining form');
+  expect(within(group).queryByLabelText('New designation')).toBeNull();expect(group.textContent).toContain('Locked. Changed only here');
   const send=()=>screen.getByRole('button',{name:/^Send OTP to/}) as HTMLButtonElement;
   await waitFor(()=>expect(send().textContent).toBe('Send OTP to Site HR'));expect(send().disabled).toBe(true);
   fireEvent.click(within(group).getByRole('button',{name:'Change designation (RHR\'s OTP)'}));
@@ -61,7 +61,7 @@ it('with another box changed too the route is the Site HR\'s first; Cancel puts 
   expect(calls.find(call=>call.body?.designationReason)!.body!.fields).toEqual({designation:MASTER,branch:'CITY'});
 });
 
-it('an employee from Excel keeps the open Designation box, and a waiting designation change shows its reason',async()=>{
+it('an answer with no lock mark (an older server) keeps the open Designation box, and a waiting designation change shows its reason',async()=>{
   server({locked:false});const {unmount}=draw();
   const box=await screen.findByLabelText(/^Designation/) as HTMLInputElement;
   expect(box.disabled).toBe(false);expect(screen.queryByRole('group',{name:'Designation'})).toBeNull();unmount();
