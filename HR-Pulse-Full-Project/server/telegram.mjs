@@ -557,7 +557,7 @@ export const trialWaitsFor=data=>data?.stage==='PART1'?'trainer':data?.fields?.R
 const historyEntry=(role,approved,by,at,note)=>({role,action:approved?'Approved':'Rejected',by,at,note});
 /* Advance one stage for a set of forms: save, notify the next stage (with Approve/Decline buttons + Trial_Form.pdf), or broadcast the final joining approval. */
 /* Said under every trial approval request that carries buttons (owner, 30 Dec 2026). */
-const DECLINE_NOTE='\n\nDecline / No here rejects the candidate: blocked: taken again only with the Directors\' OTP. To send a form back for correction, reject it in HR Pulse.';
+const DECLINE_NOTE='\n\nDecline / No here rejects the candidate: blocked: taken again only with the Directors\' or Regional HR\'s OTP. To send a form back for correction, reject it in HR Pulse.';
 async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor,profile,authorizeAs,closing}){
  const authorizationProfile=profile||{actor,permissions:{}};
  /* Owner, 30 Dec 2026: a rejection is "Reject the candidate" (blocked 3 months, then the Directors' OTP) unless the approver

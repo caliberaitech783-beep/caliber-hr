@@ -15,7 +15,7 @@ type Row={key:string;id?:string;name:string;aadhaar:string;site:string;form:stri
 const CHIPS:[Status|'',string][]=[['','All'],['blocked','Inside 3 months'],['otp','3 months over'],['open','Opened by OTP'],['taken','Taken again'],['notblocked','Not blocked']];
 const COLUMNS:[string,string][]=[['Candidate','name'],['Aadhaar','aadhaar'],['Site','site'],['Form','form'],['Form no.','code'],['Rejected on','at'],['Rejected by','step'],['Reason','reason'],['Times','times'],['Eligible from','until'],['Status','status']];
 const when=(iso:string)=>iso?new Date(iso).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):'—';
-export const statusText=(row:Row)=>row.status==='blocked'?`Inside 3 months · ${row.daysLeft} day${row.daysLeft===1?'':'s'} left`:row.status==='otp'?"Needs Directors' OTP"
+export const statusText=(row:Row)=>row.status==='blocked'?`Inside 3 months · ${row.daysLeft} day${row.daysLeft===1?'':'s'} left · Directors' OTP`:row.status==='otp'?"3 months over · Regional HR's OTP"
  :row.status==='open'?`Opened by OTP${row.openedDay?', '+row.openedDay:''}`:row.status==='taken'?'Taken again since':'Not blocked';
 
 export default function RejectedCandidates({grant,notice}:{grant:string;notice?:(message:string)=>void}){
@@ -33,7 +33,7 @@ export default function RejectedCandidates({grant,notice}:{grant:string;notice?:
  }
  return <section className="data-card">
   <div className="data-heading">
-   <div><h2>Rejected candidates</h2><p>A rejected or failed candidate is taken again, at any site, only with the Directors' OTP, inside the 3 months and after them. The OTP is asked under the Aadhaar number of the trial or joining form.</p></div>
+   <div><h2>Rejected candidates</h2><p>A rejected or failed candidate is taken again, at any site, only with an OTP: the Directors' inside the 3 months, the Regional HR's after them. The OTP is asked under the Aadhaar number of the trial or joining form.</p></div>
    <button onClick={()=>void load()} disabled={loading}><RefreshCw/>Refresh</button>
   </div>
   {error&&<p className="employee-import-error" role="alert">The list could not be read: {error} Press Refresh.</p>}

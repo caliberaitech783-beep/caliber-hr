@@ -315,7 +315,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
   function createCandidates(candidates: Candidate[], batch: boolean) {
     if (role!=='hr' || !canAct('hr') || photoLoading || (!batch && (aadhaarScanPending||aadhaarHistoryPending))) return false;
     if (!batch && candidates[0]?.aadhaar && candidates[0].aadhaar===candidateGate.aadhaar && (candidateGate.state==='blocked'||candidateGate.state==='otp')) {
-      toast('This candidate was rejected earlier: ask for the Directors\' OTP under the Aadhaar number first.');
+      toast('This candidate was rejected earlier: ask for the OTP under the Aadhaar number first.');
       return false;
     }
     const name = signer();
@@ -992,7 +992,7 @@ export function mountTrialPreview(root: ShadowRoot, scope: Scope, aadhaar: {
     })) return false;
     ids.forEach(id=>selected.delete(id));
     $<HTMLInputElement>('#apNote').value='';
-    toast(`${changed.length} form(s) ${approved?'approved':rejectKind==='candidate'?'rejected: the candidate is blocked: taken again only with the Directors\' OTP,':'sent back for correction (not blocked)'} by ${ROLES[reviewer]}.`);
+    toast(`${changed.length} form(s) ${approved?'approved':rejectKind==='candidate'?'rejected: the candidate is blocked: taken again only with the Directors\' or Regional HR\'s OTP,':'sent back for correction (not blocked)'} by ${ROLES[reviewer]}.`);
     renderApprovals();
     /* The approver gets a short line only; the message goes to the next assigned users. Site HR opens Step 2 from All candidates. */
     if(delivery)notifySent(!approved?'Site HR, Driver Trainer and PM':reviewer==='director'?'everyone on the site hierarchy (cleared to join)':ROLES[NEXT[reviewer] as Role]||'the next step',delivery);

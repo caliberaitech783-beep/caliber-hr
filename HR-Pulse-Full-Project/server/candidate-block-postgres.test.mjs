@@ -66,7 +66,9 @@ export async function candidateBlockScenario(pool) {
   const asked = await act(siteHr, {action: 'request', aadhaar: TRIAL, name: 'Sample Trial', siteId: majri.id, formKind: 'joining', reason: 'Shortage of dumper operators'});
   assert.equal(sent.length, 1);
   const otp = sent[0].message.match(/^OTP: (\d{6})$/m)[1];
-  assert.ok(!sent[0].message.includes(TRIAL), 'the Directors see the last 4 of the Aadhaar only');
+  assert.ok(!sent[0].message.includes(TRIAL), 'the last 4 of the Aadhaar only');
+  // After the 3 months the Regional HR of the site's region gives the OTP (owner, 30 Dec 2026): Majri is WCL.
+  assert.deepEqual([sent[0].usernames, asked.request.from], [['viratsingh'], 'Regional HR']);
   await assert.rejects(act(siteHr, {action: 'request', aadhaar: TRIAL, siteId: majri.id, reason: 'Shortage of dumper operators'}), e => e.status === 429, 'one request a minute for a login');
   await assert.rejects(act(siteHr, {action: 'verify', id: asked.request.id, otp: otp === '000000' ? '000001' : '000000'}), e => e.status === 400);
   assert.equal((await pool.query('SELECT wrong FROM hr_candidate_clearances WHERE id=$1', [asked.request.id])).rows[0].wrong, 1, 'a wrong try stays counted');
@@ -83,6 +85,7 @@ export async function candidateBlockScenario(pool) {
   // Inside the 3 months too (owner, 30 Dec 2026, the same evening): the Directors' OTP opens the failed candidate's form.
   clock += 61_000;
   const early = await act(siteHr, {action: 'request', aadhaar: FAILED, site: majri.name, formKind: 'trial', reason: 'Shortage of operators'});
+  assert.deepEqual([sent.at(-1).usernames, early.request.from], [['mohitchadda', 'manishchadda', 'rahulchadda'], 'Directors'], 'inside the 3 months the Directors');
   assert.match(sent.at(-1).message, /still inside the 3 months/); assert.match(sent.at(-1).message, /Valid for 1 hour\./);
   clock += 59 * 60_000;
   await act(siteHr, {action: 'verify', id: early.request.id, otp: sent.at(-1).message.match(/^OTP: (\d{6})$/m)[1]});
@@ -121,7 +124,7 @@ export async function candidateBlockScenario(pool) {
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.
-test('a rejected candidate waits 3 months and is then taken again only with the Directors\' OTP', {skip: process.env.HR_QUERY_TEST_DATABASE !== 'true', timeout: 120000}, async () => {
+test('a rejected candidate waits 3 months and is then taken again only with the Directors\' or Regional HR\'s OTP', {skip: process.env.HR_QUERY_TEST_DATABASE !== 'true', timeout: 120000}, async () => {
   assert.equal(process.env.PGDATABASE, 'hr_query_test');
   const {default: pg} = await import('pg');
   const setup = new pg.Pool({max: 1});
