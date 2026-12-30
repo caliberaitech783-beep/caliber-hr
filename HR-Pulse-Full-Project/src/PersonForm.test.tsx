@@ -334,4 +334,16 @@ it('the bank on record is read only on the form, a blank bank box is still fille
   expect(calls.some(call=>call.url.includes('bank-accounts?person=p1'))).toBe(true);
   fireEvent.click(within(box).getByRole('button',{name:'Close bank accounts'}));
   await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Bank accounts'})).toBeNull());
+  // 30 Dec 2026: Add second bank account opens the same window with Add bank account already open (passbook and OTPs as ever).
+  fireEvent.click(within(form).getByRole('button',{name:'Add second bank account'}));
+  const adding=await screen.findByRole('dialog',{name:'Bank accounts'});
+  expect(await within(adding).findByRole('group',{name:'Add bank account'})).toBeTruthy();
+});
+
+it('with no bank on record the form offers no second bank account: the first is typed in the boxes',async()=>{
+  server();panel();
+  const form=await screen.findByRole('region',{name:'Employee form'});
+  await within(form).findByLabelText(/^Bank name/);
+  expect(within(form).getByRole('button',{name:'Bank accounts'})).toBeTruthy();
+  expect(within(form).queryByRole('button',{name:'Add second bank account'})).toBeNull();
 });

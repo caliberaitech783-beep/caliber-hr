@@ -53,7 +53,9 @@ export const salaryLines=(months:Month[],accounts:Account[],amounts:boolean)=>[.
   const account=accounts.find(item=>item.id===one.account);
   return {month:one.label,bank:account?.bankName||'Not known',account:account?.accountNo||'',ifsc:account?.ifsc||'',accountStatus:account?account.active?'Active':'Inactive':'',
     ...(amounts?{net:one.net==null?'':rupees(one.net)}:{}),status:one.status};});
-export default function BankAccounts({grant,person,onClose}:{grant:string;person:string;onClose:(changed:boolean)=>void}){
+/* start="add" (owner, 30 Dec 2026: the second bank account from both edit screens): the window opens with Add bank account already
+   open, unless a request waits for its OTP or the person has left. The Add itself is unchanged: passbook, Site HR's OTP, RHR's OTP. */
+export default function BankAccounts({grant,person,onClose,start}:{grant:string;person:string;onClose:(changed:boolean)=>void;start?:'add'}){
   const [view,setView]=useState<View>();
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
@@ -77,6 +79,8 @@ export default function BankAccounts({grant,person,onClose}:{grant:string;person
     catch(problem){setError(problem instanceof Error?problem.message:'The bank accounts could not be read.');}
   },[grant,person]);
   useEffect(()=>{void load(tab==='salary');},[load,tab,again]);
+  const started=useRef(false);
+  useEffect(()=>{if(start!=='add'||started.current||!view)return;started.current=true;if(!view.pending&&!view.person.gone)setPanel('add');},[start,view]);
   useEffect(()=>{
     // Escape closes the window, unless Smart Print or one of its menus is open on top of it.
     const key=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!document.querySelector('.smart-print-backdrop,.sp-menu-popover')){if(shown)setShown(undefined);else close.current(changed.current);}};
