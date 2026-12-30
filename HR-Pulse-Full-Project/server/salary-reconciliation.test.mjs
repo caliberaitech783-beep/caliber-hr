@@ -69,7 +69,7 @@ function standIn() {
     if (s.includes("FROM hr_records WHERE kind='sites' AND (lower(code)")) return {rows: sites.filter(x => values[0].includes(x.code.toLowerCase())).map(x => ({id: x.id}))};
     if (s.startsWith("SELECT code FROM hr_records")) return {rows: sites.filter(x => values[0].includes(x.id)).map(x => ({code: x.code}))};
     if (s.startsWith('SELECT * FROM hr_salary_recon')) return {rows: rows.has(key(...values)) ? [rows.get(key(...values))] : []};
-    if (s.startsWith('SELECT site_code,status,summary')) return {rows: [...rows.values()].filter(r => r.month === values[0] && values[1].includes(r.site_code))};
+    if (s.startsWith('SELECT site_code,status,summary')) return {rows: [...rows.values()].filter(r => r.month === values[0] && (!values[1] || values[1].includes(r.site_code)))};
     if (s.startsWith('SELECT site_code,status,passed_by')) return {rows: [...rows.values()].filter(r => r.month === values[0])};
     if (s.startsWith('INSERT INTO hr_salary_recon')) {
       const have = rows.get(key(values[0], values[1]));
@@ -136,6 +136,12 @@ test('a site is cleared by its HR, sent, and passed only by the RHR of its regio
   assert.deepEqual([answered.summary.check, answered.summary.mistakes.length, answered.can.send, answered.lines[0].by], [0, 1, true, 'sitehr']);
   const list = await s.salaryReconciliation(hr, q('month=2026-12'));
   assert.deepEqual([list.register.length, list.register[0].id, list.register[0].counts['Separation not done'], list.sites[0].summary.check], [1, 'CMLL17814', 1, 0]);
+  // The Dashboard's figure: the Directors and an all-site Admin get the mistakes with the HR person's name and ID; a site login gets none.
+  const seen = await s.headcountMistakes(P('mohitchadda', 'WCL-SASTI'));
+  assert.deepEqual([seen.monthLabel, seen.sites, seen.worked, seen.passed, seen.lines], ['Dec 2026', 7, 1, 0,
+    [{site: 'Dhoptala OB 2nd', code: 'CMLL6', name: 'Vanished', what: 'Separation not done', who: 'Adapa Lakshmana Rao', id: 'CMLL17814', why: 'Site HR of the site'}]]);
+  assert.equal(await s.headcountMistakes(hr), null);
+  assert.equal(await s.headcountMistakes(rhr), null);
   await refused(act(hr, {action: 'pass'}), /Only the RHR/, 403);
   assert.equal((await act(hr, {action: 'send'})).status, 'SENT');
   await refused(act(hr, {action: 'answer', key: 'D6', choice: 'absent'}), /with the RHR/, 409);

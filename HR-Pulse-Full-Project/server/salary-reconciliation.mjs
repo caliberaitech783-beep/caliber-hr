@@ -28,6 +28,8 @@ const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status
 const text=value=>String(value??'').trim();
 const lower=value=>text(value).toLowerCase();
 const day=iso=>iso?`${iso.slice(8,10)}-${iso.slice(5,7)}-${iso.slice(0,4)}`:'';
+/** The month the page opens on: last month, never before the first month. */
+export const defaultReconMonth=ms=>{const last=monthsBack(monthOf(istDay(ms)),2)[0];return last<RECON_FIRST_MONTH?RECON_FIRST_MONTH:last;};
 export const monthWords=month=>`${MONTHS[Number(month.slice(5,7))-1]} ${month.slice(0,4)}`;
 const validMonth=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(text(value));
 /* Two Site Master lines of one mine are one site here. */
@@ -163,7 +165,7 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     return {codes:all.filter(code=>mine.has(code)),all:false};
   }
   const monthOfAsk=value=>{
-    const current=monthOf(istDay(now())),last=monthsBack(current,2)[0],usual=last<RECON_FIRST_MONTH?RECON_FIRST_MONTH:last,top=current<RECON_FIRST_MONTH?RECON_FIRST_MONTH:current;
+    const current=monthOf(istDay(now())),usual=defaultReconMonth(now()),top=current<RECON_FIRST_MONTH?RECON_FIRST_MONTH:current;
     return validMonth(value)&&value>=RECON_FIRST_MONTH&&value<=top?value:usual;
   };
   const monthList=()=>{const current=monthOf(istDay(now())),top=current<RECON_FIRST_MONTH?RECON_FIRST_MONTH:current,out=[];
@@ -304,5 +306,18 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
       return {code:one,site:SITE_NAMES[one],status:row?.status||'OPEN',needed,passed:!needed||row?.status==='PASSED',passedBy:row?.passed_by||'',passedAt:stamp(row?.passed_at)};});
     return {month,sites};
   }
-  return {salaryReconciliation,salaryReconciliationAction,misSalaryReconciliation};
+  /** The Dashboard's figure for the Directors (owner, 30 Dec 2026: "add the HR mistakes figure on the Dashboard for the Directors"):
+      every HR mistake of the month in progress, from the sites worked out so far. null for any other login, and when it
+      cannot be read: the Dashboard then shows no line, never a nought. */
+  async function headcountMistakes(profile){
+    if(!seesAll(profile))return null;
+    const month=monthOfAsk('');
+    let rows;
+    try{rows=(await pool.query('SELECT site_code,status,summary FROM hr_salary_recon WHERE month=$1',[month])).rows;}
+    catch(error){log('Salary reconciliation: mistakes not read: '+(error?.message||error));return null;}
+    const worked=rows.filter(row=>row.summary&&SITE_NAMES[row.site_code]);
+    return {month,monthLabel:monthWords(month),sites:Object.keys(SITE_NAMES).length,worked:worked.length,passed:worked.filter(row=>row.status==='PASSED').length,
+      lines:worked.flatMap(row=>(row.summary.mistakes||[]).map(one=>({site:SITE_NAMES[row.site_code],code:text(one.code),name:text(one.name),what:text(one.what),who:text(one.who?.name)||'Not known',id:text(one.who?.id),why:text(one.who?.why)})))};
+  }
+  return {salaryReconciliation,salaryReconciliationAction,misSalaryReconciliation,headcountMistakes};
 }
