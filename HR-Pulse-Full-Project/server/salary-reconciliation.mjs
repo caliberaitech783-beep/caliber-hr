@@ -198,6 +198,13 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     const one=((await rosterStates(profile,month))?.sites||[]).find(site=>siteDisplayName(text(site?.site))===SITE_NAMES[code]);
     return one?rosterWaits({locked:Boolean(one.lockedAt),state:{roster1:one.roster1,roster2:one.roster2}}):null;
   };
+  /* The rosters at the moment of a Send or a Pass: Pulse-II's light list, else the roster itself. Not checked = refused (503),
+     never guessed; a login Pulse-II does not let read the roster gets Pulse-II's own words. */
+  const checkedWaits=async(profile,code,month,then)=>{
+    try{const waits=await listedWaits(profile,code,month);return waits===null?rosterWaits(await roster(profile,SITE_NAMES[code],month)):waits;}
+    catch(error){if([401,403].includes(error?.status))throw error;
+      fail('The rosters of this site could not be checked with Pulse-II just now, so '+then,503);}
+  };
   /** Works the differences of a site out afresh and keeps them. No database connection is held while Pulse-II is asked. */
   async function compute(profile,code,month,fresh){
     const prev=monthsBack(month,2)[0],name=SITE_NAMES[code],mines=Object.entries(SITE_NAMES),read=new Map(),unread=[];
@@ -298,11 +305,7 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
       /* Both rosters must still be final at the moment of sending (owner, 30 Dec 2026: "make Send to RHR check the rosters
          are final too"): a roster opened again after the site was worked out changes who is to be paid. Asked from Pulse-II's
          light list, else from the roster itself. Not checked = not sent, never guessed. */
-      let waits;
-      try{waits=await listedWaits(profile,code,month);if(waits===null)waits=rosterWaits(await roster(profile,SITE_NAMES[code],month));}
-      catch(error){if([401,403].includes(error?.status))throw error;
-        fail('The rosters of this site could not be checked with Pulse-II just now, so nothing was sent. Wait a minute and press Send to RHR again.',503);}
-      await notFinal(code,month,waits);
+      await notFinal(code,month,await checkedWaits(profile,code,month,'nothing was sent. Wait a minute and press Send to RHR again.'));
       const saved=(await pool.query(`UPDATE hr_salary_recon SET status='SENT',snapshot=$3,summary=$4,sent_by=$5,sent_at=now(),back_by=NULL,back_at=NULL,back_reason=NULL
         WHERE site_code=$1 AND month=$2 AND status='OPEN' RETURNING *`,[code,month,JSON.stringify(lines),JSON.stringify(summaryOf(row.base||{},lines)),actor])).rows[0];
       if(!saved)fail('This site was changed meanwhile. Press Refresh.',409);
@@ -312,6 +315,12 @@ export function createSalaryReconciliation(pool,{now=()=>Date.now(),people,sheet
     if(action==='pass'||action==='back'){
       if(!isRhr(profile,code))fail(`Only the RHR of this site (${siteStaffRegionalHr(code)?.name||'not set'}) passes it or sends it back.`,403);
       if(action==='pass'){
+        if(row.status!=='SENT')fail('This site is not waiting for the RHR. Press Refresh.',409);
+        /* Both rosters must still be final when the RHR passes (owner, 30 Dec 2026: "Make the RHR's Pass check the rosters
+           too"): the pass opens Salary Processing for the site. The site stays with the RHR as sent: the RHR sends it back
+           to be worked out again, or passes it once the rosters are final again. */
+        const waits=await checkedWaits(profile,code,month,'the site was not passed. Wait a minute and press Pass again.');
+        if(waits)fail(`The Final Attendance Roster of ${SITE_NAMES[code]} for ${monthWords(month)} is no longer final: ${waits} is not marked final. The site is not passed. Send it back so that it is worked out again once the rosters are final, or pass it after they are marked final again.`,409);
         const saved=(await pool.query("UPDATE hr_salary_recon SET status='PASSED',passed_by=$3,passed_at=now() WHERE site_code=$1 AND month=$2 AND status='SENT' RETURNING *",[code,month,actor])).rows[0];
         if(!saved)fail('This site is not waiting for the RHR. Press Refresh.',409);
         await audit(actor,'PASS',{site:code,month});

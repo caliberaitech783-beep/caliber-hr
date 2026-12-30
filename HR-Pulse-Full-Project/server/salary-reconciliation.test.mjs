@@ -178,7 +178,7 @@ test('a site is cleared by its HR, sent, and passed only by the RHR of its regio
   assert.deepEqual((await told()).sites.map(x => [x.passed, x.passedBy]), [[true, 'viratsingh']]);
   // A passed site shows what was passed, without asking Pulse-II again.
   assert.equal((await s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA&fresh=1'))).status, 'PASSED');
-  assert.equal(calls.roster.length, 3); // worked out once; each of the two sends asked the rosters again (the light list held no site here)
+  assert.equal(calls.roster.length, 4); // worked out once; the two sends and the pass each asked the rosters again (the light list held no site here)
   assert.deepEqual(pool.audit.map(a => a.action), ['ANSWER', 'SEND', 'SEND_BACK', 'ANSWER', 'SEND', 'PASS']);
   // Every other site is not passed; a month before the module began is never stopped; a wrong key is refused.
   const all = await s.misSalaryReconciliation(KEY, q('month=2026-12'));
@@ -235,4 +235,25 @@ test('Send to RHR is refused when a roster is no longer final, and when the rost
   calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x'}, roster2: {by: 'x'}}]});
   await open();
   assert.equal((await act({action: 'send'})).status, 'SENT');
+});
+
+test('the RHR\'s Pass is refused when a roster is no longer final, and when the rosters cannot be checked', async () => {
+  const pool = standIn(), calls = {}, s = service(pool, calls), hr = P('sitehr', 'WCL-DHOPTALA'), rhr = P('viratsingh', ['WCL-DHOPTALA', 'WCL-SASTI']);
+  const act = (who, body) => s.salaryReconciliationAction(who, {site: 'WCL-DHOPTALA', month: '2026-12', ...body});
+  const first = await s.salaryReconciliation(hr, q('month=2026-12&site=WCL-DHOPTALA'));
+  for (const line of first.lines.filter(one => !one.cleared)) await act(hr, {action: 'answer', key: line.key, choice: 'absent'});
+  await act(hr, {action: 'send'});
+  const status = async () => (await s.salaryReconciliation(rhr, q('month=2026-12'))).sites.find(x => x.code === 'WCL-DHOPTALA').status;
+  calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: null, roster2: {by: 'x'}}]});
+  await refused(act(rhr, {action: 'pass'}), /is no longer final: Roster 1 \(drivers \/ operators\) is not marked final\. The site is not passed/, 409);
+  assert.equal(await status(), 'SENT');
+  calls.list = async () => { throw Object.assign(new Error('Pulse-II did not answer in time.'), {status: 503}); };
+  await refused(act(rhr, {action: 'pass'}), /could not be checked with Pulse-II just now, so the site was not passed/, 503);
+  calls.list = async () => { throw Object.assign(new Error('The Final Attendance Roster is not assigned to your Pulse-II login.'), {status: 403}); };
+  await refused(act(rhr, {action: 'pass'}), /not assigned to your Pulse-II login/, 403);
+  assert.equal(await status(), 'SENT');
+  // Final again: passed, once.
+  calls.list = async () => ({sites: [{site: 'Dhoptala OC (2nd)', roster1: {by: 'x'}, roster2: {by: 'x'}}]});
+  assert.equal((await act(rhr, {action: 'pass'})).status, 'PASSED');
+  assert.equal(pool.audit.filter(a => a.action === 'PASS').length, 1);
 });
