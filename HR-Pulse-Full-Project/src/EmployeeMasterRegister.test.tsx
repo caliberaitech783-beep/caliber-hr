@@ -395,3 +395,22 @@ it('shows the number of bank accounts on Bank Details only, and says when it was
   fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Bank Details/}));
   expect(screen.getByRole('status',{name:'Bank accounts count'})).toHaveTextContent(/not read/i);
 });
+
+/* 30 Dec 2026: "add a list of all changes of bank across employees". */
+it('Bank Details has Bank changes: the list across employees opens over the page and closes again',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).includes('bank-accounts?changes=1')
+    ?Response.json({changes:[{id:'c1',at:'30-12-2026, 11:40',day:'2026-12-30',person:'e1',code:'CMLL001',name:'Two Banks',site:'Majri OB',gone:false,oldBank:'SBI',oldAccount:'39996200001',oldIfsc:'SBIN0003360',
+      newBank:'Bank of Baroda',newAccount:'25480100009876',newIfsc:'BARB0SINGRA',newBranch:'Singrauli',from:'Jan 2027 salary',how:'Make Active (OTP)',reason:'Old account closed',by:'Majri HR',approvedBy:['Virat Singh']}],
+      from:'',to:'',more:false,max:2000,allSites:true})
+    :Response.json({rows:[{id:'e1',name:'Two Banks',employeeId:'CMLL001',site:'Majri OB',status:'ACTIVE',accountNo:'25480100009876',bankAccounts:'2'}],
+      total:1,pageSize:50,sites:[{code:'WCL-MAJRI',label:'Majri OB'}],canImport:false})));
+  render(<EmployeeMasterRegister grant={'a'.repeat(43)}/>);
+  await screen.findByText('Two Banks');
+  expect(screen.queryByRole('button',{name:'Bank changes'})).toBeNull();
+  fireEvent.click(within(screen.getByLabelText('Employee Master detail sections')).getByRole('button',{name:/Bank Details/}));
+  fireEvent.click(screen.getByRole('button',{name:'Bank changes'}));
+  const box=await screen.findByRole('dialog',{name:'Bank changes'});
+  expect(await within(box).findByRole('table',{name:'Bank changes'})).toHaveTextContent('Old account closed');
+  fireEvent.click(within(box).getByRole('button',{name:'Close bank changes'}));
+  expect(screen.queryByRole('dialog',{name:'Bank changes'})).toBeNull();
+});
