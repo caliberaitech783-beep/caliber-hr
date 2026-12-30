@@ -423,3 +423,14 @@ it('places both settings sections around reports and opens their module chips',a
  expect(screen.getByRole('heading',{name:'PPE'})).toBeVisible();
  window.location.hash='';
 });
+
+it('a link that names a payroll page opens that page, not Salary Scheme',async()=>{
+ const profile={name:'HR',actor:'hr',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Payroll Management']}};
+ window.history.replaceState(null,'','/?payrollMenu=Salary%20Headcount%20Reconciliation#Payroll%20Management');
+ sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(String(url).includes('salary-reconciliation')?{month:'2026-12',months:[{key:'2026-12',label:'Nov 2026 → Dec 2026'}],monthLabel:'Dec 2026',beforeLabel:'Nov 2026',all:false,sites:[],mistakeKinds:[],register:[]}:{profile,modules:{}}));
+ render(<App/>);
+ expect(await screen.findByRole('heading',{name:/Salary Headcount Reconciliation/},{timeout:12000})).toBeTruthy();
+ expect(screen.queryByRole('heading',{name:/Salary Scheme/})).toBeNull();
+ window.history.replaceState(null,'','/');
+},20000);
