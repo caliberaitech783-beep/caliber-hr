@@ -16,6 +16,7 @@ import {isProjectManager} from './pm-access.mjs';
 import {employeeNumber} from './employee-number.mjs';
 import {loadPeople, keeper, isoDate} from './dashboard-data.mjs';
 import {directorDecided} from './trial-review.mjs';
+import {loadCandidateHistory, candidateStateOf, indiaDay as dayOfMoment} from './candidate-block-rules.mjs';
 import {JOBS, LICENCES, POOL_MONTHS, START_WEIGHTS, addMonths, checkWeights, jobsFromText, licenceClasses, region} from './talent-fit.mjs';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), {status});
@@ -209,6 +210,15 @@ export function createTalentPool(pool, {today = indiaDay, now = Date.now, log = 
     const poolRows = (await pool.query(`SELECT ${POOL_COLUMNS} FROM hr_talent_people WHERE removed_at IS NULL`)).rows;
     const since = addMonths(day, -POOL_MONTHS);
     const all = buildPool({sites, trials, joinedTrials: joined, people: people.people, poolRows});
+    // A rejected candidate waits 3 months, then needs the Directors' OTP (owner, 30 Dec 2026): each line says where its Aadhaar stands.
+    try {
+      const history = await loadCandidateHistory(pool), open = new Map(), at = Date.parse(day + 'T12:00:00+05:30');
+      for (const row of (await pool.query(`SELECT * FROM hr_candidate_clearances WHERE status='OPEN'`)).rows) open.set(row.aadhaar, [...(open.get(row.aadhaar) || []), row]);
+      for (const line of all) {
+        const person = history.get(line.aadhaarDigits), state = person ? candidateStateOf(person, open.get(line.aadhaarDigits) || [], at) : null;
+        line.block = state && (state.state === 'blocked' || state.state === 'otp') ? {state: state.state, on: dayOfMoment(state.last.at), until: state.until} : null;
+      }
+    } catch (error) { log('Talent Pool rejection read failed: ' + (error?.message || error)); }
     const mine = all.filter(line => scope === null || (line.siteId && scope.includes(line.siteId)));
     const recent = mine.filter(line => older || (line.updated && line.updated >= since));
     return {scope, sites, day, all: mine, lines: recent, olderCount: mine.length - mine.filter(line => line.updated && line.updated >= since).length};

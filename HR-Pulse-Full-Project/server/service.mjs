@@ -26,6 +26,8 @@ import {createMessMaster,loadMessMaster} from './mess-master.mjs';
 import {createPaidTraining} from './paid-training.mjs';
 import {createCompliance} from './compliance.mjs';
 import {createTalentPool} from './talent-pool.mjs';
+import {createCandidateBlock} from './candidate-block.mjs';
+import {assertCandidateFree,noteCandidateRejection,rejectKindOf,officeAadhaar,dayText} from './candidate-block-rules.mjs';
 import {createRecruitment} from './recruitment.mjs';
 import {createTasks} from './tasks.mjs';
 import {createAuditTrail,auditViewer} from './audit-trail.mjs';
@@ -81,7 +83,7 @@ import { complianceKinds, modules, grantedMenus, canRead, canWrite, validate, se
 import {assignedSites,siteIds,scopeSql} from './scope.mjs';
 import {createTelegramNotifier} from './telegram-notifications.mjs';
 import {initiatedSteps} from './site-staff-routing.mjs';
-import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor} from './employee-addition-bot.mjs';
+import {ADDITION_BOT,queueAdditionStep,parseAdditionCallback,additionActor,additionMarkup,rejectChoiceMarkup} from './employee-addition-bot.mjs';
 import {webhookSecretValid,botSecret,botToken,cmllHrEnabled,notSender,telegramUsers,additionBot,closeTelegramMessages} from './telegram.mjs';
 import {employeeTrackSteps,missingTrackApprovers,otpEnterers,isEmployeeTrack,queueTrackStep,trackOtpMessage,trackMarkup,EMPLOYEE_TRACK_BOT,otpKeyPrefix,otpReplacedNote,otpClosedNote,alreadyDecided,GROUP_OTP_MAX,parseGroupOtpCallback,groupOtpKeyPrefix,groupOtpMarkup,trackGroupOtpMessage,groupOtpReplacedNote,groupOtpFinishedNote} from './employee-track.mjs';
 import {odDeliveryBot,queueOdStep,odMessage,parseOdCallback} from './od-telegram.mjs';
@@ -441,6 +443,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         ownRequest(profile,kind,record);
         if(record.version!==Number(version)||!['DRAFT','REJECTED'].includes(record.status))throw problem('Reload the record; only drafts or rejected records can be submitted',409);
         await locationAccess(db,profile,kind,record.data,id);
+        /* A rejected candidate waits 3 months, then needs the Directors' OTP (owner, 30 Dec 2026): Submit, Resubmit, the
+           Rejoining Form and the Excel import all pass here. */
+        if(kind==='employees'){const place=(await db.query("SELECT name,code FROM hr_records WHERE kind='sites' AND id::text=$1",[String(record.data.siteId||'')])).rows[0];
+          await assertCandidateFree(db,{aadhaar:officeAadhaar(record.data.officeData),name:record.name,siteName:place?.name,siteCode:place?.code,form:record.code,actor:profile.actor});}
         await references(db,kind,record.data,id);
         let companyId=record.data.companyId,siteId=record.data.siteId;
         let employeeDepartment='';
@@ -534,6 +540,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createCompliance(pool),
     /* Employee Management › Talent Pool and Fit Analyzer (talent-pool.mjs, owner 15 Dec 2026). */
     ...createTalentPool(pool),
+    // A rejected candidate waits 3 months, then needs the Directors' OTP (candidate-block.mjs; owner, 30 Dec 2026).
+    ...createCandidateBlock(pool),
     /* Employee Master › Probation Evaluation (probation.mjs, owner 23 Dec 2026). */
     ...probation,
     ...loans,
@@ -834,6 +842,10 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
               throw problem('This trial is already linked to an employee.',409);
             }
           }
+          /* A rejected candidate is not saved again inside the 3 months, nor after them without the Directors' OTP. */
+          if(officeAadhaar(officeData)){const place=uuid(input.siteId)?(await db.query("SELECT name,code FROM hr_records WHERE kind='sites' AND id=$1",[input.siteId])).rows[0]:null;
+            try{await assertCandidateFree(db,{aadhaar:officeAadhaar(officeData),name:input.name,siteName:place?.name,siteCode:place?.code,form:input.code,actor:profile.actor});}
+            catch(error){throw problem('Row '+(count+1)+': '+error.message,error.status||409);}}
           if(submitForApproval&&!trialClearance)await resolveLegacyJoiningCompany(db,input,officeData);
           try {
             /* A complete joining form takes over the same person's unsent draft under this number (employee-number.mjs). */
@@ -876,7 +888,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         (shared?"":" AND (approvers ? $2 OR requested_by=$2)")+" ORDER BY created_at DESC,id DESC",
         shared?[ids]:[ids,profile.actor]);
       const rejections=row=>(row.history||[]).filter(h=>h.decision==='REJECTED').map(h=>({
-        actor:h.actor, name:h.name, designation:h.designation, stage:h.stage, at:h.at, comments:h.comments,
+        actor:h.actor, name:h.name, designation:h.designation, stage:h.stage, at:h.at, comments:h.comments, kind:h.kind,
         step:row.approval_steps?.[h.stage-1]?.label
       }));
       const previous=new Map();
@@ -1051,7 +1063,12 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
         const state=next.state;
         const rejection=record.kind==='employees'&&input.decision==='REJECTED'
           ?{name:profile.name||profile.actor,designation:profile.designation||approvalSteps(approval)[approval.stage]?.label||profile.assignedRole||''}:{};
-        const history=[...approval.history,{actor:profile.actor,...rejection,stage:approval.stage+1,decision:input.decision,comments,at:new Date().toISOString()}];
+        /* Owner, 30 Dec 2026: Reject on a joining form is "Send back for correction" (as before) or "Reject the candidate",
+           which blocks the person for 3 months and then needs the Directors' OTP (candidate-block-rules.mjs). */
+        const rejectKind=record.kind==='employees'&&input.decision==='REJECTED'?rejectKindOf(input.rejectKind):'';
+        const history=[...approval.history,{actor:profile.actor,...rejection,stage:approval.stage+1,decision:input.decision,comments,at:new Date().toISOString(),...(rejectKind?{kind:rejectKind}:{})}];
+        const blocked=rejectKind==='candidate'?await noteCandidateRejection(db,record.id,{at:history.at(-1).at,by:profile.actor,byName:profile.name||'',step:approvalSteps(approval)[approval.stage]?.label||'',reason:comments}):null;
+        const saidComments=rejectKind?comments+(blocked?` · Candidate rejected: cannot be taken again before ${dayText(blocked.until)}, then only with the Directors' OTP`:' · Sent back for correction'):comments;
         await db.query('UPDATE hr_approvals SET stage=$1,state=$2,history=$3,version=version+1,updated_at=now() WHERE id=$4',[stage,state,JSON.stringify(history),id]);
         if(state!=='PENDING')await db.query('UPDATE hr_records SET status=$1,version=version+1,updated_by=$2,updated_at=now() WHERE id=$3',[state==='APPROVED'&&['employees','holidays'].includes(record.kind)?'ACTIVE':state,profile.actor,record.id]);
         if(state==='APPROVED'&&record.kind==='employeeTransfers')await applyTransfer(db,record,profile.actor);
@@ -1078,7 +1095,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
           const account=(await db.query('SELECT telegram_user_id FROM hr_telegram_accounts WHERE actor=$1',[profile.actor])).rows[0];
           await queueTelegram(db,id+':decision:'+approval.version,recipients,leaveMessage(record,state,{siteName,firstRole:flow.firstRole,stageRole,nextRole,actor:profile.actor,name:profile.name,telegramId:account?.telegram_user_id,at:history.at(-1).at,comments}));
         }
-        await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
+        await audit(db,profile.actor,input.decision,record.kind,record.id,{stage:approval.stage+1,comments,...(rejectKind?{rejectKind,...(blocked?{blockedTill:blocked.until}:{})}:{}),...(handoverActor?{chargeEmployeeId:record.data.chargeEmployeeId}:{})});
         /* A Director decided the OTP step (a tap or in HRMS): every Director's OTP message of it is closed with the result. */
         if(approvalSteps(approval)[approval.stage]?.otp)afterCommit(()=>closeOtpMessages({like:otpKeyPrefix(record.kind,id)+'%',note:otpClosedNote({approved:input.decision==='APPROVED',by:profile.name||profile.actor,active:state==='APPROVED'&&record.kind==='employees',at:istNow()})}));
         if(record.kind==='employees'&&approvalSteps(approval)[approval.stage]?.otp){
@@ -1093,12 +1110,12 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
             const sent=await issueDirectorsOtp(db,{approval:after,record,steps,stage,requester:profile,siteName},afterCommit);
             return {state,otpSentTo:sent.sentTo};
           }
-          await queueTrackStep(db,queueTelegram,additionBot(),{key:id+':decision:'+approval.version,approvalId:id,record:approval.record_snapshot,siteName,steps,stage,state,requestedBy:approval.requested_by,sender:profile.actor,actor:profile.name||profile.actor,comments,decidedAt});
+          await queueTrackStep(db,queueTelegram,additionBot(),{key:id+':decision:'+approval.version,approvalId:id,record:approval.record_snapshot,siteName,steps,stage,state,requestedBy:approval.requested_by,sender:profile.actor,actor:profile.name||profile.actor,comments:saidComments,decidedAt});
         }else if(record.kind==='employees'){
           const siteName=(await db.query("SELECT name FROM hr_records WHERE id::text=$1 AND kind='sites'",[record.data.siteId||''])).rows[0]?.name||'';
-          await queueAdditionStep(db,queueTelegram,{approvalId:id,record:approval.record_snapshot,siteName,steps:approvalSteps(approval),stage,state,requestedBy:approval.requested_by,actor:profile.name||profile.actor,sender:profile.actor,assignedOnly:cmllHrEnabled(),comments,decidedAt:new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})});
+          await queueAdditionStep(db,queueTelegram,{approvalId:id,record:approval.record_snapshot,siteName,steps:approvalSteps(approval),stage,state,requestedBy:approval.requested_by,actor:profile.name||profile.actor,sender:profile.actor,assignedOnly:cmllHrEnabled(),comments:saidComments,decidedAt:new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})});
         }
-        return {state};
+        return {state,...(blocked?{blockedTill:blocked.until}:{})};
       });
     },
     /* Next employee code for a company. The same Aadhaar always gets the same code, and two HR users scanning at the same
@@ -1168,9 +1185,17 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
       if(approval.state!=='PENDING'||approval.stage!==tap.stage){await reply(odCallback?`Already handled (${String(approval.state).toLowerCase()})`:alreadyDecided(approval));return {ok:true};}
       if(odCallback&&approval.record_snapshot?.odFlow==null){await reply('This is not an OD Telegram approval');return {ok:true};}
       if(!approvalSteps(approval)[approval.stage]?.approvers.includes(actor)||approval.requested_by===actor){await reply('You are not the approver for this step');return {ok:true};}
+      /* A joining form's Reject first asks which kind; Back puts Approve / Reject back (owner, 30 Dec 2026). */
+      if(!odCallback&&['r','k'].includes(tap.action)){
+        const token=botToken(bot),call=(method,body)=>fetch(`https://api.telegram.org/bot${token}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)}).catch(()=>{});
+        if(token){await call('answerCallbackQuery',{callback_query_id:cb.id,text:tap.action==='r'?'Choose: send back for correction, or reject the candidate':'Nothing was changed',show_alert:false});
+          if(cb.message?.chat?.id&&cb.message.message_id)await call('editMessageReplyMarkup',{chat_id:cb.message.chat.id,message_id:cb.message.message_id,reply_markup:tap.action==='r'?rejectChoiceMarkup(tap.id,tap.stage):additionMarkup(tap.id,tap.stage)});}
+        return {ok:true};
+      }
+      const candidate=!odCallback&&tap.action==='c';
       try{
-        const result=await this.decide({actor,name:actor},tap.id,{decision:tap.approve?'APPROVED':'REJECTED',version:approval.version,stage:tap.stage,comments:tap.approve?'':`Rejected on Telegram by ${actor}`},true);
-        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':`Approved ✅ – sent to ${approvalSteps(approval)[tap.stage+1]?.label?.split(' — ')[0]||'the next step'}`):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):'Rejected ❌ – sent back to Site HR');
+        const result=await this.decide({actor,name:actor},tap.id,{decision:tap.approve?'APPROVED':'REJECTED',version:approval.version,stage:tap.stage,...(odCallback||tap.approve?{}:{rejectKind:candidate?'candidate':'correction'}),comments:tap.approve?'':candidate?`Candidate rejected on Telegram by ${actor}`:`Rejected on Telegram by ${actor}`},true);
+        await reply(odCallback?(tap.approve?(result.state==='APPROVED'?'OD approved ✅':`Approved ✅ – sent to ${approvalSteps(approval)[tap.stage+1]?.label?.split(' — ')[0]||'the next step'}`):'OD rejected ❌'):tap.approve?(result.state==='APPROVED'?'Approved ✅ – employee is now Active':result.otpSentTo?"Approved ✅ – the Directors got the OTP. Ask one of them and enter it in HRMS › Approvals.":'Approved ✅ – sent to the next step'):candidate?'Rejected ❌ – the candidate is blocked for 3 months':'Rejected ❌ – sent back to Site HR');
       }catch(error){await reply(error instanceof Error?error.message.slice(0,180):'Could not save the decision');}
       return {ok:true};
     },

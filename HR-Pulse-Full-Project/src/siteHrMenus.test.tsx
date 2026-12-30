@@ -35,7 +35,7 @@ it('shows a site HR login every menu and every Employee Master sub menu, Corpora
  fireEvent.click(within(nav).getByRole('button',{name:'Add New Employee'}));
  await screen.findByRole('button',{name:'Rejoining Form'},{timeout:5000});
  const tabs=document.querySelector('.employee-tabs') as HTMLElement;
- expect(within(tabs).getAllByRole('button').map(button=>button.textContent)).toEqual(['Add Temp. Employee','Rejoining Form','Update Existing Employee','Employee Verify','Completed Form','Reports']);
+ expect(within(tabs).getAllByRole('button').map(button=>button.textContent)).toEqual(['Add Temp. Employee','Rejoining Form','Update Existing Employee','Employee Verify','Completed Form','Rejected Candidates','Reports']);
 },20000);
 
 it('keeps the site HR Manager on a saved menu instead of forcing OB / COAL',async()=>{

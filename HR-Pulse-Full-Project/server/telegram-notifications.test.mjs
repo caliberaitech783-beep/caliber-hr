@@ -29,6 +29,6 @@ test('formats and sends approved and rejected employee decisions to all Nagpur a
 test('queues the next-stage employee notification before returning the approval result',async()=>{
  const source=await readFile(new URL('./service.mjs',import.meta.url),'utf8');
  const notification=source.lastIndexOf("if(record.kind==='employees')");
- const result=source.indexOf('return {state};',notification);
+ const result=source.indexOf('return {state,',notification);
  assert.ok(notification>=0&&result>notification,'next-stage notification must be reachable before decide returns');
 });

@@ -35,6 +35,7 @@ import {useEffect,useState,type FormEvent,type ReactNode} from 'react';
 
 import {Ban,Download,Eye,MoreHorizontal,Plus,RefreshCw,Search,Trash2,Upload,X} from 'lucide-react';
 import ApprovalList from './ApprovalList';
+import {RejectKindChoice,type RejectKind} from './CandidateGate';
 import LeaveRequestList,{LeaveCountTiles,requestNoun,type LeaveCounts,type ListKind} from './LeaveRequestList';
 import EmployeeLetter,{type EmployeeLetterKind} from './EmployeeLetterDocuments';
 
@@ -285,7 +286,10 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
   async function requestOtp(){if(!selected)return;setBusy(true);setError('');try{const r=await api<{sentTo:string[];expires?:string}>(grant,`approvals/${selected.id}/otp`,'POST',{});setOtp('');setOtpNote(r.sentTo.length?`OTP sent to the Directors on Telegram (${r.sentTo.join(' / ')}). Ask any one Director for it; it is valid for 15 minutes${r.expires?`, till ${new Date(r.expires).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})} IST`:''}.`:`No Director could be sent the OTP. Check the ${newEmployeeOtp?'Employee Track bot':'leave flow'} in Approval Master.`);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   async function verifyOtp(){if(!selected)return;setBusy(true);setError('');try{await api(grant,`approvals/${selected.id}/otp-verify`,'POST',{otp});setSelected(null);setOtp('');notice(newEmployeeOtp?"Directors' approval recorded. The employee is now Active.":"Directors' approval recorded. The leave now waits for your final approval.");await load();}catch(e){setOtp('');setError((e as Error).message);}finally{setBusy(false);}}
 
-  async function decide(decision:string){if(!selected)return;setBusy(true);try{const r=await api<{otpSentTo?:string[]}>(grant,`approvals/${selected.id}/decision`,'POST',{version:selected.version,decision,comments,chargeEmployeeId});setSelected(null);setComments('');notice(r?.otpSentTo?`Approved. The Directors got the OTP on Telegram (${r.otpSentTo.join(' / ')||'none linked'}). Open this form again and enter the OTP a Director tells you.`:'Approval decision saved');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  /* Owner, 30 Dec 2026: Reject on a joining form is "Send back for correction" or "Reject the candidate" (blocked 3 months, then the Directors' OTP). */
+  const[rejectKind,setRejectKind]=useState<RejectKind>('correction');
+  useEffect(()=>{setRejectKind('correction');},[selected?.id]);
+  async function decide(decision:string){if(!selected)return;setBusy(true);try{const candidate=decision==='REJECTED'&&selected.kind==='employees';const r=await api<{otpSentTo?:string[];blockedTill?:string}>(grant,`approvals/${selected.id}/decision`,'POST',{version:selected.version,decision,comments,chargeEmployeeId,...(candidate?{rejectKind}:{})});setSelected(null);setComments('');notice(r?.blockedTill?`Candidate rejected: blocked till ${r.blockedTill.split('-').reverse().join('-')}, then only with the Directors' OTP.`:candidate?'Sent back to Site HR for correction. The candidate is not blocked.':r?.otpSentTo?`Approved. The Directors got the OTP on Telegram (${r.otpSentTo.join(' / ')||'none linked'}). Open this form again and enter the OTP a Director tells you.`:'Approval decision saved');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
 
 
   /* Only the submitter may correct pending or rejected joining forms. */
@@ -369,7 +373,8 @@ export function Approvals({grant,actor,notice,kind,completed,openId,onOpened}:{g
         </div>}
         {canDecide&&finalLeaveStep(selected)&&<label>Charge handed over to (required for approval)<select value={chargeEmployeeId} onChange={e=>setChargeEmployeeId(e.target.value)}><option value="">Select employee</option>{chargeEmployees.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>}
         {canDecide&&<label className="comments-label">Comments (required for rejection)<textarea maxLength={2000} value={comments} onChange={e=>setComments(e.target.value)}/></label>}
-        <div className="form-actions">{canDecide&&<button disabled={busy||!comments.trim()} onClick={()=>void decide('REJECTED')}>Reject</button>}{(!otpStep||canDecide)&&<button className="primary" disabled={busy||!canDecide} onClick={()=>void decide('APPROVED')}>{busy?'Saving…':approvalActionLabel(selected)}</button>}</div>
+        {canDecide&&selected.kind==='employees'&&<RejectKindChoice name={`reject-kind-${selected.id}`} value={rejectKind} onChange={setRejectKind}/>}
+        <div className="form-actions">{canDecide&&<button disabled={busy||!comments.trim()} onClick={()=>void decide('REJECTED')}>{selected.kind!=='employees'?'Reject':rejectKind==='candidate'?'Reject and block for 3 months':'Send back for correction'}</button>}{(!otpStep||canDecide)&&<button className="primary" disabled={busy||!canDecide} onClick={()=>void decide('APPROVED')}>{busy?'Saving…':approvalActionLabel(selected)}</button>}</div>
       </div>}
     </section></div>}
 

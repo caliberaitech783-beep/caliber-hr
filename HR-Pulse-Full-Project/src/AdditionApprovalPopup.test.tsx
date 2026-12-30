@@ -63,12 +63,24 @@ it('needs a reason before rejecting',async()=>{
  fireEvent.click(await screen.findByLabelText('Tick Ravi Kumar'));
  click('Reject 1');
  const dialog=within(screen.getByRole('dialog',{name:'Reject Ravi Kumar'}));
- fireEvent.click(dialog.getByRole('button',{name:'Reject 1'}));
+ /* Owner, 30 Dec 2026: a Reject is "Send back for correction" (where the box starts) or "Reject the candidate". */
+ fireEvent.click(dialog.getByRole('button',{name:'Send back 1'}));
  expect(dialog.getByRole('alert').textContent).toBe('Write the reason first.');
  expect(calls('approvals/a1/decision')).toHaveLength(0);
  fireEvent.change(dialog.getByLabelText('Reason (sent to Site HR)'),{target:{value:'Wrong documents'}});
- fireEvent.click(dialog.getByRole('button',{name:'Reject 1'}));
- await waitFor(()=>expect(calls('approvals/a1/decision')).toEqual([{version:3,decision:'REJECTED',comments:'Wrong documents'}]));
+ fireEvent.click(dialog.getByRole('button',{name:'Send back 1'}));
+ await waitFor(()=>expect(calls('approvals/a1/decision')).toEqual([{version:3,decision:'REJECTED',comments:'Wrong documents',rejectKind:'correction'}]));
+});
+
+it('Reject the candidate blocks for 3 months: the choice is sent with the reason',async()=>{
+ serve({approvals:[row]});render(rhr);
+ fireEvent.click(await screen.findByLabelText('Tick Ravi Kumar'));
+ click('Reject 1');
+ const dialog=within(screen.getByRole('dialog',{name:'Reject Ravi Kumar'}));
+ fireEvent.change(dialog.getByLabelText('Reason (sent to Site HR)'),{target:{value:'Not to be taken'}});
+ fireEvent.click(dialog.getByRole('radio',{name:/Reject the candidate/}));
+ fireEvent.click(dialog.getByRole('button',{name:'Reject and block 1'}));
+ await waitFor(()=>expect(calls('approvals/a1/decision')).toEqual([{version:3,decision:'REJECTED',comments:'Not to be taken',rejectKind:'candidate'}]));
 });
 
 it('searching or filtering clears the ticks, so nobody hidden is approved',async()=>{

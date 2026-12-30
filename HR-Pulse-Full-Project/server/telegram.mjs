@@ -9,6 +9,7 @@ import {grantedMenus} from './modules.mjs';
 import {beforeNewOtp,beforeOtpCheck,wrongSoFar} from './otp-limits.mjs';
 import {assignedSites,isAllSiteAdmin} from './scope.mjs';
 import {trialHistoryWithSteps,trialReviewStage,trialStepNames,directorDecided,DIRECTOR_FINAL_MESSAGE,DIRECTOR_REJECTED_MESSAGE} from './trial-review.mjs';
+import {assertCandidateFree,rejectionNote} from './candidate-block-rules.mjs';
 import {nagpurRecipients} from './employee-addition-bot.mjs';
 import {additionRoster,connectInviteMessage} from './addition-roster.mjs';
 import {withTrialRouting} from './trial-routing.mjs';
@@ -251,7 +252,7 @@ const candidateLines=(r)=>{const f=r.fields||{};return [`Result: ${f.Result==='P
 const docLine=r=>{const d=r.docs||{};const mark=k=>d[k]==='Yes'?'✓':'✗';return `Documents: Aadhaar ${mark('aadhaar')}  DL ${mark('dl')}  Medical ${mark('medical')}`;};
 /* Stage approval messages (PM → Office HR → Regional HR → Directors) */
 export function trialApprovalMessage(r,reviewer,decision){const {approved,note,at}=decision;const h=r.history||[];
- if(!approved)return [`❌ REJECTED BY ${ROLE_TITLE[reviewer].toUpperCase()}`,'',...candidateLines(r),`Rejected by: ${ROLE_TITLE[reviewer]}`,`Rejected on: ${fmtDateTime(at)}`,`Reason: ${dash(note)}`,'Status: ❌ Rejected – trial closed',`Site: ${dash(r.site)}`].join('\n');
+ if(!approved)return [`❌ REJECTED BY ${ROLE_TITLE[reviewer].toUpperCase()}`,'',...candidateLines(r),`Rejected by: ${ROLE_TITLE[reviewer]}`,`Rejected on: ${fmtDateTime(at)}`,`Reason: ${dash(note)}`,'Status: ❌ Rejected – trial closed',...(decision.kind?[rejectionNote(decision.kind,at)]:[]),`Site: ${dash(r.site)}`].join('\n');
  const prior=[];if(['ohr','rhr','director'].includes(reviewer))prior.push(`Approved by PM Sir: ${dash(approvedOn(h,'pm'))}`);if(['rhr','director'].includes(reviewer))prior.push(`Approved by Office HR: ${dash(approvedOn(h,'ohr'))}`);if(reviewer==='director')prior.push(`Approved by Regional HR: ${dash(approvedOn(h,'rhr'))}`);
  const head=reviewer==='director'?'🎉 FINAL APPROVAL – DIRECTORS':`✅ APPROVED BY ${ROLE_TITLE[reviewer].toUpperCase()}`;
  const lines=[head,'',...candidateLines(r),...prior,`Approved by: ${ROLE_TITLE[reviewer]}`,`Approved on: ${fmtDateTime(at)}`];
@@ -555,8 +556,13 @@ const POPUP_TRIAL_FIELDS=['Name of candidate',"Father's name",'Date of birth / A
 export const trialWaitsFor=data=>data?.stage==='PART1'?'trainer':data?.fields?.Result==='PASS'&&['RESULT','APPROVAL'].includes(data.stage)&&ROLE_TITLE[trialReviewStage(data.history,data.resultAt)]?trialReviewStage(data.history,data.resultAt):'';
 const historyEntry=(role,approved,by,at,note)=>({role,action:approved?'Approved':'Rejected',by,at,note});
 /* Advance one stage for a set of forms: save, notify the next stage (with Approve/Decline buttons + Trial_Form.pdf), or broadcast the final joining approval. */
+/* Said under every trial approval request that carries buttons (owner, 30 Dec 2026). */
+const DECLINE_NOTE='\n\nDecline / No here rejects the candidate: blocked for 3 months, then only with the Directors\' OTP. To send a form back for correction, reject it in HR Pulse.';
 async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xlsx,actor,profile,authorizeAs,closing}){
  const authorizationProfile=profile||{actor,permissions:{}};
+ /* Owner, 30 Dec 2026: a rejection is "Reject the candidate" (blocked 3 months, then the Directors' OTP) unless the approver
+    chose "Send back for correction" in HR Pulse. A Decline on Telegram is always the candidate's rejection. */
+ if(!decision.approved)decision={...decision,kind:decision.kind==='correction'?'correction':'candidate'};
  const stage=!decision.approved?'reject':reviewer==='pm'?'ohr':reviewer==='ohr'?'rhr':reviewer==='rhr'?'director':'final';
  const stageStatus=!decision.approved?`Rejected by ${ROLE_TITLE[reviewer]}`:stage==='final'?'Cleared to join':NEXT_STATUS[reviewer];
  const nextRecipients=stage==='reject'?[...await hierarchyRecipients(db,'siteHr',target),...await hierarchyRecipients(db,'part1',target),...await hierarchyRecipients(db,'result',target)]
@@ -571,7 +577,7 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
    await requireTrialRole(db,authorizationProfile,authorizeAs||reviewer,old.data);
   }
   if(!old||old.data?.fields?.Result!=='PASS'||trialReviewStage(old.data.history,old.data.resultAt)!==reviewer)fail('Complete the previous trial approval stage before this review.',409);
-  r.history=[...(old.data.history||[]),{role:reviewer,action:decision.approved?'Approved':'Rejected',by:decision.by,at:decision.at,note:decision.note}];
+  r.history=[...(old.data.history||[]),{role:reviewer,action:decision.approved?'Approved':'Rejected',by:decision.by,at:decision.at,note:decision.note,...(decision.kind?{kind:decision.kind}:{})}];
   const data={...(old?.data||{}),formNo:r.formNo,site:r.site||old?.data?.site,company:r.company||old?.data?.company,department:r.department||old?.data?.department,batchId:batchId||old?.data?.batchId||'',fields:{...(old?.data?.fields||{}),...r.fields},attachments:keepTrialDocuments(old?.data?.attachments,r.attachments?.length?r.attachments:old?.data?.attachments||[]),history:r.history,docs:r.docs||old?.data?.docs||{},trialBy:r.trialBy||old?.data?.trialBy||r.fields['Examiner name']||'',stage:stage==='reject'?'REJECTED':stage==='final'?'CLEARED':'APPROVAL',pendingRole:stage==='reject'||stage==='final'?'':stage,status:stageStatus,lastDecision:{reviewer,...decision},savedBy:actor,savedAt:new Date().toISOString()};
   let id=old?.id;if(id)await db.query('UPDATE hr_records SET data=$1,status=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[data,stage==='reject'?'REJECTED':'ACTIVE',actor,id]);
   else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[r.formNo,data.fields['Name of candidate']||r.formNo,data,actor])).rows[0].id;
@@ -588,10 +594,10 @@ async function applyTrialStage(pool,db,{rows,reviewer,decision,target,batchId,xl
  /* Only the form PDF travels with the message – photos / uploaded images are not sent as separate files. */
  const files=r=>[{name:`${r.formNo.replace(/\//g,'-')}_${stage==='final'?'Joining_Approval':'Trial_Form'}.pdf`,mime:'application/pdf',data:trialFormPdf(r,stage==='final'?'Joining approval':'Trial joining form'),caption:stage==='final'?'Joining approval':'Trial joining form'}];
  const key=`trial-approval:${reviewer}:${batchId||rows[0].formNo}:${Date.now()}`;
- if(rows.length===1){const m=trialApprovalMessage(rows[0],reviewer,decision);messages.push(m);await queueTelegram(db,key,recipients,m,trialBot(),markup,stage==='reject'?[]:files(rows[0]));
+ if(rows.length===1){const m=trialApprovalMessage(rows[0],reviewer,decision)+(markup?DECLINE_NOTE:'');messages.push(m);await queueTelegram(db,key,recipients,m,trialBot(),markup,stage==='reject'?[]:files(rows[0]));
   if(stage==='final'){const j=joiningApprovedMessage(rows[0]);messages.push(j);await queueTelegram(db,key+':join',recipients,j,trialBot(),null,files(rows[0]));}}
  else{const header=!decision.approved?`❌ REJECTED BY ${ROLE_TITLE[reviewer].toUpperCase()} – Batch ${batchId||''} (${rows.length} candidates)`:stage==='final'?`🎉 FINAL APPROVAL – DIRECTORS – Batch ${batchId||''} (${rows.length} candidates)`:`✅ APPROVED BY ${ROLE_TITLE[reviewer].toUpperCase()} – Batch ${batchId||''} (${rows.length} candidates)`;
-  const m=[header,'',`Site: ${dash(target.site)}`,`${decision.approved?'Approved':'Rejected'} by: ${ROLE_TITLE[reviewer]} · ${fmtDateTime(decision.at)}`,decision.note?`Remark: ${decision.note}`:'',`Status: ${stage==='final'?'✅ CLEARED TO JOIN':stageStatus}`,'',...rows.map((r,i)=>`${i+1}. ${dash(r.fields['Name of candidate'])} – ${dash(r.fields['If PASS – recommended for']||r.fields['Post applied for']||r.department)} – ${r.formNo} – ${r.fields.Result==='PASS'?'✅ PASS':'❌ FAIL'}`),markup?(markup.inline_keyboard.length>1?'\nTick ✅ Yes or ❌ No for each candidate below, then tap Submit.':'\nTap Approve / Decline below to act on all candidates in this batch.'):''].filter(l=>l!=='').join('\n');
+  const m=[header,'',`Site: ${dash(target.site)}`,`${decision.approved?'Approved':'Rejected'} by: ${ROLE_TITLE[reviewer]} · ${fmtDateTime(decision.at)}`,decision.note?`Remark: ${decision.note}`:'',`Status: ${stage==='final'?'✅ CLEARED TO JOIN':stageStatus}`,decision.kind?rejectionNote(decision.kind,decision.at):'','',...rows.map((r,i)=>`${i+1}. ${dash(r.fields['Name of candidate'])} – ${dash(r.fields['If PASS – recommended for']||r.fields['Post applied for']||r.department)} – ${r.formNo} – ${r.fields.Result==='PASS'?'✅ PASS':'❌ FAIL'}`),markup?(markup.inline_keyboard.length>1?'\nTick ✅ Yes or ❌ No for each candidate below, then tap Submit.':'\nTap Approve / Decline below to act on all candidates in this batch.')+DECLINE_NOTE:''].filter(l=>l!=='').join('\n');
   messages.push(m);await queueTelegram(db,key,recipients,m,trialBot(),markup,stage==='reject'?[]:rows.flatMap(files));
   if(stage==='final'){const j=bulkJoiningApprovedMessage(batchId||'-',rows);messages.push(j);await queueTelegram(db,key+':join',recipients,j,trialBot(),null,xlsx?[{name:`${batchId||'batch'}_Joining_List.xlsx`,mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',data:xlsx,caption:`${rows.length} candidates, joining columns pending`}]:[]);}}
  /* Office HR is told too, without buttons: if no Director can open HRMS (out of station), Office HR requests the OTP. */
@@ -1082,10 +1088,11 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     /* Each browser numbers its own forms, so two sites or two HR browsers can pick the same number.
        A resend of the same form keeps its number; any other form gets the next free number in the series. */
     await db.query("SELECT pg_advisory_xact_lock(hashtext('hrPulse.trialFormNumber'))");
-    for(const r of records){const rejected=await directorRejectedTrial(db,r.fields['Aadhaar no.']||r.fields['Aadhaar No.']||r.fields['Aadhaar No. *']);if(rejected)fail(`${r.fields['Name of candidate']}: ${DIRECTOR_REJECTED_MESSAGE} (${rejected})`,409);}
+    /* A rejected or failed candidate waits 3 months, then needs the Directors' OTP (candidate-block-rules.mjs; this replaces "the Directors' rejection is for ever"). */
     for(const r of records){let old=(await db.query("SELECT id,data FROM hr_records WHERE kind='trialForms' AND code=$1",[r.formNo])).rows[0];
      if(old?!sameTrialSubmission(old.data,r):await trialNumberTaken(db,r.formNo)){r.formNo=await nextFreeTrialNumber(db,r.formNo);old=undefined;}
      const name=r.fields['Name of candidate'];let id;
+     await assertCandidateFree(db,{aadhaar:trialAadhaar(r.fields),name,siteName:site,form:r.formNo,exceptTrial:r.formNo,actor:profile.actor});
      if(old){id=old.id;await db.query('UPDATE hr_records SET name=$1,data=$2,version=version+1,updated_by=$3,updated_at=now() WHERE id=$4',[name,r,profile.actor,id]);}
      else id=(await db.query("INSERT INTO hr_records(id,kind,code,name,data,status,created_by,updated_by) VALUES(gen_random_uuid(),'trialForms',$1,$2,$3,'ACTIVE',$4,$4) RETURNING id",[r.formNo,name,r,profile.actor])).rows[0].id;
      await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'SUBMIT_TRIAL_PART1','trialForms',$2,$3)",[profile.actor,id,{formNo:r.formNo,batchId}]);}
@@ -1181,7 +1188,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
   if(route==='trial-approval'&&method==='POST'){
    if(!grantedMenus(profile).has('Employee Master'))fail('Employee Master permission required',403);
    const reviewer=String(input.reviewer||'');if(!ROLE_TITLE[reviewer])fail('Unknown reviewer stage');
-   const decision={approved:!!input.approved,note:String(input.note||'').slice(0,300),at:input.at&&!Number.isNaN(new Date(input.at).valueOf())?input.at:new Date().toISOString(),by:String(input.by||profile.name||profile.actor).slice(0,80),via:'web'};
+   const decision={approved:!!input.approved,note:String(input.note||'').slice(0,300),at:input.at&&!Number.isNaN(new Date(input.at).valueOf())?input.at:new Date().toISOString(),by:String(input.by||profile.name||profile.actor).slice(0,80),via:'web',...(input.approved?{}:{kind:input.rejectKind==='correction'?'correction':'candidate'})};
    const target={site:String(input.site||'').slice(0,80),region:String(input.region||'').slice(0,80),company:String(input.company||'').slice(0,120),group:String(input.group||'').slice(0,80)};
    const batchId=String(input.batchId||'').slice(0,40);
    const rows=(Array.isArray(input.rows)?input.rows:[]).slice(0,100).map(r=>{const formNo=String(r.formNo||'').slice(0,40);if(!formNo)fail('Form number is required');return {formNo,fields:cleanFields(r.fields),attachments:cleanAttachments(r.attachments),history:(Array.isArray(r.history)?r.history:[]).slice(0,40).map(h=>({role:String(h.role||'').slice(0,20),action:String(h.action||'').slice(0,80),by:String(h.by||'').slice(0,80),at:String(h.at||'').slice(0,40),note:String(h.note||'').slice(0,300)})),docs:Object.fromEntries(Object.entries(r.docs&&typeof r.docs==='object'?r.docs:{}).slice(0,10).map(([k,v])=>[String(k).slice(0,20),String(v??'').slice(0,10)])),site:target.site,company:target.company,department:String(input.department||'').slice(0,80),batchId,trialBy:String(r.trialBy||'').slice(0,80)};});
@@ -1216,7 +1223,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
    if(!formNos.length)fail('Tick the trial forms first');if(formNos.length>100)fail('Tick up to 100 forms at a time');
    const approved=input.approved===true,note=String(input.note||'').trim().slice(0,300);
    if(!approved&&!note)fail('Write the reason for rejecting');
-   const decision={approved,note,at:new Date().toISOString(),by:String(profile.name||profile.actor).slice(0,80),via:'web'},closing=[];
+   const decision={approved,note,at:new Date().toISOString(),by:String(profile.name||profile.actor).slice(0,80),via:'web',...(approved?{}:{kind:input.rejectKind==='correction'?'correction':'candidate'})},closing=[];
    const out=await tx(async db=>{
     const stored=(await db.query("SELECT code,data FROM hr_records WHERE kind='trialForms' AND code = ANY($1) ORDER BY code FOR UPDATE",[formNos])).rows;
     if(stored.length!==formNos.length)fail('A trial form was not found. Reload the list.',404);
@@ -1387,7 +1394,7 @@ export function createTelegram(pool,{salaryHoldTap=null,recruitmentTap=null,loan
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',['trial-aadhaar:'+aadhaar]);
     const passed=(await db.query("SELECT id FROM hr_records WHERE kind='trialForms' AND status='ACTIVE' AND data->'fields'->>'Result'='PASS' AND regexp_replace(COALESCE(data->'fields'->>'Aadhaar no.',data->'fields'->>'Aadhaar No.',data->'fields'->>'Aadhaar No. *',''),'[^0-9]','','g')=$1 LIMIT 1",[aadhaar])).rows[0];
     if(passed)fail('This candidate has already passed. View the previous result or start another trial; another trial cannot be saved.',409);
-    {const rejected=await directorRejectedTrial(db,aadhaar);if(rejected&&rejected!==formNo)fail(`${DIRECTOR_REJECTED_MESSAGE} (${rejected})`,409);}
+    await assertCandidateFree(db,{aadhaar,name,siteName:record.site,form:formNo,exceptTrial:formNo,actor:profile.actor});
     await db.query("SELECT pg_advisory_xact_lock(hashtext('hrPulse.trialFormNumber'))");
     const old=(await db.query("SELECT id,data FROM hr_records WHERE kind='trialForms' AND code=$1",[formNo])).rows[0];
     if(old?.data&&!sameCandidate(old.data,f))fail(`Form number ${formNo} has just been used for another candidate. Press Save again.`,409);

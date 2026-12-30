@@ -8,7 +8,9 @@ import {readCurrent,writeCurrent,writeSearch,SETTINGS_EVENT} from './smartPrint/
 import {setColumnSource,COLUMN_FILTER_EVENT} from './smartPrint/columnFilter';
 import './employee-verify.css';
 
-export type Rejection={actor:string;name?:string;designation?:string;step?:string;stage:number;comments:string;at:string};
+export type Rejection={actor:string;name?:string;designation?:string;step?:string;stage:number;comments:string;at:string;kind?:string};
+/* Owner, 30 Dec 2026: a rejection is "Sent back for correction" (Resubmit open) or "Candidate rejected" (blocked 3 months, then the Directors' OTP). */
+const kindText=(h?:Rejection)=>h?.kind==='candidate'?'Candidate rejected: blocked 3 months · ':h?.kind==='correction'?'Sent back for correction · ':'';
 type Tab='PENDING'|'REJECTED';
 type Props={
   rows:Approval[];actor:string;loading:boolean;tab:Tab;changeTab:(tab:Tab)=>void;
@@ -38,7 +40,7 @@ export default function EmployeeVerify({rows,actor,loading,tab,changeTab,site,da
     const h=latest(row);
     const role=h?.designation||h?.step||row.approval_steps?.[(h?.stage||row.stage+1)-1]?.label||'—';
     const cells=[row.code+' · '+row.name,site(row),
-      ...(rejected?[h?.comments||'Reason not recorded',h?.name||h?.actor||'—',role,date(rejectedAt(row))]:[]),
+      ...(rejected?[kindText(h)+(h?.comments||'Reason not recorded'),h?.name||h?.actor||'—',role,date(rejectedAt(row))]:[]),
       row.requested_by,date(row.created_at),...(rejected?[]:[stage(row)]),designation(row)];
     return Object.fromEntries(cells.map((value,i)=>['c'+i,value]));
   });

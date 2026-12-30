@@ -8,10 +8,12 @@ const trial=(stage:string,history:Trial['history'])=>({aadhaar:'123412341234',st
 const at='2026-11-21T10:00:00Z';
 
 describe('Director final decision',()=>{
- it('blocks a fresh trial for a candidate the Directors rejected',()=>{
+ /* Owner, 30 Dec 2026: the Directors' rejection is no longer for ever. The form itself stays closed; a new trial is for the
+    server to decide (3 months, then the Directors' OTP), so the screen's own check no longer stops it. */
+ it('leaves a fresh trial of a candidate the Directors rejected to the server',()=>{
   const rejected=trial('rejected',[{role:'director',action:'Rejected',by:'Mohit',at,note:'x'}]);
   expect(directorDecided(rejected)).toBe(true);
-  expect(candidateProblem(candidate,[rejected])).toMatch(/Directors rejected/);
+  expect(candidateProblem(candidate,[rejected])).toBe('');
  });
  it('still allows a new trial after an earlier step rejected the candidate',()=>{
   const rejected=trial('rejected',[{role:'pm',action:'Rejected',by:'PM',at,note:'x'}]);
