@@ -41,14 +41,14 @@ async function pdfPages(file:File){
  return pages;
 }
 // Pages of one document are stacked into a single JPEG that stays under the 1 MB upload limit.
-async function jpegFile(blobs:Blob[],name:string){
+export async function jpegFile(blobs:Blob[],name:string,limit=maxBytes){
  const images=await Promise.all(blobs.map(blob=>createImageBitmap(blob))),width=Math.max(...images.map(image=>image.width)),height=images.reduce((total,image)=>total+image.height,0);
  try{
   for(let scale=Math.min(1,1800/width);;scale*=.75){
    const canvas=document.createElement('canvas'),context=canvas.getContext('2d');if(!context)throw Error('Could not prepare the page image');
    canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
    let top=0;for(const image of images){context.drawImage(image,0,top,image.width*scale,image.height*scale);top+=image.height*scale;}
-   for(const quality of [.85,.7,.55]){const blob=await toJpeg(canvas,quality);if(blob.size<=maxBytes||scale<.3)return new File([blob],name,{type:'image/jpeg'});}
+   for(const quality of [.85,.7,.55]){const blob=await toJpeg(canvas,quality);if(blob.size<=limit||scale<.3)return new File([blob],name,{type:'image/jpeg'});}
   }
  }finally{images.forEach(image=>image.close());}
 }

@@ -35,11 +35,15 @@ const squash=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 export const isoDay=(value:string)=>{const raw=String(value||'').trim();if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return raw;
   const m=raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'';};
 const dayWords=(iso:string)=>/^\d{4}-\d{2}-\d{2}$/.test(iso)?`${iso.slice(8)}-${iso.slice(5,7)}-${iso.slice(0,4)}`:iso;
+/** The boxes of the form a card's reading holds: father's name, date of birth, Aadhaar number, address, PIN code; '' where not read. */
+export function aadhaarCard(details:AadhaarDetails):Record<string,string>{
+  const uid=String(details.uid||'').replace(/\D/g,''),address=String(details.address||'').replace(/\s+/g,' ').trim();
+  return {fatherName:String(details.relationName||'').replace(/\s+/g,' ').trim().slice(0,80),dob:isoDay(details.dob),aadhaar:uid.length===12?uid:'',
+    address:address.slice(0,200),pin:(address.match(/\b[1-9]\d{5}\b(?!.*\b[1-9]\d{5}\b)/)||[''])[0]};
+}
 /** What the card's reading gives the form: the blank boxes it fills, and the boxes where the card and the form differ. */
 export function aadhaarFill(details:AadhaarDetails,typed:Record<string,string>):AadhaarRead{
-  const uid=String(details.uid||'').replace(/\D/g,''),address=String(details.address||'').replace(/\s+/g,' ').trim();
-  const card:Record<string,string>={fatherName:String(details.relationName||'').replace(/\s+/g,' ').trim().slice(0,80),dob:isoDay(details.dob),aadhaar:uid.length===12?uid:'',
-    address:address.slice(0,200),pin:(address.match(/\b[1-9]\d{5}\b(?!.*\b[1-9]\d{5}\b)/)||[''])[0]};
+  const card=aadhaarCard(details);
   const fill:Record<string,string>={},differ:Differ[]=[],read:string[]=[];
   for(const [field,value] of Object.entries(card)){
     if(!value)continue;

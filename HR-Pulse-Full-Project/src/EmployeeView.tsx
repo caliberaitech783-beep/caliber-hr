@@ -11,6 +11,8 @@ import {api} from './api';
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import type {HeldAsset} from './EmployeeMasterAssets';
 import EmployeeDocumentViewer,{DOCUMENTS_BLOCK,documentStore,documentType,releaseDocuments,type ViewDocument} from './EmployeeDocumentViewer';
+import DocumentIntake from './DocumentIntake';
+import {EMPLOYEE_DOCUMENT_NAMES} from './employeeUpdateSections';
 import './employee-view.css';
 
 export type ViewItem={key:string;label:string;value:string;/** how many different values the line holds for it */multi?:number};
@@ -23,13 +25,15 @@ type Show='all'|'filled'|'blank';
 type Scan={kind:string;documentType:string;title:string;name:string;by:string;at:string;joiningNewer:boolean};
 const same=(a:string,b:string)=>a.toLowerCase().replace(/[^a-z0-9]/g,'')===b.toLowerCase().replace(/[^a-z0-9]/g,'');
 const day=(iso:string)=>{const at=new Date(iso);return Number.isNaN(at.getTime())?'':at.toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};
-type Props={employee:Person;blocks:ViewBlock[];tone:string;accent?:string;grant:string;onClose:()=>void;onAssets:()=>void};
+type Props={employee:Person;blocks:ViewBlock[];tone:string;accent?:string;grant:string;onClose:()=>void;onAssets:()=>void;/** something of the record was saved from here (a first licence entry) */onRecord?:()=>void};
+/* No document is taken for a person who has left (server/person-scans.mjs refuses it too). */
+const LEFT=/^(left|exited|terminated|absconded|inactive|resigned)$/i;
 
 const COLUMNS=[{key:'block',label:'Block'},{key:'detail',label:'Detail'},{key:'entry',label:'Entry'}];
 const initials=(name:string)=>name.trim().split(/\s+/).filter(Boolean).slice(0,2).map(word=>word[0]).join('').toUpperCase();
 const assetLine=(asset:HeldAsset)=>[asset.makeModel||asset.name,asset.serial,asset.issuedOn&&`since ${asset.issuedOn}`].filter(Boolean).join(' · ');
 
-export default function EmployeeView({employee,blocks:given,tone,accent,grant,onClose,onAssets}:Props){
+export default function EmployeeView({employee,blocks:given,tone,accent,grant,onClose:leaveView,onAssets,onRecord}:Props){
   const [open,setOpen]=useState(0);
   const [show,setShow]=useState<Show>('all');
   const [details,setDetails]=useState<Details>();
@@ -48,21 +52,29 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
      here. Where the joining form holds a newer file of the line, the form's shows (the newer one shows). */
   const [scans,setScans]=useState<Scan[]>([]);
   const [scansError,setScansError]=useState('');
+  /* Upload documents (31 Dec 2026, DocumentIntake.tsx): only for a login that may edit the employee form (mayAdd). Pages not
+     saved yet are never dropped by a press beside the window: leaving asks once. */
+  const [mayAdd,setMayAdd]=useState(false),[adding,setAdding]=useState(false),[said,setSaid]=useState(''),[again,setAgain]=useState(0),[leaving,setLeaving]=useState<{go:()=>void}>();
+  const unsaved=useRef(false);
+  const guarded=(go:()=>void)=>{if(unsaved.current)setLeaving({go});else go();};
+  const onClose=()=>guarded(leaveView);
   useEffect(()=>{
     let active=true;
-    setScans([]);setScansError('');
-    api<{documents:Scan[]}>(grant,`employee-master-register/${employee.id}/scans`).then(result=>{if(active)setScans(result?.documents??[]);})
+    setScansError('');
+    api<{documents:Scan[];mayAdd?:boolean}>(grant,`employee-master-register/${employee.id}/scans`).then(result=>{if(active){setScans(result?.documents??[]);setMayAdd(result?.mayAdd===true);}})
       .catch(problem=>{if(active)setScansError((problem as Error)?.message||'not read');});
     return ()=>{active=false;};
-  },[grant,employee.id]);
+  },[grant,employee.id,again]);
   const scansOf=(label:string,value:string)=>scans.filter(scan=>same(scan.documentType,documentType(label))&&!(value&&scan.joiningNewer));
   const blocks:ViewBlock[]=given.map(entry=>{
-    if(entry.name!==DOCUMENTS_BLOCK||!scans.length)return entry;
+    if(entry.name!==DOCUMENTS_BLOCK)return entry;
     const items=entry.items.map(item=>{const own=scansOf(item.label,item.value);return own.length?{...item,value:own.map(scan=>scan.name).join(' · ')}:item;});
     // A checklist line the list does not carry is added, so a scan is never left out.
     const more:ViewItem[]=[...new Set(scans.map(scan=>scan.documentType))].filter(type=>!entry.items.some(item=>same(type,documentType(item.label))))
       .map(type=>({key:'scan:'+type,label:type,value:scansOf(type,'').map(scan=>scan.name).join(' · ')}));
-    return {...entry,items:[...items,...more]};
+    // Every document of the checklist has its line, also the ones no workbook or form of the list names (31 Dec 2026).
+    const all=[...items,...more],blank:ViewItem[]=EMPLOYEE_DOCUMENT_NAMES.filter(type=>!all.some(item=>same(type,documentType(item.label)))).map(type=>({key:'document:'+type,label:type,value:''}));
+    return {...entry,items:[...all,...blank]};
   });
   const block=blocks[open]??blocks[0];
 
@@ -114,7 +126,7 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
   const documents:ViewDocument[]=(blocks.find(entry=>entry.name===DOCUMENTS_BLOCK)?.items??[]).filter(item=>item.value).flatMap(item=>{
     const own=scansOf(item.label,given.find(entry=>entry.name===DOCUMENTS_BLOCK)?.items.find(one=>one.key===item.key)?.value??'');
     return own.length?own.map(scan=>({label:item.label,file:scan.name,scan:scan.kind,title:own.length>1?scan.title:undefined,
-      note:`Scan of the employee form${scan.by?` · uploaded by ${scan.by}`:''}${day(scan.at)?` on ${day(scan.at)}`:''}`})):[{label:item.label,file:item.value}];
+      note:`Uploaded in HR Pulse${scan.by?` · uploaded by ${scan.by}`:''}${day(scan.at)?` on ${day(scan.at)}`:''}`})):[{label:item.label,file:item.value}];
   });
   const codes=[...new Set([employee.employeeId,details?.joined?.code].filter((code):code is string=>!!code))];
   const origin=employee.source==='joining'||details?.source==='joining'
@@ -141,13 +153,20 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
         <SmartPrintToolbar title={`Employee details – ${employee.name}`} subtitle={[employee.employeeId,employee.site].filter(Boolean).join(' · ')}
           list="employee-master-view" columns={COLUMNS} read={printRows} accent={accent}/>
       </div>
+      {leaving&&<div className="ev-leave" role="alert"><span>The pages or details on this screen are not saved yet.</span>
+        <button type="button" autoFocus onClick={()=>setLeaving(undefined)}>Stay here</button>
+        <button type="button" onClick={()=>{const {go}=leaving;unsaved.current=false;setLeaving(undefined);setAdding(false);go();}}>Leave without saving</button></div>}
       <div className="ev-body">
         <div className="ev-side" role="group" aria-label="Blocks">
-          {blocks.map((entry,index)=><button type="button" key={entry.name} className={index===open?'on':''} aria-pressed={index===open} onClick={()=>setOpen(index)}>
+          {blocks.map((entry,index)=><button type="button" key={entry.name} className={index===open?'on':''} aria-pressed={index===open} onClick={()=>{if(index!==open)guarded(()=>{setAdding(false);setSaid('');setOpen(index);});}}>
             <i>{index+1}</i><span>{entry.name}</span><small className={/^(nothing|none)$/.test(count(entry))?'none':''}>{count(entry)}</small>
           </button>)}
         </div>
         {block&&<div className="ev-main" role="region" aria-label={block.name}>
+          {adding&&block.name===DOCUMENTS_BLOCK?<DocumentIntake grant={grant} person={employee} held={items.filter(item=>item.value).map(item=>documentType(item.label))} onClose={()=>guarded(()=>setAdding(false))}
+            onDirty={dirty=>{unsaved.current=dirty;}} onRecord={onRecord} onDone={message=>{unsaved.current=false;setAdding(false);setSaid(message);}}
+            onSaved={()=>{/* A document replaced is not shown from the files kept by this View. */releaseDocuments(opened.current);setAgain(value=>value+1);}}/>:<>
+          {said&&block.name===DOCUMENTS_BLOCK&&<p className="di-ok" role="status">{said}</p>}
           <div className="ev-top">
             <h3>{block.name}</h3>
             {!block.assets&&items.length>0&&<>
@@ -159,6 +178,7 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
               </span>
             </>}
             {block.assets&&<button type="button" className="ev-link" onClick={onAssets}>Open Assets</button>}
+            {block.name===DOCUMENTS_BLOCK&&mayAdd&&!LEFT.test((employee.status||'').trim())&&<button type="button" className="ev-add" onClick={()=>{setSaid('');setAdding(true);}}>Upload documents</button>}
           </div>
           {block.assets ? <>
             {assetsError&&<p role="alert" className="error">{assetsError}</p>}
@@ -168,14 +188,15 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
               <tbody>{assets.map(asset=><tr key={asset.id}><td>{asset.tag}</td><td>{asset.category}</td><td>{asset.makeModel||asset.name}</td><td>{asset.serial||'—'}</td><td>{asset.issuedOn||'—'}</td></tr>)}</tbody>
             </table>:<p className="ev-none">No company asset is with this employee.</p>)}
           </> : <>
-            {block.name===DOCUMENTS_BLOCK&&scansError&&<p role="alert" className="error">The scans of the employee form could not be read ({scansError}). The lines below are the joining form's only.</p>}
+            {block.name===DOCUMENTS_BLOCK&&scansError&&<p role="alert" className="error">The uploaded documents could not be read ({scansError}). The lines below are the joining form's only.</p>}
             {listed.length ? <dl>{listed.map(item=><div key={item.key}><dt>{item.label}</dt>
               <dd className={item.value?'':'blank'}>{item.value&&block.name===DOCUMENTS_BLOCK
                 ?documents.filter(entry=>entry.label===item.label).map(entry=><button type="button" className="ev-doc" key={entry.scan||'form'} title={entry.note}
-                    aria-label={`View ${entry.title||item.label}`} onClick={()=>setViewing(documents.indexOf(entry))}>{entry.scan&&entry.title?<i>{entry.title.replace(/^.*\((.*)\)$/,'$1')}</i>:null}{entry.file}{entry.scan&&<em>Form scan</em>}<b>View</b></button>)
+                    aria-label={`View ${entry.title||item.label}`} onClick={()=>setViewing(documents.indexOf(entry))}>{entry.scan&&entry.title?<i>{entry.title.replace(/^.*\((.*)\)$/,'$1')}</i>:null}{entry.file}{entry.scan&&<em>Scan</em>}<b>View</b></button>)
                 :item.value||'— not filled'}
                 {item.multi&&<span className="ev-multi" title="This line holds more than one value for this detail. Review the values before requesting a correction.">{item.multi} values</span>}</dd></div>)}</dl>
               : <p className="ev-none">{!items.length?'Nothing on record in this block.':show==='blank'?'Nothing is missing in this block.':'Nothing is filled in this block.'}</p>}
+          </>}
           </>}
         </div>}
       </div>

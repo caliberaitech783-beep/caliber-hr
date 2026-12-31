@@ -187,8 +187,8 @@ it('an Excel-only employee: the scans of the employee form fill the checklist li
   await openExcel();
   const region=await screen.findByRole('region',{name:'Document Checklist'});
   await within(region).findByRole('button',{name:'View Aadhaar (masked display)'});
-  expect(within(region).getByText('3 of 4 filled')).toBeTruthy();
-  expect(screen.getByRole('button',{name:/Document Checklist/}).textContent).toContain('3 / 4');
+  expect(within(region).getByText('3 of 16 filled')).toBeTruthy();
+  expect(screen.getByRole('button',{name:/Document Checklist/}).textContent).toContain('3 / 16');
   expect(within(region).getByRole('button',{name:'View Driving licence (front)'}).textContent).toContain('front.jpg');
   expect(within(region).getByRole('button',{name:'View Driving licence (back)'}).textContent).toContain('back.jpg');
   expect(within(region).getByRole('button',{name:'View Bank proof / cancelled cheque'}).textContent).toContain('pass.pdf');
@@ -226,7 +226,7 @@ it('no scan on record, or the scans not read: the checklist is the joining form\
   withScans([]);
   await openExcel();
   const region=await screen.findByRole('region',{name:'Document Checklist'});
-  expect(within(region).getByText('0 of 4 filled')).toBeTruthy();expect(within(region).queryByRole('alert')).toBeNull();
+  expect(within(region).getByText('0 of 16 filled')).toBeTruthy();expect(within(region).queryByRole('alert')).toBeNull();
   cleanup();
   withScans([new Error('You have no access to Employee Master')]);
   await openExcel();

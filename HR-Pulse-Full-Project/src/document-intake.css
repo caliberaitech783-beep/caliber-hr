@@ -1,0 +1,47 @@
+/* Document Checklist › Upload documents (DocumentIntake.tsx). Every rule starts with .di */
+.di{color:#221a33}
+.di p{margin:8px 0}
+.di button{border:1px solid #d5c8ea;background:#fff;color:#3d1f7a;border-radius:10px;padding:8px 14px;font-weight:600}
+.di button.main{border-color:#522e90;background:#522e90;color:#fff;font-weight:700}
+.di button:disabled{opacity:.5;cursor:not-allowed}
+.di button.di-link{border:0;background:none;padding:0;border-radius:0;text-decoration:underline}
+.di-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.di-top h3{margin:0;font-size:17px;color:#3d1f7a}
+.di-top button{margin-left:auto}
+.di-way{border:1px solid #ddd3ec;border-radius:14px;padding:18px}
+.di-note{color:#5f5675;font-size:12.5px}
+.di-busy{text-align:center;padding:60px 10px}
+.di-busy progress{width:min(420px,90%);height:12px;accent-color:#2e9e5b}
+.di-ok{background:#e6f6ec;border:1px solid #a9dcbb;color:#14572e;border-radius:10px;padding:10px 14px}
+.di-warn{background:#fff3e0;border:1px solid #ecc88f;color:#7a4300;border-radius:10px;padding:10px 14px}
+.di-group{border:1px solid #ddd3ec;border-left:5px solid #2e9e5b;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.di-group.orange{border-left-color:#e08a1e;background:#fffaf2}
+.di-group.red{border-left-color:#d33;background:#fff7f7}
+.di-group.grey{border-left-color:#aaa;background:#faf9fc}
+.di-group h4{margin:0;font-size:15px}
+.di-group p{margin:2px 0 10px;color:#5f5675}
+.di-pages{display:flex;flex-wrap:wrap;gap:14px}
+.di-page{width:196px;display:flex;flex-direction:column;gap:5px}
+.di-paper{display:grid;place-items:center;height:150px;border:1px solid #d9d0e6;border-radius:8px;background:#efebf5;overflow:hidden}
+.di-paper img{max-width:100%;max-height:148px;object-fit:contain}
+.di-page select{width:100%;border:1px solid #cfc2e4;border-radius:8px;padding:6px;background:#fff;color:#221a33}
+.di-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px}
+.di-row a{color:#522e90}
+.di .di-row button{border:0;background:none;padding:2px 0;border-radius:0;text-decoration:underline}
+.di-page small{color:#5f5675;overflow-wrap:anywhere}
+.di-tick{display:flex;align-items:center;gap:7px;font-size:13px}
+.di-tick input{width:auto;margin:0;flex:none}
+.di-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid #ece6f5;padding-top:12px;margin-top:10px}
+.di-foot span{flex:1;min-width:200px;color:#5f5675}
+.di-scroll{overflow-x:auto}
+.di-scroll table{width:100%;border-collapse:collapse;border:1px solid #e4dcf0}
+.di-scroll th,.di-scroll td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid #eee8f6}
+.di-scroll th{background:#f4effa;color:#4a3d66}
+.di-scroll td small{display:block;color:#6b6280}
+.di-blank{color:#9a5c12}
+.di-bad{color:#b3261e}
+.di-differ{color:#8a4b00}
+.ev-leave{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 22px;background:#fff3e0;color:#7a4300;border-bottom:1px solid #ecc88f}
+.ev-leave span{flex:1;min-width:200px}
+.ev-leave button{border:1px solid #d5a86a;background:#fff;color:#7a4300;border-radius:9px;padding:6px 12px;font-weight:600}
+@media(max-width:560px){.di-page{width:calc(50% - 7px)}}

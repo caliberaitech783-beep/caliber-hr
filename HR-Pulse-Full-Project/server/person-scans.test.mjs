@@ -1,7 +1,7 @@
 // The Aadhaar card scan and the driving licence scan of the employee form (person-scans.mjs). Every person below is made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createPersonScans,createEmployeeScans,CHECKLIST_OF,scansMissing,SCAN_KINDS,AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN} from './person-scans.mjs';
+import {createPersonScans,createEmployeeScans,CHECKLIST_OF,DOCUMENT_KINDS,scansMissing,SCAN_KINDS,AADHAAR_SCAN,LICENCE_SCAN,BANK_SCAN,PHOTO_SCAN} from './person-scans.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
 
 const hr={actor:'hr1',name:'HR One',permissions:{site:'Majri OC',hrDesktopAccess:['Dashboard','Employee Master','Master Configuration']}};
@@ -182,7 +182,7 @@ test('the candidate photo: mandatory for everybody, a picture only, kept at once
 
 test('the checklist lists the scans of the employee form under the checklist\'s own lines, in the checklist\'s order, never the file',async()=>{
   const world=fake(),{read}=checklist(world);
-  assert.deepEqual(await read(viewer,'l1',new URLSearchParams()),{documents:[]},'nothing uploaded: nothing listed');
+  assert.deepEqual(await read(viewer,'l1',new URLSearchParams()),{documents:[],mayAdd:false},'nothing uploaded: nothing listed');
   await world.service.personScanSave(hr,{person:'l1',kind:'PASSBOOK',file:{name:'pass.jpg',mime:'image/jpeg',data:jpeg()}});
   await world.service.personScanSave(hr,{person:'l1',kind:'DL_BACK',file:{name:'back.jpg',mime:'image/jpeg',data:jpeg()}});
   await world.service.personScanSave(hr,{person:'l1',kind:'AADHAAR',file:{name:'old.jpg',mime:'image/jpeg',data:jpeg()}});
@@ -194,7 +194,7 @@ test('the checklist lists the scans of the employee form under the checklist\'s 
     ['DL_BACK','Driving licence','Driving licence (back)','back.jpg','HR One',false],
     ['PASSBOOK','Bank proof / cancelled cheque','Bank passbook','pass.jpg','HR One',false]],'Scan again is what the checklist shows');
   assert.ok(documents.every(one=>!('data' in one)&&!('content' in one)));
-  assert.deepEqual(Object.values(CHECKLIST_OF).filter((name,index,all)=>all.indexOf(name)===index),['Aadhaar (masked display)','Driving licence','Bank proof / cancelled cheque','Candidate photo']);
+  assert.deepEqual(Object.values(CHECKLIST_OF).filter((name,index,all)=>all.indexOf(name)===index),['Aadhaar (masked display)','Driving licence','Bank proof / cancelled cheque','Candidate photo',...Object.values(DOCUMENT_KINDS)]);
 });
 
 test('a scan opens with a line in the Audit Trail, and not at all when the line cannot be written',async()=>{
@@ -253,4 +253,35 @@ test('one combined licence counts once, opens and replaces separate scans withou
   assert.equal(CHECKLIST_OF.DL_COMPLETE,'Driving licence');
   assert.ok((await save('DL_FRONT')).missing.includes(LICENCE_SCAN));
   assert.equal((await save('DL_BACK')).missing.includes(LICENCE_SCAN),false);
+});
+
+/* 31 Dec 2026: Document Checklist › Upload documents keeps any line of the checklist. */
+test('the checklist upload keeps every document under its own name, and asks nothing more of the employee form',async()=>{
+  const world=fake(),{service,scans,audits}=world;
+  const save=(person,kind,more={})=>service.personScanSave(hr,{person,kind,checklist:true,file:{name:kind+'.jpg',data:jpeg()},...more});
+  const before=(await service.personScans(hr,get('l2'))).missing;
+  for(const kind of Object.keys(DOCUMENT_KINDS))await save('l2',kind);
+  assert.deepEqual((await service.personScans(hr,get('l2'))).missing,before,'PAN and the others are not asked by the form');
+  assert.equal(scans.length,12);
+  await save('l2','PAN');
+  assert.deepEqual(scans.filter(row=>row.kind==='PAN').map(row=>row.status),['REPLACED','ACTIVE'],'the earlier one is kept');
+  assert.equal(audits.at(-1).detail.document,'PAN');assert.equal(audits.at(-1).detail.source,'Document Checklist upload');
+  // The licence of other staff is kept on the checklist; the form still asks none of them.
+  const status=await save('l2','DL_COMPLETE');assert.equal(status.licence,null);
+  const list=createEmployeeScans(world.pool,{line:async()=>({employeeId:'CMLL90012',name:'SAMPLE HELPER'})});
+  const {documents,mayAdd}=await list(hr,'l2',new URLSearchParams());
+  assert.equal(mayAdd,true);assert.equal(documents.length,13);
+  assert.deepEqual(documents.filter(one=>one.kind==='PAN').map(one=>[one.documentType,one.title]),[['PAN','PAN']]);
+  assert.equal((await list(hr,'l2',new URLSearchParams({kind:'PAN'}))).name,'PAN.jpg');
+  assert.equal((await list({...hr,permissions:{site:'Majri OC',hrDesktopAccess:['Employee Master']}},'l2',new URLSearchParams())).mayAdd,false,'a login that only reads gets no upload');
+});
+
+test('the checklist upload keeps the rules of every upload; without its mark the form\'s own route takes only its six',async()=>{
+  const {service,scans}=fake(),file={name:'a.jpg',data:jpeg()};
+  await assert.rejects(service.personScanSave(hr,{person:'l1',kind:'PAN',file}),/Choose the Aadhaar card/);
+  await assert.rejects(service.personScanSave(hr,{person:'l1',kind:'OTHER',checklist:true,file}),error=>error.status===400);
+  await assert.rejects(service.personScanSave(hr,{person:'l3',kind:'PAN',checklist:true,file}),error=>error.status===403);
+  await assert.rejects(service.personScanSave(hr,{person:'l5',kind:'PAN',checklist:true,file}),error=>error.status===409);
+  await assert.rejects(service.personScanSave(hr,{person:'l1',kind:'PAN',checklist:true,file:{name:'a.exe',data:Buffer.from('MZ and more').toString('base64')}}),/PNG, JPEG or PDF/);
+  assert.equal(scans.length,0);
 });

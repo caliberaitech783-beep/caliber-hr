@@ -43,6 +43,7 @@
 .ev-table{width:100%;border-collapse:collapse}
 .ev-table th,.ev-table td{padding:8px 10px;text-align:left;border-bottom:1px solid #eee8f6}
 .ev-table th{background:#f4effa;color:#4a3d66;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
+.ev-box button.ev-add{border:0;background:#522e90;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700}
 @media(max-width:860px){
   .ev-shade{padding:0;align-items:stretch}
   .ev-box{max-height:none;border-radius:0}
