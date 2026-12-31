@@ -45,7 +45,7 @@ const answers=(more:Record<string,unknown>={})=>vi.mocked(api).mockImplementatio
   return (more[tab]||{...overview,tab}) as never;
 });
 const show=(tab:Parameters<typeof Dashboard>[0]['tab']='Overview',canApprove=false)=>render(<Dashboard tab={tab} select={()=>{}} grant="grant" actor="hr" notice={()=>{}} canApprove={canApprove} payrollView systemView/>);
-const calls=()=>vi.mocked(api).mock.calls.map(call=>String(call[1]));
+const calls=()=>vi.mocked(api).mock.calls.map(call=>String(call[1])).filter(path=>!/^(person-form|bank-accounts)\?/.test(path)); // the two frozen boxes read for themselves
 
 it('a tab draws the parts the server sends, and says plainly what HR Pulse does not keep',async()=>{
   answers();show();
@@ -135,7 +135,7 @@ it('the Approvals tab keeps the approvals to decide under its counts, for a logi
 it('what the server refuses is shown in its words, and the tabs offered follow the login',async()=>{
   vi.mocked(api).mockRejectedValue(new Error('Dashboard access is required.'));
   show();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard access is required.');
+  expect(await screen.findByText('Dashboard access is required.')).toHaveAttribute('role','alert');
   expect(dashboardTabsFor(false,false)).toEqual(['Overview','People & workforce','Attrition & retention','Attendance','Leave & OD','Approvals','Documents & data health','Hiring & training','Mess & assets']);
   expect(dashboardTabsFor(true,true)).toHaveLength(11);
 });
@@ -238,4 +238,21 @@ it('shows the line as a table on request, its figures still opening their lists'
   expect(screen.getByRole('columnheader',{name:/Month/})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'790'}));
   expect(await screen.findByRole('dialog')).toBeTruthy();
+});
+
+/* Owner, 31 Dec 2026: "make this both freezed … it should be not be hidden anytime". */
+it('both waiting lists stand on top of every tab, above Serial No. 1, also while it is closed, and are read again after a form was open',async()=>{
+  const reads=()=>vi.mocked(api).mock.calls.filter(call=>/^(person-form|bank-accounts)\?waiting=1/.test(String(call[1]))).length;
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(/waiting=1/.test(String(path))?{rows:[],batches:[],minutes:60}:/figures=1/.test(String(path))?{none:3,saved:2}:String(path).startsWith('dashboard/list')?{title:'Active employees',total:0,columns:[],rows:[]}:overview) as never);
+  const page=show();
+  const form=await screen.findByRole('group',{name:'Employee form: waiting for OTP'}),bank=await screen.findByRole('group',{name:'Bank accounts: waiting for OTP'}),serial=screen.getByRole('region',{name:/Serial No. 1/});
+  expect(form.parentElement).toBe(bank.parentElement);expect(form.parentElement).toHaveClass('ow-pin');
+  expect(form.compareDocumentPosition(bank)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();expect(bank.compareDocumentPosition(serial)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(await within(bank).findByRole('button',{name:'3 No bank for salary, to be entered'})).toBeTruthy();
+  const before=reads();
+  fireEvent.click((await screen.findByText('1,234')).closest('button')!);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'Close'}));
+  await waitFor(()=>expect(reads()).toBe(before+2));
+  page.unmount();show('Leave & OD');
+  expect(await screen.findByRole('group',{name:'Bank accounts: waiting for OTP'})).toBeTruthy();
 });

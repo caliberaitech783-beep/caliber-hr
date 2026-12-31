@@ -3,8 +3,7 @@ import {ChevronDown,ChevronLeft,ChevronUp,RefreshCw} from 'lucide-react';
 import {api} from './api';
 import type {ListSpec} from './Dashboard';
 import UpdateProgress from './UpdateProgress';
-import PersonFormWaiting from './PersonFormWaiting';
-import {BankWaitingLine} from './BankUpdates';
+import {SharedDrafts} from './PersonFormWaiting';
 import './driver-master.css';
 
 /* Serial No. 1, "Driver Master Details", at the very top of HR Analytics (owner, 21 Dec 2026: "create serial number 1 at
@@ -70,7 +69,7 @@ export function useReport<T>(grant:string,path:string,refresh:number){
 }
 
 /** A · Employees and where their data came from. */
-function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Open;again:()=>void}){
+function Sources({grant,refresh,open,kept}:{grant:string;refresh:number;open:Open;kept:number}){
   const {data,error,busy}=useReport<Master>(grant,'dashboard?tab=driver-master',refresh),[place,setPlace]=useState(''),[progress,setProgress]=useState<ListSpec>(EVERYBODY);
   // An Excel import in HR figure opens Update progress here on the page (who has updated, and what); every other figure opens its names.
   const openHere:Open=one=>one.k==='driverMaster'&&one.from==='excel'?setProgress(one):open(one);
@@ -91,9 +90,10 @@ function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Op
         {key:'total',label:'Total employees',of:rows=>add(rows,...ALL),spec},
         {key:'leave',label:'On leave (31+ days absent)',tone:'warn',none:'not read',hint:'Click for the names: absent 31 days or more in a row',of:rows=>status?add(rows,'leave'):null,spec:{...spec,status:'Leave'}},
         {key:'inactive',label:'Inactive (90+ days absent)',tone:'bad',none:'not read',hint:'Click for the names: absent 90 days or more in a row',of:rows=>status?add(rows,'inactive'):null,spec:{...spec,status:'Inactive'}}]}/>
-      {/* Step 1 of Update progress is always open here, and Waiting for OTP stands right under it (owner, 29 Dec 2026). */}
+      {/* Step 1 of Update progress is always open here (owner, 29 Dec 2026). Waiting for OTP left it for the top of the page, where it
+          is always in view (owner, 31 Dec 2026; OtpPin.tsx); the drafts of the site stay under Step 1. */}
       <UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={narrowed?()=>setProgress(EVERYBODY):undefined}
-        after={<><PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/><BankWaitingLine grant={grant} refresh={refresh} onSaved={again}/></>}/>
+        after={<SharedDrafts grant={grant} refresh={refresh+kept} open={open}/>}/>
       {read&&!split&&<p className="dash-not-read">The scans of the employee form could not be read just now, so the approved employees are not split into 100% complete and partly filled. Press Refresh in a minute.</p>}
       {!read&&<p className="dash-not-read">Who was moved by the form could not be read just now, so those people are still counted under {NAMES.excel}. Press Refresh in a minute.</p>}
       <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}, in two columns that add up to it: 100% complete (nothing mandatory missing on record today: the mandatory boxes, the scans and photo, and the licence of a driver or operator) and partly filled (approved by the OTP, mandatory details still missing; press the figure for the names and what is missing). An employee moves between the two by itself as the record changes, and never back to {NAMES.excel}. Both are imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories. On leave and Inactive are the automatic Employee Status, counted inside the total and shown only: absent 31 days or more in a row is On leave, 90 days or more is Inactive; office staff are always Working, and a driver or operator whose site has no trip card days saved in HR Pulse is Not known and counted in neither. The Status of the Employee Master is not changed by it.</p>
@@ -130,13 +130,14 @@ function LeftAdded({grant,refresh,open}:{grant:string;refresh:number;open:Open})
   </section>;
 }
 
-export default function DriverMaster({grant,open}:{grant:string;open:Open}){
-  const [shown,setShown]=useState(false),[refresh,setRefresh]=useState(0);
+/** saved: goes up when an OTP of the frozen boxes saved somebody; kept: also when a form was opened and closed; onRefresh: the boxes are read again too. */
+export default function DriverMaster({grant,open,saved=0,kept=0,onRefresh}:{grant:string;open:Open;saved?:number;kept?:number;onRefresh?:()=>void}){
+  const [shown,setShown]=useState(false),[pressed,setPressed]=useState(0),refresh=pressed+saved;
   return <section className={'dm'+(shown?' on':'')} aria-label="Serial No. 1, Driver Master Details">
     <div className="dm-head">
       <button type="button" className="dm-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}><span className="dm-no">1</span><span className="dm-name"><b>Driver Master Details</b><small>Site-wise employees, where their data came from, and who left or was added</small></span><span className="dm-go">{shown?<>Close<ChevronUp aria-hidden="true"/></>:<>Open<ChevronDown aria-hidden="true"/></>}</span></button>
-      {shown&&<button type="button" className="dm-refresh" onClick={()=>setRefresh(value=>value+1)}><RefreshCw aria-hidden="true"/>Refresh</button>}
+      {shown&&<button type="button" className="dm-refresh" onClick={()=>{setPressed(value=>value+1);onRefresh?.();}}><RefreshCw aria-hidden="true"/>Refresh</button>}
     </div>
-    {shown&&<div className="dm-body"><Sources grant={grant} refresh={refresh} open={open} again={()=>setRefresh(value=>value+1)}/><LeftAdded grant={grant} refresh={refresh} open={open}/></div>}
+    {shown&&<div className="dm-body"><Sources grant={grant} refresh={refresh} open={open} kept={kept}/><LeftAdded grant={grant} refresh={refresh} open={open}/></div>}
   </section>;
 }

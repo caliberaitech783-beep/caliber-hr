@@ -92,10 +92,6 @@ th.ba-num,td.ba-num:last-child,.ba-total td.ba-num{text-align:right}
 .ba-box .ba-use input{flex:none;margin:3px 0 0;padding:0;width:16px;height:16px}
 .ba-use small{display:block;color:#6b6480;margin-top:2px}
 .ba-note ul{margin:6px 0 0;padding-left:20px}
-/* The line of the bank waiting list under Serial No. 1 of HR Analytics. */
-.bw-line{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;margin:12px 0;padding:10px 14px;border:1px solid #e3dcf2;border-radius:12px;background:#faf8fe;color:#1f1535}
-.bw-line>svg{width:20px;height:20px;color:#5b3fa0}
-.bw-line>button{font:inherit;font-weight:600;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:6px 12px;cursor:pointer;width:auto}
 /* The line under the bank boxes of the joining form (EmployeeLocation.tsx). */
 .joining-second-bank{margin-top:14px;padding-top:12px;border-top:1px dashed #d9d2e8}
 .joining-second-bank h4{margin:0 0 8px;font-size:14px}

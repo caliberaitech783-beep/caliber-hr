@@ -12,6 +12,7 @@
      GET  bank-accounts?person=<id>&salary=1          → Salary by bank: each month under the account it was credited to
      GET  bank-accounts?waiting=1                     → the waiting list of the login's sites, and the OTPs that are out
      GET  bank-accounts?request=<id>                  → the passbook of a change in the waiting list
+     GET  bank-accounts?figures=1                     → {none, saved}: no bank for salary (as Salary check), saved with an OTP this India month
      GET  bank-accounts?check=1                       → Salary check: whose bank is ready, waits, or is missing, site by site
      GET  bank-accounts?report=1[&from=&to=]          → Bank update report: every change entered, waiting, sent back and saved
      POST bank-accounts {action:'add',person,bankName,accountNo,ifsc,branch,file,use:'salary'|'record',reason[,send:true]}
@@ -303,6 +304,13 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
     return {sites: [...sites.values()].sort((a, b) => a.site.localeCompare(b.site)), people: list.sort(byName), at: showTime(now())};
   }
 
+  /* The two figures of the frozen bank box that the waiting list does not hold (owner, 31 Dec 2026; OtpPin.tsx). */
+  async function figures(profile) {
+    const none = (await salaryCheck(profile)).sites.reduce((sum, one) => sum + one.none, 0), ids = await siteIds(pool, profile), mine = ids === null ? null : new Set(ids.map(String));
+    const done = (await pool.query(`SELECT DISTINCT person_key,site_id FROM hr_bank_account_requests WHERE status='DONE' AND done_at>=$1`, [india(now()).slice(0, 7) + '-01 00:00:00+05:30'])).rows;
+    return {none, saved: new Set(done.filter(row => mine === null || mine.has(String(row.site_id))).map(row => row.person_key)).size};
+  }
+
   /* Bank update report: one line for every change entered, whatever became of it, and every employee with no bank. Saved
      salary changes are read from the periods, so a bank changed by another road (found when the window was opened) is there too;
      the bank that was on record before the list is no change. The dates are the India day a change was entered. */
@@ -366,6 +374,7 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
   async function list(profile, params) {
     if (params.get('waiting')) return waiting(profile);
     if (params.get('request')) return requestFile(profile, params.get('request'));
+    if (params.get('figures')) return figures(profile);
     if (params.get('check')) return salaryCheck(profile);
     if (params.get('report')) return report(profile, params);
     const found = await personOf(profile, params.get('person'));

@@ -1,0 +1,35 @@
+/* The two waiting lists always in view on HR Analytics (OtpPin.tsx). Uses the colours of .dash. */
+.ow-pin{position:sticky;top:66px;z-index:4;display:grid;gap:10px;padding:0 0 10px;margin:0 -8px;padding-inline:8px;background:var(--ow-page,#faf5f8)}
+.ow-pin:not(:has(.ow-box)){display:none}
+.ow-pin.small{padding-block:7px;gap:6px;box-shadow:0 12px 16px -14px rgba(40,20,90,.6)}
+.ow-box{border:1px solid #e0a04a;background:#fffaf1;color:var(--dash-ink);border-radius:14px;padding:10px 14px 13px;min-width:0}
+.ow-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 11px}
+.dash .ow-title{display:inline-flex;align-items:center;gap:10px;border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.ow-title svg{width:19px;height:19px;flex:none}.ow-title b{font-size:15.5px}.ow-title:hover b{text-decoration:underline}
+.ow-title .dash-chip{white-space:nowrap}
+.ow-head>small{color:var(--dash-ink2);font-size:13px;flex:1 1 180px}
+.ow-acts{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.dash .ow-acts button{display:inline-flex;align-items:center;gap:5px;border:1px solid #d5c7ee;background:#fff;color:#5b2d9c;font-weight:600;font-size:14px;border-radius:9px;padding:6px 12px;white-space:nowrap;cursor:pointer}
+.dash .ow-acts button:hover{background:#f6f1ff}.ow-acts svg{width:16px;height:16px}
+.dash .ow-acts .ow-again{background:var(--dash-brand);border-color:var(--dash-brand);color:#fff}
+.ow-fail{margin:8px 0 0;color:var(--dash-bad);font-size:13.5px}
+.ow-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:9px}
+.dash .ow-tiles button{display:block;text-align:left;white-space:normal;background:#fff;border:1px solid #efdcb6;border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--dash-ink2);cursor:pointer}
+.ow-tiles strong{display:block;font-size:21px;line-height:1.25;color:var(--dash-ink);font-variant-numeric:tabular-nums}
+.ow-tiles .warn strong{color:var(--dash-warn)}.ow-tiles .bad strong{color:var(--dash-bad)}
+.dash .ow-tiles .hot{background:var(--dash-warnbg);border-color:#e0a04a;color:var(--dash-warn)}.ow-tiles .hot strong{color:var(--dash-warn)}
+.dash .ow-tiles button:is(:hover,:focus-visible,[aria-pressed=true]){border-color:#7842bf;box-shadow:inset 0 0 0 1px #7842bf}
+.dash .ow-tiles button[aria-pressed=true]{background:#f6f1ff}
+.ow-short{display:none}
+/* Scrolled: one line each, every figure still there. */
+.small .ow-box{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;padding:5px 12px;border-radius:11px}
+.small .ow-head{display:contents}.small .ow-head>small,.small .ow-more,.small .ow-long{display:none}
+.dash .small .ow-acts button.ow-more{display:none}
+.small .ow-title b{font-size:14px;white-space:nowrap}.small .ow-acts{order:3}.dash .small .ow-acts button{padding:3px 10px;font-size:13px}
+.small .ow-fail{order:2;margin:0}
+.small .ow-tiles{order:2;flex:1;display:flex;flex-wrap:wrap;gap:5px;margin:0}
+.dash .small .ow-tiles button{padding:2px 9px;border-radius:99px;white-space:nowrap}
+.small .ow-tiles strong{display:inline;font-size:14px;margin-right:4px}.small .ow-short{display:inline}
+.ow-list>.dm-wait{border-top:1px solid #e0a04a;border-radius:12px;margin:0 0 16px}
+@media(max-width:760px){.ow-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.small .ow-tiles,.small .ow-fail{display:none}.small .ow-box{flex-wrap:nowrap}.dash .small .ow-title{min-width:0}.small .ow-title b{white-space:normal}}
+@media print{.ow-pin{position:static}}

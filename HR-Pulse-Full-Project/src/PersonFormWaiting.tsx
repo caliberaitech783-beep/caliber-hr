@@ -1,6 +1,7 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useState,type ReactNode} from 'react';
 import {ChevronDown,ChevronUp,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
+import OtpPin,{OtpBox,showBoxes} from './OtpPin';
 import type {ListSpec} from './Dashboard';
 import {editNext,otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
 import type {DraftInfo} from './PersonFormPage';
@@ -16,7 +17,9 @@ import type {DraftInfo} from './PersonFormPage';
    ticked employees of the Site HR, owner's word);
    then for the RHR's, one or many with one OTP. The Site HR (1st OTP) or the RHR (2nd OTP) can send it back with a
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
-   A licence row has no stage: it is at the RHR. */
+   A licence row has no stage: it is at the RHR.
+   Owner, 31 Dec 2026: the employee form's box and the bank's are frozen at the top of HR Analytics (OtpPin.tsx); the list
+   opens right under them, and the drafts of the site stay under Serial No. 1 (SharedDrafts). */
 type Stage='SITE'|'RHR'|'BACK';
 type Row={locked?:{field:string;label:string;from:string;to:string;reason:string}[];final?:boolean;designation?:{from:string;to:string;reason:string}|null;correction?:string;id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
 type Contact={name:string;mobile:string};
@@ -28,7 +31,7 @@ const validFor=(minutes:number)=>minutes%60?`${minutes} minutes`:`${minutes/60} 
 
 export type WaitingWords={twoSteps?:boolean;title:string;sub:string;get:string;post:string;print:string;what:string;otpName:string;empty:string;note:string;done:(out:OtpResult)=>string};
 type Props={grant:string;refresh:number;open:(spec:ListSpec)=>void;onSaved:()=>void};
-const FORM_WORDS:WaitingWords={twoSteps:true,title:'Waiting for OTP: Site HR and RHR',sub:'Changes of the employee form, not saved until the OTP of the RHR',get:'person-form?waiting=1',post:'person-form',print:'person-form-waiting',what:'What will change',otpName:'pform-list-otp-',
+const FORM_WORDS:WaitingWords={twoSteps:true,title:'Employee form: waiting for OTP',sub:'Changes of the employee form, not saved until the OTP of the RHR',get:'person-form?waiting=1',post:'person-form',print:'person-form-waiting',what:'What will change',otpName:'pform-list-otp-',
   empty:'Nothing is waiting. A change made on an employee\'s form comes here until the RHR\'s OTP is entered.',note:'at the OTP an employee whose details were changed meanwhile is named and stays in this list.',done:otpWords};
 /* A row can be ticked to ask its OTP (not out yet, not sent back), or to send it back by the Site HR or the RHR. */
 const tickable=(row:Row)=>!row.correction&&((!row.batch&&row.stage!=='BACK')||Boolean(row.mayReject));
@@ -37,7 +40,8 @@ const stageChip=(row:Row)=>row.correction?<span className="dash-chip bad">Correc
   :row.note?<span className="dash-chip bad" title={row.note}>Not saved: {row.note}</span>
   :row.stage==='SITE'?<span className="dash-chip warn">Waiting for Site HR's OTP{row.siteHr?` (${row.siteHr})`:''}</span>
   :<span className="dash-chip warn">{row.stage==='RHR'?'Waiting for RHR\'s OTP':'Waiting'}</span>;
-export default function PersonFormWaiting(props:Props){return <WaitingList {...props} words={FORM_WORDS}/>;}
+/** `bank`: the box of the bank accounts, frozen together with this one. */
+export default function PersonFormWaiting(props:Props&{bank?:ReactNode}){return <WaitingList {...props} words={FORM_WORDS}/>;}
 
 type CheckRow={role:string;name:string;employeeId:string;username:string;site:string;login:{seen:string;name:string;scope:string;sites:string}|null;
   others:{login:string;name:string;telegram:boolean}[];telegram:boolean;edit:{ok:boolean|null;text:string};sitesOk:boolean;missing:string[];mobile:string;problems:string[]};
@@ -78,11 +82,11 @@ type Show=typeof SHOW[number];
 const inShow=(row:Row,show:Show)=>show==='All employees'||(show==='Drivers and operators'?row.group==='Driver'||row.group==='Operator':show==='Drivers'?row.group==='Driver':show==='Operators'?row.group==='Operator':row.group!=='Driver'&&row.group!=='Operator');
 const REGION_ORDER=['WCL','NCL'];
 const figures=[
-  {key:'siteHr',label:"Waiting for the Site HR's OTP",matches:(r:Row)=>!r.correction&&!r.batch&&r.stage==='SITE'},
-  {key:'rhr',label:"Waiting for the RHR's OTP",matches:(r:Row)=>!r.correction&&!r.batch&&r.stage!=='SITE'&&r.stage!=='BACK'},
-  {key:'sent',label:'OTP sent, to be entered',matches:(r:Row)=>!!r.batch},
-  {key:'back',label:'Sent back with a reason',matches:(r:Row)=>r.stage==='BACK'},
-  {key:'fix',label:'Correction required: details missing or changed',matches:(r:Row)=>!!r.correction}
+  {key:'siteHr',short:'Site HR',label:"Waiting for the Site HR's OTP",matches:(r:Row)=>!r.correction&&!r.batch&&r.stage==='SITE'},
+  {key:'rhr',short:'RHR',label:"Waiting for the RHR's OTP",matches:(r:Row)=>!r.correction&&!r.batch&&r.stage!=='SITE'&&r.stage!=='BACK'},
+  {key:'sent',short:'OTP sent',label:'OTP sent, to be entered',matches:(r:Row)=>!!r.batch},
+  {key:'back',short:'Sent back',label:'Sent back with a reason',matches:(r:Row)=>r.stage==='BACK'},
+  {key:'fix',short:'Correction',label:'Correction required: details missing or changed',matches:(r:Row)=>!!r.correction}
 ] as const;
 type Figure=typeof figures[number];
 const tally=(rows:Row[])=>({all:rows.length,siteHr:rows.filter(figures[0].matches).length,rhr:rows.filter(figures[1].matches).length,
@@ -96,20 +100,23 @@ function StepTable({title,first,keys,rowsOf,chosen,pick,print}:{title:string;fir
         <tr className="dm-wait-total"><td><b>Total</b></td>{cells(keys.flatMap(rowsOf))}</tr></tbody></table></div></>;
 }
 
-export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:WaitingWords}){
+export function WaitingList({grant,refresh,open,onSaved,words,bank}:Props&{words:WaitingWords;bank?:ReactNode}){
   const [data,setData]=useState<Data|null>(null),[shown,setShown]=useState(false),[ticked,setTicked]=useState<Set<string>>(new Set()),[otps,setOtps]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[said,setSaid]=useState(''),[again,setAgain]=useState(0);
+  const [failed,setFailed]=useState(false);
   const [back,setBack]=useState<string[]|null>(null),[reason,setReason]=useState('');
   const [figure,setFigure]=useState<Figure|null>(null);
   const [show,setShow]=useState<Show>('All employees'),[region,setRegion]=useState(''),[site,setSite]=useState('');
   useEffect(()=>{
     let live=true;
-    api<Data>(grant,words.get).then(out=>{if(!live||!Array.isArray(out?.rows))return;setData(out);
-      setTicked(current=>new Set([...current].filter(id=>out.rows.some(row=>row.id===id&&tickable(row)))));}).catch(()=>{if(live)setData(null);});
+    api<Data>(grant,words.get).then(out=>{if(!live||!Array.isArray(out?.rows))return;setData(out);setFailed(false);
+      setTicked(current=>new Set([...current].filter(id=>out.rows.some(row=>row.id===id&&tickable(row)))));}).catch(error=>{if(!live)return;
+      // Frozen: a box that could not be read stays and says so; only a login that may not edit Employee Master sees none.
+      const refused=(error as {status?:number}).status===403;setFailed(!refused);if(refused||!words.twoSteps)setData(null);});
     return()=>{live=false;};
-  },[grant,refresh,again,words.get]);
+  },[grant,refresh,again,words.get,words.twoSteps]);
   const allFree=useMemo(()=>(data?.rows||[]).filter(row=>!row.correction&&!row.batch&&row.stage!=='BACK'),[data]);
-  if(!data)return null;
+  if(!data)return words.twoSteps?<OtpPin>{failed&&<OtpBox icon={<ShieldCheck aria-hidden="true"/>} title={words.title} sub={words.sub} total={null} tiles={[]} acts={null} failed onAgain={()=>setAgain(count=>count+1)} press={()=>{}}/>}{bank}</OtpPin>:null;
   // What the Show box, the region and the site pressed leave: the employee list, Tick all and the OTP act on these only.
   const matching=figure?data.rows.filter(figure.matches):data.rows;
   const byRegion=data.rows.some(row=>row.region),kind=matching.filter(row=>inShow(row,show));
@@ -143,34 +150,17 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
   function showFigure(next:Figure|null){
     setShown(true);setFigure(next);setRegion('');setSite('');setShow('All employees');
     setTicked(new Set());setBack(null);setReason('');
+    if(words.twoSteps)showBoxes();
   }
-  return <div className="dm-wait-box">
-    {words.twoSteps?<div className="dm-wait-open">
-      <button type="button" className="dm-wait-all" disabled={!!busy} aria-expanded={shown} title="Show all employees" onClick={()=>showFigure(null)}>
-        <ShieldCheck aria-hidden="true"/><b>{words.title}</b><span className={'dash-chip '+(count?'warn':'plain')}>{count}</span>
-      </button>
-      <small>{words.sub}</small>
-      <button type="button" className="dm-wait-go" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
-        {shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}
-      </button>
-    </div>:<button type="button" className="dm-wait-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
+  return <>{words.twoSteps&&<OtpPin>
+    <OtpBox icon={<ShieldCheck aria-hidden="true"/>} title={words.title} sub={words.sub} total={count} failed={failed} onAgain={reload} busy={!!busy} pressed={shown} press={()=>showFigure(null)}
+      tiles={figures.map(item=>({key:item.key,label:item.label,short:item.short,n:data.rows.filter(item.matches).length,tone:item.key==='back'?'bad':item.key==='fix'?'warn':item.key==='sent'?'hot':undefined,pressed:shown&&item===figure,press:()=>showFigure(item)}))}
+      acts={<button type="button" aria-expanded={shown} onClick={()=>{if(!shown)showBoxes();setShown(value=>!value);}}>{shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}</button>}/>
+    {bank}</OtpPin>}
+  <div className={words.twoSteps?'ow-list':'dm-wait-box'}>
+    {!words.twoSteps&&<button type="button" className="dm-wait-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}>
       <ShieldCheck aria-hidden="true"/><b>{words.title}</b><span className={'dash-chip '+(count?'warn':'plain')}>{count}</span>
       <small>{words.sub}</small><span className="dm-wait-go">{shown?<>Close the list<ChevronUp aria-hidden="true"/></>:<>Open the list<ChevronDown aria-hidden="true"/></>}</span></button>}
-    {words.twoSteps&&count>0&&<div className="dm-wait-tiles" role="group" aria-label="Waiting for OTP, in figures">
-      {figures.map(item=>{
-        const n=data.rows.filter(item.matches).length;
-        return <button type="button" key={item.key} disabled={!!busy} aria-pressed={shown&&item===figure}
-          className={n&&item.key==='back'?'bad':n&&item.key==='fix'?'warn':undefined} onClick={()=>showFigure(item)}>
-          <strong>{n}</strong> {item.label}
-        </button>;
-      })}
-    </div>}
-    {/* 31 Dec 2026, points 3 and 4: work saved and not sent, with how far each one is and who saved it. Anybody of the site who may edit goes on with it. */}
-    {words.twoSteps&&Boolean(data.shared?.length)&&<details className="dm-drafts"><summary><b>Drafts saved, not sent yet: {data.shared!.length}</b> <small>shared with everyone at the site who can edit the employee</small></summary>
-      <div className="dash-scroll"><table className="dash-table" data-smart-print="print" data-smart-print-list="person-form-drafts">
-        <thead><tr><th>Employee code</th><th>Name</th><th>Site</th><th>Designation</th><th>Filled</th><th>Still missing</th><th>Saved by</th><th>Saved on</th></tr></thead>
-        <tbody>{data.shared!.map(one=><tr key={one.person}><td>{one.code}</td><td><button type="button" className="dash-link" title="Open the form and go on" onClick={()=>open({k:'person',id:one.person})}>{one.name}</button></td><td>{one.site}</td><td>{one.designation}</td>
-          <td>{one.total?`${one.filled} of ${one.total}`:'Open to count'}</td><td>{one.missing?one.missing.join(', ')||'Nothing missing: send it':''}</td><td>{one.by}</td><td>{one.at}</td></tr>)}</tbody></table></div></details>}
     {shown&&<section className="dm-wait" aria-label={words.title}>
       {said&&<p className="dash-lic-done" role="status">{said}</p>}
       {problem&&<p className="error" role="alert">{problem}</p>}
@@ -222,5 +212,18 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
         :<p className="dash-note">Nothing here is in the Employee Master yet. NCL sites go to Vinod Pinjarkar, WCL sites to Virat Singh; a site of no region goes to both. Ticked employees of two regions make two lists, each with its own OTP. The OTP is valid for {validFor(data.minutes)}; {words.note}</p>}
       {words.twoSteps&&<SetupCheck grant={grant}/>}
     </section>}
-  </div>;
+  </div></>;
+}
+
+/** 31 Dec 2026, points 3 and 4: work saved and not sent, with how far each one is and who saved it. Anybody of the site who may
+ *  edit goes on with it. Under Step 1 of Serial No. 1, not frozen. */
+export function SharedDrafts({grant,refresh,open}:{grant:string;refresh:number;open:Props['open']}){
+  const [list,setList]=useState<DraftInfo[]>([]);
+  useEffect(()=>{let live=true;api<Data>(grant,FORM_WORDS.get).then(out=>{if(live)setList(Array.isArray(out?.shared)?out.shared:[]);}).catch(()=>{});return()=>{live=false;};},[grant,refresh]);
+  if(!list.length)return null;
+  return <details className="dm-drafts"><summary><b>Drafts saved, not sent yet: {list.length}</b> <small>shared with everyone at the site who can edit the employee</small></summary>
+      <div className="dash-scroll"><table className="dash-table" data-smart-print="print" data-smart-print-list="person-form-drafts">
+        <thead><tr><th>Employee code</th><th>Name</th><th>Site</th><th>Designation</th><th>Filled</th><th>Still missing</th><th>Saved by</th><th>Saved on</th></tr></thead>
+        <tbody>{list.map(one=><tr key={one.person}><td>{one.code}</td><td><button type="button" className="dash-link" title="Open the form and go on" onClick={()=>open({k:'person',id:one.person})}>{one.name}</button></td><td>{one.site}</td><td>{one.designation}</td>
+          <td>{one.total?`${one.filled} of ${one.total}`:'Open to count'}</td><td>{one.missing?one.missing.join(', ')||'Nothing missing: send it':''}</td><td>{one.by}</td><td>{one.at}</td></tr>)}</tbody></table></div></details>;
 }

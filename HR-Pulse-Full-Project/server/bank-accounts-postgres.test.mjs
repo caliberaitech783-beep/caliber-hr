@@ -213,6 +213,10 @@ export async function bankAccountsScenario(pool){
   assert.equal((await reportOf(junior,{from:today,to:today})).rows.length,5);assert.equal((await reportOf(junior,{from:next})).rows.length,0);
   assert.equal((await reportOf(sastiHr)).rows.length,0);await assert.rejects(reportOf(noEdit),error=>error.status===403);
   await assert.rejects(reportOf(junior,{from:'30-12-2026'}),/Choose the dates again/);
+  // The frozen bank box: nobody is without a bank now; three employees were saved with an OTP this month, none in the next, none at another site.
+  const figuresOf=profile=>service.bankAccounts(profile,new URLSearchParams({figures:'1'}));
+  const three=await figuresOf(junior);assert.equal(three.saved,3);assert.equal(three.none,(await service.bankAccounts(junior,new URLSearchParams({check:'1'}))).sites.reduce((sum,one)=>sum+one.none,0));
+  assert.deepEqual(await figuresOf(sastiHr),{none:0,saved:0});await assert.rejects(figuresOf(noEdit),error=>error.status===403);
   pulseDown=true;
   assert.equal((await reportOf(junior)).rows.find(one=>one.code==='CMPL203').pulse,'Not known: Pulse-II could not be read');
   const salaryChanges=async()=>(await reportOf(junior)).rows.filter(one=>one.use==='For salary').length;

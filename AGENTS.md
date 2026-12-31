@@ -1,3 +1,20 @@
+# HR Analytics: the two OTP waiting lists frozen at the top (31 December 2026)
+
+Owner, 31 December 2026, with Waiting for OTP, the drafts and the bank line under Step 1 on his screen: "bank updation OTP visible properly like the updation form as above, and make this both freezed means it should be not be hidden anytime ... so that the HRs can see it clearly". Shown `HR-Pulse-Full-Project/docs/Waiting-OTP-Frozen-Preview.html` (sample figures) with five suggestions, he said "Yes, build it. Builds it with all five suggestions". They are the rules below; change them only on his word. **This replaces "Waiting for OTP stands right under Step 1" and "Waiting for OTP is a block of its own" (29 Dec 2026) and the bank line under Serial No. 1 (31 Dec 2026, `BankWaitingLine`).**
+
+- **1. Place**: **Employee form: waiting for OTP** and **Bank accounts: waiting for OTP** stand at the top of HR Analytics, above Serial No. 1, also while Serial No. 1 is closed (`OtpPin`, `OtpBox` in `src/OtpPin.tsx`, `src/otp-pin.css`, `ow-` classes; drawn from `src/Dashboard.tsx`).
+- **2. Frozen** under the top bar on every tab: full size at the top of the page, one line each with all five figures once scrolled; on a phone that line has the total and Open the list only. The height the block loses is kept as its margin, so the page never jumps.
+- **3. HR Analytics only**, no other page.
+- **4. Who**: as before, a login that may edit Employee Master (403 = no box).
+- **5. Drafts saved, not sent yet** stays under Step 1 of Serial No. 1 (`SharedDrafts`), not frozen.
+- **Never hidden**: nothing waiting shows "0 · nothing waiting"; a list that could not be read says so with **Read again**, and keeps the earlier figures when there are some.
+- **The bank box's figures**: Waiting for the RHR's OTP, OTP sent, Sent back or not saved (the waiting list), No bank for salary (the Salary check's own count), Saved in Employee Master this month (employees saved with an OTP this India month): `GET bank-accounts?figures=1` {none, saved}, read after the list. A figure opens the bank window at that figure (`pick` of `BankUpdates`; "Updated this month" is a Status of the Bank update report). "OTP sent" is orange in both boxes while an OTP waits to be typed.
+- The form's list opens right under the boxes. Both are read again with the page (5 minutes), after a form or list of the page is closed, after an OTP saved, and with Serial No. 1's Refresh.
+- **Anything brought to the top of this page must stop under the boxes**: `OtpPin` sets `scroll-padding-top` on `<html>` while it is on the page. Never put an `overflow` on `.dash` or a parent of it: the boxes would no longer stay.
+- OTPs, approvals and saving are unchanged.
+- Checked by tests, the bank figures on a local PostgreSQL 17, and the whole app on a local page with stand-in answers (scrolled, a list opened while scrolled, steps, Night, phone width); not opened on the live data.
+- `src/PersonFormWaiting.test.tsx`, `src/BankUpdates.test.tsx`, `src/Dashboard.test.tsx`, `src/UpdateProgress.test.tsx` and `server/bank-accounts-postgres.test.mjs` check it.
+
 # Employee Master › Document Checklist: upload many papers at once, saved by document name (31 December 2026)
 
 Owner, 31 December 2026, with the empty Document Checklist of two Excel employees: "scan multiple documents … all this documents should be saved as per the doucments name in this p-2 … for single person". Shown `HR-Pulse-Full-Project/docs/Document-Scanner-Preview.html` (sample people), then "Fill blank boxes too: fills blank Aadhaar, PAN and licence details with the usual OTPs; bank stays typed by HR", then "Build step 1: Upload, auto-sort and filling blank boxes; the Scan button comes later". The answers in the preview are the rules below. Change them only on his word.

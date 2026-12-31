@@ -12,8 +12,8 @@ const sites=[{site:'Sasti OB',todo:10,done:8,complete:6,approvedPartly:2,approve
 const users=[{by:'anita',completed:5,full:2,approvedPartly:3,partly:9,boxes:60,saves:20,employees:14,last:'3 h ago',lastAt:'2026-12-21T09:00:00Z',now:false,top:['Bank name','UAN']},{by:'bharat',completed:2,full:1,approvedPartly:1,partly:3,boxes:11,saves:6,employees:5,last:'5 h ago',lastAt:'2026-12-21T07:00:00Z',now:false,top:['PAN']}];
 const people=[{code:'CMLL1',name:'ABDUL HAK',designation:'Volvo Driver',changed:['Bank name','UAN'],missing:['PAN'],at:'21-12-2026 14:30',by:'anita',status:'Partly',open:{k:'person',id:'p1'}}];
 const categories=[{category:'Volvo Driver',group:'Drivers',todo:50,done:5,complete:2,approvedPartly:3,balance:45,partly:8,pct:4},{category:'Helper',group:'Helpers',todo:30,done:2,complete:1,approvedPartly:1,balance:28,partly:4,pct:3}];
-// One change waiting for the Site HR's OTP: the block of Waiting for OTP stands right under Step 1 (29 Dec 2026).
-const waiting={max:0,minutes:60,batches:[],rows:[{id:'w1',person:'p1',code:'CMLL1',name:'ABDUL HAK',site:'Jayant OB',rhr:['Vinod'],fields:['UAN'],requestedBy:'anita',at:'21-12-2026, 14:30',note:'',batch:null,stage:'SITE',region:'NCL',group:'Driver'}]};
+// One draft of the site, listed right under Step 1.
+const waiting={max:0,minutes:60,batches:[],rows:[],shared:[{person:'p9',code:'CMLL9',name:'DRAFT PERSON',designation:'Helper',site:'Jayant OB',by:'anita',at:'21-12-2026, 14:30',filled:3,total:9,missing:['UAN']}]};
 let asked:URLSearchParams[]=[];
 beforeEach(()=>{asked=[];vi.mocked(api).mockReset();vi.mocked(api).mockImplementation(async(_grant,path)=>{
   const text=String(path);if(text.includes('left-added'))return change as never;if(text.includes('person-form'))return waiting as never;if(!text.includes('update-progress'))return master as never;
@@ -27,13 +27,14 @@ const cells=(row:Element|null)=>[...row!.querySelectorAll('td')].map(cell=>cell.
 
 it('an Excel import in HR figure of a site opens the sites, then who has updated there, then what was updated',async()=>{
   const {open,a}=await start();
-  // Step 1 is open at once, for every site, with Waiting for OTP right under it (owner, 29 Dec 2026).
+  // Step 1 is open at once, for every site (owner, 29 Dec 2026).
   const before=await screen.findByRole('region',{name:'Update progress'});
   await within(before).findByText('Step 1 · All sites · update progress · All employees');
   expect(asked[0].get('place')).toBe('');expect(within(before).queryByRole('button',{name:'Close'})).toBeNull();
-  const tiles=await within(before).findByRole('group',{name:'Waiting for OTP, in figures'});
-  expect([...tiles.querySelectorAll('strong')].map(one=>one.textContent)).toEqual(['1','0','0','0','0']);
-  expect(within(before).getByText(/^Step 1/).compareDocumentPosition(tiles)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Waiting for OTP left Step 1 for the frozen boxes at the top of the page (owner, 31 Dec 2026); the drafts of the site stay here.
+  const drafts=await within(before).findByText('Drafts saved, not sent yet: 1');
+  expect(within(before).queryByRole('group',{name:/waiting for OTP/i})).toBeNull();
+  expect(within(before).getByText(/^Step 1/).compareDocumentPosition(drafts)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   asked=[];
   fireEvent.click(inA(a,'Jayant OB').getByRole('button',{name:'73'}));
   expect(open).not.toHaveBeenCalled();

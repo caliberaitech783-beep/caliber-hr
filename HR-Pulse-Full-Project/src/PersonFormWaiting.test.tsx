@@ -35,11 +35,11 @@ function server({refuse=false}={}){
 it('ticked changes go as one list to each RHR; the OTP of a list saves it and names the one that could not be saved',async()=>{
   const calls=server(),open=vi.fn(),saved=vi.fn();
   render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={open} onSaved={saved}/></div>);
-  const opener=await screen.findByRole('button',{name:/Waiting for OTP: Site HR and RHR/});
+  const opener=await screen.findByRole('button',{name:/Employee form: waiting for OTP/});
   expect(opener.textContent).toContain('3');
-  expect(screen.queryByRole('region',{name:'Waiting for OTP: Site HR and RHR'})).toBeNull();
+  expect(screen.queryByRole('region',{name:'Employee form: waiting for OTP'})).toBeNull();
   fireEvent.click(opener);
-  const list=screen.getByRole('region',{name:'Waiting for OTP: Site HR and RHR'});
+  const list=screen.getByRole('region',{name:'Employee form: waiting for OTP'});
   expect(within(list).getAllByRole('checkbox').length).toBe(3);
   const send=within(list).getByRole('button',{name:/Send OTP for 0 ticked/}) as HTMLButtonElement;
   expect(send.disabled).toBe(true);
@@ -86,8 +86,8 @@ it('the Site HR sees the 1st OTP step, who gives each OTP with mobiles, and send
     return Response.json({});
   }));
   render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={()=>{}} onSaved={()=>{}}/></div>);
-  fireEvent.click(await screen.findByRole('button',{name:/Waiting for OTP: Site HR and RHR/}));
-  const list=screen.getByRole('region',{name:'Waiting for OTP: Site HR and RHR'});
+  fireEvent.click(await screen.findByRole('button',{name:/Employee form: waiting for OTP/}));
+  const list=screen.getByRole('region',{name:'Employee form: waiting for OTP'});
   expect(within(list).getByText(/Waiting for Site HR's OTP \(Manohar Sheshrao Deoke\)/)).toBeTruthy();
   expect(within(list).getByText(/Waiting for RHR's OTP/)).toBeTruthy();
   expect(list.textContent).toContain('Site HR Manohar Sheshrao Deoke (9000000001)');
@@ -116,8 +116,8 @@ it('region wise: Step 1 regions, Step 2 sites, Step 3 employees, with a driver a
     return Response.json({batches:[{id:'b1',step:'SITE',sentTo:['Manohar Sheshrao Deoke'],count:1,requestedBy:'HR One',expires:'2026-12-25T08:00:00.000Z',triesLeft:5,mine:true}]});
   }));
   render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={()=>{}} onSaved={()=>{}}/></div>);
-  fireEvent.click(await screen.findByRole('button',{name:/Waiting for OTP: Site HR and RHR/}));
-  const list=screen.getByRole('region',{name:'Waiting for OTP: Site HR and RHR'});
+  fireEvent.click(await screen.findByRole('button',{name:/Employee form: waiting for OTP/}));
+  const list=screen.getByRole('region',{name:'Employee form: waiting for OTP'});
   const cellsOf=(table:HTMLElement)=>within(table).getAllByRole('row').slice(1).map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent));
   // Step 1: WCL before NCL, with a total; every employee is listed until a region is pressed.
   const step1=within(list).getByRole('table',{name:'Step 1 · Regions'});
@@ -151,7 +151,7 @@ it('opens each OTP figure, clears hidden ticks and restores all employees from t
   const fetch=vi.fn(async()=>Response.json({rows,batches:[],minutes:60}));
   vi.stubGlobal('fetch',fetch);
   render(<PersonFormWaiting grant={grant} refresh={0} open={vi.fn()} onSaved={vi.fn()}/>);
-  const group=await screen.findByRole('group',{name:'Waiting for OTP, in figures'});
+  const group=await screen.findByRole('group',{name:'Employee form: waiting for OTP, in figures'});
   const tiles=within(group).getAllByRole('button');
   expect(tiles).toHaveLength(5);
   tiles.forEach((tile,i)=>{
@@ -160,7 +160,7 @@ it('opens each OTP figure, clears hidden ticks and restores all employees from t
     expect(screen.getAllByText(/SAMPLE PERSON/).map(x=>x.textContent)).toEqual([rows[i].name]);
     if(!i)fireEvent.click(screen.getByRole('button',{name:'Tick all'}));
   });
-  fireEvent.click(screen.getByRole('button',{name:/Waiting for OTP: Site HR and RHR/}));
+  fireEvent.click(screen.getByRole('button',{name:/Employee form: waiting for OTP/}));
   expect(screen.getAllByText(/SAMPLE PERSON/)).toHaveLength(5);
   expect(screen.queryByRole('checkbox',{checked:true})).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -173,4 +173,19 @@ it('opens a zero figure without showing unrelated employees',async()=>{
   expect(screen.getByText('No employees in this status.')).toBeVisible();
   fireEvent.click(screen.getByRole('button',{name:'Show all (3)'}));
   expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+});
+
+/* Owner, 31 Dec 2026: both boxes always in view. Nothing waiting, or a list that could not be read, never hides them. */
+it('the box stays with nothing waiting, says when it could not be read, and is read again; the bank box stands with it',async()=>{
+  let answer=()=>Response.json({error:'x'},{status:410});
+  vi.stubGlobal('fetch',vi.fn(async()=>answer()));
+  render(<div className="dash"><PersonFormWaiting grant={grant} refresh={0} open={vi.fn()} onSaved={vi.fn()} bank={<p>Bank box</p>}/></div>);
+  const box=await screen.findByRole('group',{name:'Employee form: waiting for OTP'});
+  expect(within(box).getByRole('alert')).toHaveTextContent('could not be read just now');
+  expect(box.parentElement).toHaveClass('ow-pin');expect(box.parentElement).toHaveTextContent('Bank box');
+  answer=()=>Response.json({rows:[],batches:[],minutes:60});
+  fireEvent.click(within(box).getByRole('button',{name:'Read again'}));
+  expect(await screen.findByText('0 · nothing waiting')).toBeTruthy();
+  expect(within(screen.getByRole('group',{name:'Employee form: waiting for OTP, in figures'})).getAllByRole('button')).toHaveLength(5);
+  expect(screen.queryByRole('alert')).toBeNull();
 });
