@@ -133,6 +133,11 @@ test('only a Director or an all-site Admin changes access, never their own, neve
   assert.equal(canManage(hr('stupal')), true); assert.equal(canManage(hr('STUPAL')), true); assert.equal(canManage(hr('stupal2')), false);
   await assert.rejects(service.act(hr('stupal'), {action: 'user', actor: 'stupal', role: 'Site HR', reason: 'because'}), /your own access/);
   assert.equal((await service.read(hr('stupal'))).canWrite, true);
+  // Owner, 31 Dec 2026: these two logins too.
+  for (const actor of ['arjunkeshri', 'apurvakopulwar']) {
+    assert.equal(canManage(hr(actor)), true); assert.equal((await service.read(hr(actor))).canWrite, true);
+    await assert.rejects(service.act(hr(actor), {action: 'user', actor, role: 'Site HR', reason: 'because'}), /your own access/);
+  }
   await assert.rejects(service.act(hr('neha'), {action: 'user', actor: 'x', reason: 'because'}), {status: 403});
   await assert.rejects(service.act(admin, {action: 'user', actor: 'hrhead', role: 'Site HR', reason: 'because'}), /your own access/);
   await assert.rejects(service.act(admin, {action: 'user', actor: director.actor, role: 'Site HR', reason: 'because'}), /Director always/);
