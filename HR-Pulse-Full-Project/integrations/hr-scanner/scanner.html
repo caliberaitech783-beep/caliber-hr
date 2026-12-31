@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="scanner-key" content="{{KEY}}"><meta name="scanner-version" content="{{VERSION}}"><meta name="scanner-demo" content="{{DEMO}}">
+<title>Caliber HR Scanner</title>
+<style>
+body{margin:0;font:15px/1.45 "Segoe UI",system-ui,sans-serif;color:#221a33;background:#f6f3fa}
+header{padding:16px 22px;color:#fff;background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d)}
+h1{margin:0;font-size:20px}main{padding:18px 22px;max-width:620px}
+label{display:grid;grid-template-columns:90px 1fr;align-items:center;margin:10px 0}
+select{font:inherit;padding:8px;border:1px solid #cfc2e4;border-radius:8px;background:#fff;min-width:0}
+button{font:inherit;font-weight:600;padding:9px 16px;border-radius:10px;border:1px solid #d5c8ea;background:#fff;color:#3d1f7a;margin:0 8px 8px 0;cursor:pointer}
+button.main{background:#522e90;border-color:#522e90;color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
+#say{min-height:46px;padding:10px 14px;border-radius:10px;background:#fff;border:1px solid #ddd3ec;margin:14px 0}
+#say.bad{background:#fff3e0;border-color:#ecc88f;color:#7a4300}small{color:#5f5675}
+</style></head>
+<body><header><h1>Scan the papers of <span id="who">one employee</span></h1></header>
+<main>
+<label>Scanner<select id="device"></select></label>
+<label>Sides<select id="sides"><option value="both">Both sides</option><option value="one">One side</option></select></label>
+<label>Colour<select id="colour"><option value="colour">Colour</option><option value="grey">Black and white</option></select></label>
+<div id="say" role="status">Looking for the scanner…</div>
+<button id="scan" class="main" disabled>Start scan</button><button id="send" hidden>Send pages</button><button id="look">Look again</button><button id="cancel">Cancel</button>
+<p><small>Only this employee's papers, up to 40 sides at a time (20 papers with both sides). The pages go to the HR Pulse page that opened this window. They are not saved on this computer. Version {{VERSION}}</small></p>
+</main><script src="/scanner.js"></script></body></html>

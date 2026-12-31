@@ -54,7 +54,7 @@ async function open(who=person){
 }
 async function upload(){
   await open();
-  fireEvent.click(await screen.findByRole('button',{name:'Upload documents'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Scan or upload documents'}));
   fireEvent.change(screen.getByLabelText('Documents to upload'),{target:{files:[new File(['x'],'pile.pdf',{type:'application/pdf'})]}});
   await screen.findByRole('heading',{name:'Check before saving'});
 }
@@ -142,15 +142,15 @@ it('leaving with pages not saved asks once; a file that cannot be opened says wh
   expect(screen.getByRole('region',{name:'Bank Details'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Close details'}));expect(closed).toHaveBeenCalledTimes(1);
   cleanup();pile.fail='pile.pdf has a password. Remove the password and choose it again.';
-  await open();fireEvent.click(await screen.findByRole('button',{name:'Upload documents'}));
+  await open();fireEvent.click(await screen.findByRole('button',{name:'Scan or upload documents'}));
   fireEvent.change(screen.getByLabelText('Documents to upload'),{target:{files:[new File(['x'],'pile.pdf')]}});
   expect((await screen.findByRole('alert')).textContent).toContain('has a password');
 });
 
 it('no upload for a login that only reads, nor for an employee who has left',async()=>{
-  serve(false);await open();await screen.findByText('1 of 16 filled');expect(screen.queryByRole('button',{name:'Upload documents'})).toBeNull();
+  serve(false);await open();await screen.findByText('1 of 16 filled');expect(screen.queryByRole('button',{name:'Scan or upload documents'})).toBeNull();
   cleanup();serve();await open({...person,status:'LEFT'});await waitFor(()=>expect(vi.mocked(api).mock.calls.some(call=>String(call[1]).endsWith('/scans'))).toBe(true));
-  expect(screen.queryByRole('button',{name:'Upload documents'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Scan or upload documents'})).toBeNull();
 });
 
 const page=(name:string,details:Page['details']):Page=>({id:1,blob:new Blob(),url:'',picture:false,name,side:'',holder:'',other:false,same:false,details,guess:'',turn:0,unread:''});
