@@ -10,7 +10,7 @@ Asked on 31 December 2026 with the table of what HR will see for each point: "do
   - The private drafts of before are copied once at start (mark `person-form-shared-drafts`), so they become visible to the site. `hr_person_form_drafts` is kept and no longer read.
 - **5. Ticks**: a section with nothing mandatory (VTC / IME) is grey "optional, not filled" until every box is filled; VTC or IME past its date says expired (the build's); Licence is orange until its scan is on record.
 - **6. Expired licence** (before today; the last day still counts): red, one short of the count, and not 100% complete in Serial No. 1 and Update progress (`gapsOf`, "Driving licence expired"). It stops no OTP of other details; only the final approval waits for the renewal.
-- Checked by tests (`server/person-form.test.mjs`, `server/driver-master.test.mjs`, `src/PersonFormSixPoints.test.tsx`), `server/licence-update-postgres.test.mjs` on a local PostgreSQL, and in a browser on a local page with stand-in answers; not opened on the live data, not released.
+- Checked by tests (`server/person-form.test.mjs`, `server/driver-master.test.mjs`, `src/PersonFormSixPoints.test.tsx`), `server/licence-update-postgres.test.mjs` on a local PostgreSQL, and in a browser on a local page with stand-in answers; not opened on the live data before release. Release approved on 31 December 2026 ("Release it live").
 
 # Employee Master › Employee Separation: form, five approvals, exit date, F&F, then inactive (30 December 2026)
 
