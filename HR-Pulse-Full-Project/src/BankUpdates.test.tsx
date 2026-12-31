@@ -92,6 +92,28 @@ it('the report: site by site, then the employees of the site pressed; status and
   expect(waitLines([row(1,{state:'SENT'})])[0]).toMatchObject({status:'OTP sent to RHR',use:'For salary',oldAccount:'10000004821'});
 });
 
+it('every figure of Step 1 opens the employees it counts, the total too; a nought is no button',async()=>{
+  const rows=[line({}),line({id:'y',oldBank:'Union Bank'}),line({id:'s',code:'CMLL90002',name:'SAMPLE 2',status:'OTP sent'}),line({id:'w',code:'CMLL90003',name:'SAMPLE 3',site:'Jayant OB',status:"Waiting for RHR's OTP"}),line({id:'n',code:'CMLL90004',name:'SAMPLE 4',status:'No bank on record',file:null})],asked:string[]=[];
+  const staff=[{person:'p1',code:'CMLL90001',name:'SAMPLE 1',site:'Majri OB',designation:'Fitter',accountNo:'70500004451'},{person:'p7',code:'CMLL90007',name:'SAMPLE 7',site:'Majri OB',designation:'Helper',accountNo:''}];
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{asked.push(String(url));return Response.json(String(url).includes('employees=1')?{people:staff}:{rows,sites:[{site:'Jayant OB',rhr:'Vinod Pinjarkar',employees:0},{site:'Majri OB',rhr:'Virat Singh',employees:2}],from:'',to:'',more:false,max:5000,pulseRead:true,at:'31-12-2026, 12:00'});}));
+  render(<BankUpdates grant={grant} start="report" onClose={vi.fn()}/>);
+  const sites=within(await screen.findByRole('table',{name:'Bank update report, site by site'})),press=(name:string)=>fireEvent.click(sites.getByRole('button',{name}));
+  const names=()=>within(screen.getByRole('table',{name:'Bank update report'})).getAllByRole('button',{name:/^Bank accounts of/}).map(one=>one.textContent);
+  fireEvent.change(screen.getByLabelText('Search'),{target:{value:'nobody'}});
+  press('Bank entered, Majri OB: 2');expect(names()).toEqual(['SAMPLE 1','SAMPLE 1','SAMPLE 2']);
+  expect(screen.getByRole('heading',{name:'Step 2. Bank entered (all): employees of Majri OB (2 employees, 3 changes)'})).toBeTruthy();
+  press('Waiting for RHR, Majri OB: 1');expect(names()).toEqual(['SAMPLE 2']);
+  press('Waiting for RHR, all sites: 2');expect(names()).toEqual(['SAMPLE 2','SAMPLE 3']);
+  press('No bank on record, Majri OB: 1');expect(names()).toEqual(['SAMPLE 4']);
+  expect(sites.queryByRole('button',{name:/^Sent back/})).toBeNull();expect(sites.queryByRole('button',{name:/^Employees, Jayant/})).toBeNull();
+  press('Employees, Majri OB: 2');
+  const everyone=await screen.findByRole('table',{name:'Employees of the site'});
+  expect(asked.at(-1)).toMatch(/employees=1&site=Majri\+OB$/);expect(within(everyone).getAllByRole('row')).toHaveLength(3);
+  expect(everyone).toHaveTextContent('Updated');expect(within(everyone).getAllByRole('row')[2]).toHaveTextContent('None on recordNo change entered');
+  // The site's name shows everything of the site again.
+  press('Majri OB');expect(names()).toHaveLength(4);
+});
+
 it('the line under Serial No. 1 says how many wait and opens the window; a login that may not open it sees no line',async()=>{
   server([row(1),row(2,{state:'BACK',note:'x'})]);
   const {unmount}=render(<BankWaitingLine grant={grant} refresh={0} onSaved={vi.fn()}/>);

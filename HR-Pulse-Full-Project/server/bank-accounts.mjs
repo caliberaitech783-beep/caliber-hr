@@ -13,6 +13,7 @@
      GET  bank-accounts?waiting=1                     → the waiting list of the login's sites, and the OTPs that are out
      GET  bank-accounts?request=<id>                  → the passbook of a change in the waiting list
      GET  bank-accounts?check=1                       → Salary check: whose bank is ready, waits, or is missing, site by site
+     GET  bank-accounts?employees=1&site=             → the employees behind the report's Employees figure (no site: every site)
      GET  bank-accounts?report=1[&from=&to=]          → Bank update report: every change entered, waiting, sent back and saved
      POST bank-accounts {action:'add',person,bankName,accountNo,ifsc,branch,file,use:'salary'|'record',reason[,send:true]}
      POST bank-accounts {action:'activate',person,account,reason[,send:true]}     → both are kept in the waiting list
@@ -303,6 +304,16 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
     return {sites: [...sites.values()].sort((a, b) => a.site.localeCompare(b.site)), people: list.sort(byName), at: showTime(now())};
   }
 
+  /* The people behind the Employees figure of the Bank update report: the same people the report counts, by the site's shown name. */
+  async function employees(profile, params) {
+    editor(profile);
+    const [base, ids] = [await people(), await siteIds(pool, profile)], mine = ids === null ? null : new Set(ids.map(String)), only = String(params.get('site') || '');
+    const list = (base.people || []).filter(person => !person.gone && (!mine || mine.has(String(person.siteId))))
+      .map(person => ({person: person.id, code: person.code, name: person.name, site: placeOf(base, person).siteName, designation: person.designation || '', accountNo: person.accountNo || ''}))
+      .filter(one => !only || one.site === only);
+    return {people: list.sort((a, b) => a.site.localeCompare(b.site) || a.name.localeCompare(b.name))};
+  }
+
   /* Bank update report: one line for every change entered, whatever became of it, and every employee with no bank. Saved
      salary changes are read from the periods, so a bank changed by another road (found when the window was opened) is there too;
      the bank that was on record before the list is no change. The dates are the India day a change was entered. */
@@ -368,6 +379,7 @@ export function createBankAccounts(pool, {now = () => Date.now(), people = () =>
     if (params.get('request')) return requestFile(profile, params.get('request'));
     if (params.get('check')) return salaryCheck(profile);
     if (params.get('report')) return report(profile, params);
+    if (params.get('employees')) return employees(profile, params);
     const found = await personOf(profile, params.get('person'));
     const fileId = String(params.get('file') || '');
     if (fileId) {

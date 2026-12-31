@@ -209,6 +209,11 @@ export async function bankAccountsScenario(pool){
   assert.deepEqual([pnbRow.by,pnbRow.reason,pnbRow.passbook,pnbRow.approvedBy,pnbRow.site,pnbRow.oldBranch],['Majri HR','Old account closed','Uploaded','Virat Singh','Majri OB','Chainpur']);
   assert.ok(pnbRow.at&&pnbRow.otpAt&&pnbRow.approvedAt);
   assert.deepEqual(all.sites.map(s=>[s.site,s.rhr,s.employees]),[['Majri OB','Virat Singh',3]]);
+  // The Employees figure opens the people it counts, of the login's own sites only.
+  const staffOf=(profile,site)=>service.bankAccounts(profile,new URLSearchParams({employees:'1',site}));
+  assert.deepEqual((await staffOf(junior,'Majri OB')).people.map(one=>one.code).sort(),['CMPL201','CMPL202','CMPL203']);
+  assert.equal((await staffOf(junior,'')).people.length,3);assert.equal((await staffOf(junior,'Sasti OB')).people.length,0);
+  assert.ok((await staffOf(sastiHr,'')).people.every(one=>one.site==='Sasti OB'));await assert.rejects(staffOf(noEdit,''),error=>error.status===403);
   const today=new Date(clock+19_800_000).toISOString().slice(0,10),next=new Date(clock+19_800_000+86_400_000).toISOString().slice(0,10);
   assert.equal((await reportOf(junior,{from:today,to:today})).rows.length,5);assert.equal((await reportOf(junior,{from:next})).rows.length,0);
   assert.equal((await reportOf(sastiHr)).rows.length,0);await assert.rejects(reportOf(noEdit),error=>error.status===403);

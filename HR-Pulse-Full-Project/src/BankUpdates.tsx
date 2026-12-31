@@ -153,11 +153,20 @@ const REPORT_COLUMNS=columns([['code','Employee ID'],['name','Employee'],['site'
   ['by','Entered by'],['at','Entered on'],['otpAt','OTP sent on'],['approvedBy','Approved by'],['approvedAt','Approved on'],['status','Status'],['note','Note'],['from','Salary goes to new bank from'],['pulse','In Salary Processing']]);
 export const reportLines=(rows:ReportRow[])=>rows.map(row=>Object.fromEntries(REPORT_COLUMNS.map(({key})=>[key,String(row[key as keyof ReportRow]??'')])));
 const REPORT_SITES=columns([['site','Site'],['rhr','RHR'],['employees','Employees'],['entered','Bank entered'],['updated','Updated'],['waiting','Waiting for RHR'],['back','Sent back / not saved'],['none','No bank on record'],['percent','Updated % of entered']]);
+/* A figure of Step 1 is its statuses: the figure, the Status list and Step 2 read the same ones. */
+type Figure='entered'|'updated'|'waiting'|'back'|'none';
+const FIGURE_STATUS:Record<Figure,string[]>={entered:['Updated',"Waiting for RHR's OTP",'OTP sent','Sent back or not saved'],updated:['Updated'],waiting:["Waiting for RHR's OTP",'OTP sent'],back:['Sent back or not saved'],none:['No bank on record']};
+/* The two figures of more than one status, and the Employees figure, are choices of their own in the Status list. */
+const EVERYONE='everyone',GROUPS:[string,string][]=[['entered','Bank entered (all)'],['waiting','Waiting for RHR (all)'],[EVERYONE,'Every employee']];
+const choiceOf=(figure:Figure)=>FIGURE_STATUS[figure].length>1?figure:FIGURE_STATUS[figure][0];
+const statusFits=(choice:string,status:string)=>!choice||(FIGURE_STATUS[choice as Figure]||[choice]).includes(status);
+type Staff={person:string;code:string;name:string;site:string;designation:string;accountNo:string};
+const STAFF_COLUMNS=columns([['code','Employee ID'],['name','Employee'],['site','Site'],['designation','Designation'],['accountNo','Account no. on record'],['update','Bank update']]);
 /** The figures of a site: employees, each counted once in a column however many changes they had. */
 export function siteFigures(rows:ReportRow[]){
   const of=(...status:string[])=>new Set(rows.filter(row=>status.includes(row.status)).map(row=>row.code)).size;
-  const entered=of('Updated',"Waiting for RHR's OTP",'OTP sent','Sent back or not saved'),updated=of('Updated');
-  return {entered,updated,waiting:of("Waiting for RHR's OTP",'OTP sent'),back:of('Sent back or not saved'),none:of('No bank on record'),percent:entered?Math.round(updated/entered*100)+'%':'—'};
+  const entered=of(...FIGURE_STATUS.entered),updated=of(...FIGURE_STATUS.updated);
+  return {entered,updated,waiting:of(...FIGURE_STATUS.waiting),back:of(...FIGURE_STATUS.back),none:of(...FIGURE_STATUS.none),percent:entered?Math.round(updated/entered*100)+'%':'—'};
 }
 function ReportTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>void;again:number}){
   const [data,setData]=useState<Report>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[from,setFrom]=useState(''),[to,setTo]=useState(''),[asked,setAsked]=useState({from:'',to:''}),[site,setSite]=useState(''),[status,setStatus]=useState(''),[search,setSearch]=useState(''),[limit,setLimit]=useState(PAGE);
@@ -166,13 +175,31 @@ function ReportTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>vo
     try{const params=new URLSearchParams({report:'1'});if(dates.from)params.set('from',dates.from);if(dates.to)params.set('to',dates.to);setData(await api<Report>(grant,'bank-accounts?'+params,'GET',undefined,90000));setAsked(dates);}
     catch(problem){setError(words(problem,'The report could not be read.'));}finally{setBusy(false);}},[grant]);
   const dates=useRef(asked);dates.current=asked;
+  // The names behind the Employees figure are read only when it is pressed, for the site chosen.
+  const [staff,setStaff]=useState<Staff[]>(),[staffError,setStaffError]=useState(''),[pressed,setPressed]=useState(0),step2=useRef<HTMLHeadingElement>(null),everyone=status===EVERYONE;
+  useEffect(()=>{
+    if(!everyone)return;
+    let live=true;setStaff(undefined);setStaffError('');
+    api<{people:Staff[]}>(grant,'bank-accounts?'+new URLSearchParams({employees:'1',site}),'GET',undefined,60000).then(out=>{if(live)setStaff(out.people);},problem=>{if(live)setStaffError(words(problem,'The employees could not be read.'));});
+    return()=>{live=false;};
+  },[grant,everyone,site,again]);
+  useEffect(()=>{if(pressed)step2.current?.scrollIntoView?.({block:'start',behavior:'smooth'});},[pressed]);
   useEffect(()=>{void load(dates.current);},[load,again]);
   useEffect(()=>setLimit(PAGE),[site,status,search,asked]);
   const rows=data?.rows||[],bySite=useMemo(()=>{const map=new Map<string,ReportRow[]>();for(const row of rows)map.set(row.site,[...(map.get(row.site)||[]),row]);return map;},[rows]);
-  const list=useMemo(()=>rows.filter(row=>(!site||row.site===site)&&(!status||row.status===status)&&matchesSmartSearch(search,row.code,row.name,row.site,row.oldBank,row.oldAccount,row.newBank,row.newAccount,row.newBranch,row.reason,row.by,row.approvedBy,row.note)),[rows,site,status,search]);
+  const list=useMemo(()=>rows.filter(row=>(!site||row.site===site)&&statusFits(status,row.status)&&matchesSmartSearch(search,row.code,row.name,row.site,row.oldBank,row.oldAccount,row.newBank,row.newAccount,row.newBranch,row.reason,row.by,row.approvedBy,row.note)),[rows,site,status,search]);
+  const staffList=useMemo(()=>{
+    const updates=new Map<string,Set<string>>();for(const row of rows)updates.set(row.code,(updates.get(row.code)||new Set()).add(row.status));
+    return (staff||[]).map(one=>({...one,update:[...(updates.get(one.code)||[])].join(', ')||'No change entered'})).filter(one=>matchesSmartSearch(search,one.code,one.name,one.site,one.designation,one.accountNo,one.update));
+  },[staff,rows,search]);
   if(!data)return error?<p className="ba-note bad" role="alert">{error}</p>:<p className="ba-quiet" role="status">Reading the bank updates…</p>;
   const day=(value:string)=>value.split('-').reverse().join('-'),when=[asked.from&&'entered from '+day(asked.from),asked.to&&'to '+day(asked.to)].filter(Boolean).join(' ')||'All dates';
   const sites=[...data.sites,...[...bySite.keys()].filter(name=>!data.sites.some(one=>one.site===name)).map(name=>({site:name,rhr:'',employees:0}))],lines=sites.map(one=>({...one,...siteFigures(bySite.get(one.site)||[])})),total={site:'Total',rhr:'',employees:lines.reduce((sum,one)=>sum+one.employees,0),...siteFigures(rows)};
+  // A figure opens exactly the employees it counts, so a search typed before is emptied. A nought opens nothing.
+  const open=(place:string,choice:string)=>{setSite(place);setStatus(choice);setSearch('');setPressed(count=>count+1);};
+  const figure=(value:number,label:string,place:string,choice:string)=>value?<button type="button" className="ba-link" aria-label={`${label}, ${place||'all sites'}: ${n(value)}`} aria-pressed={status===choice&&site===place} title="Show these employees in Step 2" onClick={()=>open(place,choice)}>{n(value)}</button>:'0';
+  const figures=(one:typeof total,place:string)=><><td>{figure(one.employees,'Employees',place,EVERYONE)}</td>{(['entered','updated','waiting','back','none'] as Figure[]).map(key=><td key={key}>{figure(one[key],REPORT_SITES.find(column=>column.key===key)!.label,place,choiceOf(key))}</td>)}<td>{one.percent}</td></>;
+  const heads=new Set(list.map(row=>row.code)).size,statusLabel=GROUPS.find(one=>one[0]===status)?.[1]||status;
   return <>
     <form className="bc-filters" onSubmit={event=>{event.preventDefault();void load({from,to});}}>
       <label className="ba-field">Entered from<input type="date" value={from} max={to||undefined} onChange={event=>setFrom(event.target.value)}/></label>
@@ -186,22 +213,27 @@ function ReportTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>vo
     <h3 className="bw-h">Step 1. Site by site</h3>
     <SmartPrintToolbar title="Bank update report, site by site" subtitle={when} list={listKey('Bank update report sites',REPORT_SITES)} columns={REPORT_SITES} count={{shown:lines.length,total:lines.length}} read={()=>({columns:REPORT_SITES,rows:[...lines,total].map(cells)})}/>
     <div className="ba-scroll"><table className="ba-table" data-smart-print="manual" aria-label="Bank update report, site by site"><thead><tr>{REPORT_SITES.map(one=><th key={one.key}>{one.label}</th>)}</tr></thead>
-      <tbody>{lines.map(one=><tr key={one.site} className={one.site===site?'on':undefined}><td><button type="button" className="ba-link" onClick={()=>setSite(site===one.site?'':one.site)}>{one.site}</button></td><td>{one.rhr}</td><td>{n(one.employees)}</td><td>{n(one.entered)}</td><td>{n(one.updated)}</td><td>{n(one.waiting)}</td><td>{n(one.back)}</td><td>{n(one.none)}</td><td>{one.percent}</td></tr>)}
-        <tr className="ba-total"><td>Total</td><td/><td>{n(total.employees)}</td><td>{n(total.entered)}</td><td>{n(total.updated)}</td><td>{n(total.waiting)}</td><td>{n(total.back)}</td><td>{n(total.none)}</td><td>{total.percent}</td></tr></tbody></table></div>
-    <h3 className="bw-h">Step 2. Employees of {site||'all sites'} ({n(list.length)})</h3>
+      <tbody>{lines.map(one=><tr key={one.site} className={one.site===site?'on':undefined}><td><button type="button" className="ba-link" onClick={()=>{setSite(site===one.site&&!status?'':one.site);setStatus('');}}>{one.site}</button></td><td>{one.rhr}</td>{figures(one,one.site)}</tr>)}
+        <tr className="ba-total"><td>Total</td><td/>{figures(total,'')}</tr></tbody></table></div>
+    <h3 className="bw-h" ref={step2}>Step 2. {status&&!everyone?statusLabel+': employees':'Employees'} of {site||'all sites'} {everyone?staff&&`(${n(staffList.length)})`:heads===list.length?`(${n(list.length)})`:`(${many(heads)}, ${n(list.length)} changes)`}</h3>
     <div className="bc-filters">
       <label className="ba-field bc-grow">Search<input type="search" data-smart-search value={search} placeholder="Employee, ID, bank, account no., reason, entered by" onChange={event=>setSearch(event.target.value)}/></label>
       <label className="ba-field">Site<select value={site} onChange={event=>setSite(event.target.value)}><option value="">All sites</option>{lines.map(one=><option key={one.site}>{one.site}</option>)}</select></label>
-      <label className="ba-field">Status<select value={status} onChange={event=>setStatus(event.target.value)}><option value="">All</option>{STATUSES.map(one=><option key={one}>{one}</option>)}</select></label>
+      <label className="ba-field">Status<select value={status} onChange={event=>setStatus(event.target.value)}><option value="">All</option>{GROUPS.map(([key,label])=><option key={key} value={key}>{label}</option>)}{STATUSES.map(one=><option key={one}>{one}</option>)}</select></label>
     </div>
-    {list.length>0&&<SmartPrintToolbar title="Bank update report" subtitle={[when,site||'Every site of the login',status,search&&'Search: '+search].filter(Boolean).join(' · ')} list={listKey('Bank update report',REPORT_COLUMNS)} columns={REPORT_COLUMNS} count={{shown:list.length,total:rows.length}} read={()=>({columns:REPORT_COLUMNS,rows:reportLines(list)})}/>}
+    {everyone?staffError?<p className="ba-note bad" role="alert">{staffError}</p>:!staff?<p className="ba-quiet" role="status">Reading the employees…</p>:staffList.length?<>
+      <SmartPrintToolbar title="Employees of the bank update report" subtitle={[site||'Every site of the login',search&&'Search: '+search].filter(Boolean).join(' · ')} list={listKey('Bank update report employees',STAFF_COLUMNS)} columns={STAFF_COLUMNS} count={{shown:staffList.length,total:staff.length}} read={()=>({columns:STAFF_COLUMNS,rows:staffList.map(({code,name,site:place,designation,accountNo,update})=>({code,name,site:place,designation,accountNo,update}))})}/>
+      <div className="ba-scroll"><table className="ba-table" data-smart-print="manual" aria-label="Employees of the site"><thead><tr>{['Sr.','Employee','Site','Designation','Account no. on record','Bank update'].map(one=><th key={one}>{one}</th>)}</tr></thead>
+        <tbody>{staffList.slice(0,limit).map((one,index)=><tr key={one.person}><td>{index+1}</td><td><Name row={one} onOpen={onOpen}/></td><td>{one.site}</td><td>{one.designation||'—'}</td><td className="ba-num">{one.accountNo||<span className="ba-quiet">None on record</span>}</td><td>{one.update}</td></tr>)}</tbody></table></div>
+      {staffList.length>limit&&<div className="ba-row"><button type="button" onClick={()=>setLimit(limit+PAGE)}>Show more ({n(staffList.length-limit)} left)</button></div>}</>:<p className="ba-rule">No employee for this choice.</p>:<>
+    {list.length>0&&<SmartPrintToolbar title="Bank update report" subtitle={[when,site||'Every site of the login',statusLabel,search&&'Search: '+search].filter(Boolean).join(' · ')} list={listKey('Bank update report',REPORT_COLUMNS)} columns={REPORT_COLUMNS} count={{shown:list.length,total:rows.length}} read={()=>({columns:REPORT_COLUMNS,rows:reportLines(list)})}/>}
     {list.length?<div className="ba-scroll"><table className="ba-table bw-report" data-smart-print="manual" aria-label="Bank update report"><thead><tr>{['Sr.','Employee','Site','Old bank','New bank','Use','Reason','Passbook','Entered by','OTP sent on','Approved by','Status','Salary goes to new bank from','In Salary Processing'].map(one=><th key={one}>{one}</th>)}</tr></thead>
       <tbody>{list.slice(0,limit).map((row,index)=><tr key={row.id}><td>{index+1}</td><td><Name row={row} onOpen={onOpen}/></td><td>{row.site}</td><td><BankCell bank={row.oldBank} account={row.oldAccount} ifsc={row.oldIfsc} branch={row.oldBranch}/></td>
         <td>{row.newBank?<BankCell bank={row.newBank} account={row.newAccount} ifsc={row.newIfsc} branch={row.newBranch}/>:'—'}</td><td>{row.use||'—'}</td><td>{row.reason||'—'}</td>
         <td>{row.file?<button type="button" className="ba-link" disabled={passbook.busy} aria-label={`View the passbook of ${row.name}`} onClick={()=>void passbook.open(row.file!.request?'request='+row.file!.request:`person=${encodeURIComponent(row.file!.person||'')}&file=${row.file!.account}`)}><Eye aria-hidden="true"/>View</button>:row.passbook||'—'}</td>
         <td>{row.by||'—'}<small>{row.at}</small></td><td>{row.otpAt||'—'}</td><td>{row.approvedBy||'—'}<small>{row.approvedAt}</small></td>
         <td><span className={'ba-pill '+(row.status==='Updated'?'on':/^(No|Sent)/.test(row.status)?'bad':'wait')}>{row.status}</span>{row.note&&<small>{row.note}</small>}</td><td>{row.from||'—'}</td><td>{row.pulse==='New bank received'?<span className="ba-pill on">{row.pulse}</span>:row.pulse||'—'}</td></tr>)}</tbody></table></div>:<p className="ba-rule">No employee for this choice.</p>}
-    {list.length>limit&&<div className="ba-row"><button type="button" onClick={()=>setLimit(limit+PAGE)}>Show more ({n(list.length-limit)} left)</button></div>}
+    {list.length>limit&&<div className="ba-row"><button type="button" onClick={()=>setLimit(limit+PAGE)}>Show more ({n(list.length-limit)} left)</button></div>}</>}
     <p className="ba-quiet">The dates are the day a bank was entered; employees with no bank are always shown. "Changed outside" is a bank found on Employee Master that was not changed under Bank accounts. The site is the employee's site now. Read at {data.at}.</p>
     {passbook.shown}
   </>;
