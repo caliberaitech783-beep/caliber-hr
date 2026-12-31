@@ -1,7 +1,7 @@
 /* Employee Master › View details › Document Checklist › Upload documents (owner, 31 Dec 2026: "scan multiple documents …
    all this documents should be saved as per the documents name in this p-2 … for single person"; shown
    docs/Document-Scanner-Preview.html, "Build step 1: Upload, auto-sort and filling blank boxes; the Scan button comes
-   later"). Three screens inside the checklist: the files, the check of every page, the details read from the papers.
+   later"; then "build step 2 Scan button", scannerWindow.ts). Three screens inside the checklist: the files, the check of every page, the details read from the papers.
 
    - HR Pulse names each page (server/document-reader.mjs); HR looks at all of them and presses Save all. An unclear
      page and a page in another name stop the save until HR answers. Nothing is guessed.
@@ -14,6 +14,7 @@ import {EMPLOYEE_DOCUMENT_NAMES} from './employeeUpdateSections';
 import LicenceUpdate,{licenceNext,licenceWords} from './LicenceUpdate';
 import {LEAVE_OUT,MAX_PAGES,base64,documentFile,kindFor,pagesOf,readPages,type Page} from './documentPages';
 import {dayWords,planDetails,type DetailPlan,type DetailRow,type FormView} from './documentDetails';
+import {SCANNER_PROGRAM,openScanner} from './scannerWindow';
 import './dashboard.css';
 import './document-intake.css';
 
@@ -24,7 +25,7 @@ const wrong=(page:Page)=>page.other&&!page.same&&page.name!==LEAVE_OUT;
 const shortName=(name:string)=>name.replace(/ \(.*$/,'').replace(/ \/ .*$/,'');
 
 export default function DocumentIntake({grant,person,held,onClose,onDirty,onSaved,onDone,onRecord}:Props){
-  const [step,setStep]=useState<'files'|'busy'|'check'|'details'>('files');
+  const [step,setStep]=useState<'files'|'scan'|'busy'|'check'|'details'>('files');
   const [pages,setPages]=useState<Page[]>([]);
   const [busy,setBusy]=useState({text:'',done:0,of:1});
   const [problem,setProblem]=useState('');
@@ -35,6 +36,8 @@ export default function DocumentIntake({grant,person,held,onClose,onDirty,onSave
   const [pick,setPick]=useState<Record<string,boolean>>({});
   const [taken,setTaken]=useState('');
   const [updating,setUpdating]=useState(false);
+  const [scanning,setScanning]=useState(''),[missing,setMissing]=useState(false),stopScan=useRef<()=>void>(()=>{});
+  useEffect(()=>()=>stopScan.current(),[]);
   const input=useRef<HTMLInputElement>(null),next=useRef(1),urls=useRef<string[]>([]),live=useRef(true),kept=useRef<Page[]>([]),top=useRef<HTMLDivElement>(null);
   useEffect(()=>{live.current=true;const list=urls.current;return()=>{live.current=false;for(const url of list)URL.revokeObjectURL(url);};},[]);
   const dirty=useRef(onDirty);dirty.current=onDirty;
@@ -42,12 +45,30 @@ export default function DocumentIntake({grant,person,held,onClose,onDirty,onSave
   useEffect(()=>()=>dirty.current(false),[]);
   useEffect(()=>{top.current?.scrollIntoView?.({block:'nearest'});},[step]);
 
-  async function take(files:File[]){
+  /** The scanner's window (Caliber HR Scanner): its pages are read and checked as those of a file are. */
+  function scan(){
+    const back=pages.length?'check':'files';
+    setProblem('');setMissing(false);setScanning('Opening the scanner window…');setStep('scan');
+    stopScan.current=openScanner(person.name,event=>{
+      if(!live.current)return;
+      if(event.type==='ready')setScanning('Put the papers in the scanner and press Start scan in the scanner window.');
+      else if(event.type==='scanning')setScanning(`Scanning… ${many(event.pages,'page')}.`);
+      else if(event.type==='receiving')setScanning(`Receiving page ${event.page} of ${event.total}…`);
+      else if(event.type==='done')void take(event.files,true);
+      else{
+        setStep(back);
+        if(event.type==='missing')setMissing(true);
+        else if(event.type==='blocked')setProblem('The browser stopped the scanner window. Allow pop-ups for HR Pulse in the address bar and press Scan again.');
+        else setProblem('The scanner window was closed before its pages came. Nothing was taken from it.');
+      }
+    });
+  }
+  async function take(files:File[],scanned=false){
     if(!files.length)return;
     setProblem('');setBusy({text:'Opening the files…',done:0,of:1});setStep('busy');
     try{
       const found=(await pagesOf(files,MAX_PAGES-pages.length)).map(({blob,picture}):Page=>{const url=URL.createObjectURL(blob);urls.current.push(url);
-        return {id:next.current++,blob,url,picture,name:'',side:'',holder:'',other:false,same:false,details:{},guess:'',turn:0,unread:''};});
+        return {id:next.current++,blob,url,picture:picture&&!scanned,name:'',side:'',holder:'',other:false,same:false,details:{},guess:'',turn:0,unread:''};});
       if(live.current)await read(found,pages);
     }catch(error){if(live.current){setProblem((error as Error).message);setStep(pages.length?'check':'files');}}
   }
@@ -148,19 +169,33 @@ export default function DocumentIntake({grant,person,held,onClose,onDirty,onSave
   const group=(tone:string,title:string,about:React.ReactNode,list:Page[])=><div className={'di-group '+tone} role="group" aria-label={title} key={title}><h4>{title}</h4><p>{about}</p><div className="di-pages">{list.map(card)}</div></div>;
   const files=<input ref={input} type="file" multiple hidden aria-label="Documents to upload" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={event=>{const list=Array.from(event.target.files||[]);event.target.value='';void take(list);}}/>;
 
+  const absent=missing&&<div className="di-warn" role="alert"><p><b>The scanner program is not running on this computer.</b> It is installed once on each computer that has a scanner:</p>
+    <ol><li><a href={SCANNER_PROGRAM} download>Download Caliber HR Scanner</a> and open the file.</li><li>Press Yes. If Windows warns about an unknown publisher, choose More info, then Run anyway.</li><li>Come back here and press Scan again.</li></ol>
+    <p>The Windows driver of the scanner (Brother or Canon) must be installed too. The MIS scanner program is separate and is not changed. You can use Choose files meanwhile.</p></div>;
+
   return <div className="di" ref={top}>
     {files}
     {step==='files'&&<>
       <div className="di-top"><h3>Upload documents of {person.name}</h3><button type="button" onClick={onClose}>Back to the checklist</button></div>
-      <div className="di-way">
-        <p>Choose one scanned PDF with all the papers of this employee, or many files and photos together. PDF, JPG or PNG, up to {MAX_PAGES} pages.</p>
-        <button type="button" className="main" onClick={()=>input.current?.click()}>Choose files</button>
-        <p className="di-note">The pages are sent to Google Gemini to be read, as the Aadhaar card is on the joining form. You check every page before it is saved. A bank passbook or cheque is only kept: type the bank details yourself.</p>
+      <div className="di-ways">
+      <div className="di-way"><h4>Scan from the scanner</h4>
+        <p>Put all papers of <b>{person.name}</b> in the scanner: up to 40 sides, which is 20 papers with both sides.</p>
+        <button type="button" className="main" onClick={scan}>Scan from the scanner</button>
+        <p className="di-note">A bound passbook cannot go through a feeder: use a photocopy, a cancelled cheque or a photo.</p>
       </div>
+      <div className="di-way"><h4>Choose files</h4>
+        <p>Choose one scanned PDF with all the papers of this employee, or many files and photos together. PDF, JPG or PNG, up to {MAX_PAGES} pages.</p>
+        <button type="button" onClick={()=>input.current?.click()}>Choose files</button>
+      </div></div>
+      {absent}
+      <p className="di-note">The pages are sent to Google Gemini to be read, as the Aadhaar card is on the joining form. You check every page before it is saved. A bank passbook or cheque is only kept: type the bank details yourself.</p>
     </>}
+    {step==='scan'&&<div className="di-busy" role="status"><p>{scanning}</p><p className="di-note">Keep this page and the scanner window open. If your browser asks, allow the window.</p>
+      <button type="button" onClick={()=>{stopScan.current();setStep(pages.length?'check':'files');}}>Stop</button></div>}
     {step==='busy'&&<div className="di-busy" role="status"><p>{busy.text}</p><progress max={busy.of} value={busy.done} aria-label="Progress"/><p className="di-note">Keep this window open.</p></div>}
     {step==='check'&&<>
-      <div className="di-top"><h3>Check before saving</h3><span>{many(pages.length,'page')} of {person.name}</span><button type="button" disabled={pages.length>=MAX_PAGES} onClick={()=>input.current?.click()}>Add more files</button></div>
+      <div className="di-top"><h3>Check before saving</h3><span>{many(pages.length,'page')} of {person.name}</span><button type="button" disabled={pages.length>=MAX_PAGES} onClick={()=>input.current?.click()}>Add more files</button><button type="button" disabled={pages.length>=MAX_PAGES} onClick={scan}>Scan more</button></div>
+      {absent}
       {saved.length>0&&<p className="di-ok" role="status">Saved: {saved.join(', ')}.</p>}
       {others.length>0&&group('red','Another name on the paper',<>This employee is <b>{person.name}</b>. Choose “{LEAVE_OUT}”, or tick that it is the same person.</>,others)}
       {unnamed.length>0&&group('orange','Not recognised',<>{unnamed.some(page=>page.unread)?<>These pages could not be read: {unnamed.find(page=>page.unread)!.unread} Choose the names yourself, or <button type="button" className="di-link" onClick={()=>void read(pages.filter(page=>page.unread&&!page.name),pages.filter(page=>!page.unread||page.name))}>read them again</button>.</>

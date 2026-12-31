@@ -10,7 +10,8 @@
   "mimeTypes": {
     ".wasm": "application/wasm",
     ".mjs": "text/javascript",
-    ".tar": "application/octet-stream"
+    ".tar": "application/octet-stream",
+    ".exe": "application/octet-stream"
   },
   "globalHeaders": {
     "Content-Security-Policy": "frame-ancestors 'self' https://pulse.cmll.in",

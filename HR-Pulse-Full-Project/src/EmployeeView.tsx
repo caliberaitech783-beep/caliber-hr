@@ -178,7 +178,7 @@ export default function EmployeeView({employee,blocks:given,tone,accent,grant,on
               </span>
             </>}
             {block.assets&&<button type="button" className="ev-link" onClick={onAssets}>Open Assets</button>}
-            {block.name===DOCUMENTS_BLOCK&&mayAdd&&!LEFT.test((employee.status||'').trim())&&<button type="button" className="ev-add" onClick={()=>{setSaid('');setAdding(true);}}>Upload documents</button>}
+            {block.name===DOCUMENTS_BLOCK&&mayAdd&&!LEFT.test((employee.status||'').trim())&&<button type="button" className="ev-add" onClick={()=>{setSaid('');setAdding(true);}}>Scan or upload documents</button>}
           </div>
           {block.assets ? <>
             {assetsError&&<p role="alert" className="error">{assetsError}</p>}

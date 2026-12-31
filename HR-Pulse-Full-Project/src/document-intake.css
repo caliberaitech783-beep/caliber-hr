@@ -8,7 +8,12 @@
 .di-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .di-top h3{margin:0;font-size:17px;color:#3d1f7a}
 .di-top button{margin-left:auto}
+.di-top button+button{margin-left:0}
 .di-way{border:1px solid #ddd3ec;border-radius:14px;padding:18px}
+.di-way h4{margin:0;font-size:16px;color:#3d1f7a}
+.di-ways{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.di-warn ol{margin:6px 0;padding-left:22px}
+.di-warn a{color:#522e90;font-weight:700}
 .di-note{color:#5f5675;font-size:12.5px}
 .di-busy{text-align:center;padding:60px 10px}
 .di-busy progress{width:min(420px,90%);height:12px;accent-color:#2e9e5b}
@@ -44,4 +49,5 @@
 .ev-leave{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 22px;background:#fff3e0;color:#7a4300;border-bottom:1px solid #ecc88f}
 .ev-leave span{flex:1;min-width:200px}
 .ev-leave button{border:1px solid #d5a86a;background:#fff;color:#7a4300;border-radius:9px;padding:6px 12px;font-weight:600}
+@media(max-width:700px){.di-ways{grid-template-columns:1fr}}
 @media(max-width:560px){.di-page{width:calc(50% - 7px)}}
