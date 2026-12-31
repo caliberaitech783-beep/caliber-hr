@@ -241,18 +241,23 @@ it('shows the line as a table on request, its figures still opening their lists'
 });
 
 /* Owner, 31 Dec 2026: "make this both freezed … it should be not be hidden anytime". */
-it('both waiting lists stand on top of every tab, above Serial No. 1, also while it is closed, and are read again after a form was open',async()=>{
+/* Then, seeing it live: "make it freezzed but inside driver master details". */
+it('both waiting lists stand frozen at the top of Serial No. 1 while it is open, on every tab, and are read again after a form was open',async()=>{
   const reads=()=>vi.mocked(api).mock.calls.filter(call=>/^(person-form|bank-accounts)\?waiting=1/.test(String(call[1]))).length;
-  vi.mocked(api).mockImplementation(async(_grant,path)=>(/waiting=1/.test(String(path))?{rows:[],batches:[],minutes:60}:/figures=1/.test(String(path))?{none:3,saved:2}:String(path).startsWith('dashboard/list')?{title:'Active employees',total:0,columns:[],rows:[]}:overview) as never);
+  vi.mocked(api).mockImplementation(async(_grant,path)=>(/waiting=1/.test(String(path))?{rows:[],batches:[],minutes:60}:/figures=1/.test(String(path))?{none:3,saved:2}:String(path).startsWith('dashboard/list')?{title:'Active employees',total:0,columns:[],rows:[]}:/driver-master/.test(String(path))?{asOf:'x',cells:[]}:/left-added/.test(String(path))?{asOf:'x',month:'2026-12',months:[],sites:[],cells:[],payroll:true}:/update-progress/.test(String(path))?{read:true,sites:[],users:[],people:[],categories:[]}:overview) as never);
+  const openSerial=()=>fireEvent.click(screen.getByRole('button',{name:/Driver Master Details/}));
   const page=show();
+  await screen.findByText('1,234');expect(document.querySelector('.ow-box')).toBeNull();expect(reads()).toBe(0);
+  openSerial();
   const form=await screen.findByRole('group',{name:'Employee form: waiting for OTP'}),bank=await screen.findByRole('group',{name:'Bank accounts: waiting for OTP'}),serial=screen.getByRole('region',{name:/Serial No. 1/});
   expect(form.parentElement).toBe(bank.parentElement);expect(form.parentElement).toHaveClass('ow-pin');
-  expect(form.compareDocumentPosition(bank)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();expect(bank.compareDocumentPosition(serial)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(form.compareDocumentPosition(bank)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(serial).toContainElement(bank);expect(form.compareDocumentPosition(within(serial).getByRole('region',{name:/where their data came from/}))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(await within(bank).findByRole('button',{name:'3 No bank for salary, to be entered'})).toBeTruthy();
   const before=reads();
   fireEvent.click((await screen.findByText('1,234')).closest('button')!);
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'Close'}));
-  await waitFor(()=>expect(reads()).toBe(before+2));
-  page.unmount();show('Leave & OD');
+  await waitFor(()=>expect(reads()).toBe(before+3)); // the two boxes, and the drafts under Step 1
+  page.unmount();show('Leave & OD');openSerial();
   expect(await screen.findByRole('group',{name:'Bank accounts: waiting for OTP'})).toBeTruthy();
 });

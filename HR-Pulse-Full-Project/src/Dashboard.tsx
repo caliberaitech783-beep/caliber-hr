@@ -5,8 +5,6 @@ import {api} from './api';
 import {Approvals} from './Modules';
 import WorkingNow from './WorkingNow';
 import DriverMaster from './DriverMaster';
-import PersonFormWaiting from './PersonFormWaiting';
-import {BankWaitingBox} from './BankUpdates';
 import ExcelMoved from './ExcelMoved';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
@@ -438,8 +436,8 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
     return()=>{active=false;};
   },[grant,key,asked,site,payroll,kind,months,refresh]);
   useEffect(()=>{const timer=window.setInterval(()=>{if(document.visibilityState==='visible')setRefresh(value=>value+1);},DASHBOARD_REFRESH_MS);return()=>window.clearInterval(timer);},[]);
-  /* The two waiting lists frozen at the top: read again with the page, after a form was open (a change may be kept), and after an OTP saved. */
-  const [formsClosed,setFormsClosed]=useState(0),[savedBoxes,setSavedBoxes]=useState(0),boxesSaved=()=>setSavedBoxes(value=>value+1),boxesAgain=refresh+formsClosed+savedBoxes;
+  /* The two waiting lists frozen inside Serial No. 1 are read again with the page, and after a form was open (a change may be kept). */
+  const [formsClosed,setFormsClosed]=useState(0);
   const close=useCallback(()=>{setOpen(null);setFormsClosed(value=>value+1);},[]);
   const offered=dashboardTabsFor(payrollView,systemView),shown=board?.tab===key?board:null,sections=shown?.sections||[];
   /* The band and the counts on the tabs stay as last read while another tab is being read. */
@@ -456,8 +454,7 @@ export default function Dashboard({tab,select,grant,actor,notice,canApprove,payr
   /* The lists of Serial No. 1 and 4 are always of every site and kind of work, whatever the filters of the page say. */
   const serial=['driverMaster','leftAdded','licenceCompliance','excelMoved','formChanges'].includes(String(open?.spec.k||''));
   return <div className="dash ha">
-    <PersonFormWaiting grant={grant} refresh={boxesAgain} open={openList} onSaved={boxesSaved} bank={<BankWaitingBox grant={grant} refresh={boxesAgain} onSaved={boxesSaved}/>}/>
-    <DriverMaster grant={grant} open={openList} saved={savedBoxes} kept={formsClosed} onRefresh={()=>setFormsClosed(value=>value+1)}/>
+    <DriverMaster grant={grant} open={openList} kept={refresh+formsClosed}/>
     <ExcelMoved grant={grant} open={openList}/>
     <BiometricLive grant={grant}/>
     <LicenceCompliance grant={grant} open={openList}/>

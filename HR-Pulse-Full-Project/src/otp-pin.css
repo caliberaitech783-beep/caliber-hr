@@ -1,5 +1,5 @@
-/* The two waiting lists always in view on HR Analytics (OtpPin.tsx). Uses the colours of .dash. */
-.ow-pin{position:sticky;top:66px;z-index:4;display:grid;gap:10px;padding:0 0 10px;margin:0 -8px;padding-inline:8px;background:var(--ow-page,#faf5f8)}
+/* The two waiting lists always in view inside Serial No. 1 of HR Analytics (OtpPin.tsx). Uses the colours of .dash. */
+.ow-pin{position:sticky;top:66px;z-index:4;display:grid;gap:10px;padding:14px 18px 10px;background:#fff}
 .ow-pin:not(:has(.ow-box)){display:none}
 .ow-pin.small{padding-block:7px;gap:6px;box-shadow:0 12px 16px -14px rgba(40,20,90,.6)}
 .ow-box{border:1px solid #e0a04a;background:#fffaf1;color:var(--dash-ink);border-radius:14px;padding:10px 14px 13px;min-width:0}
@@ -30,6 +30,6 @@
 .small .ow-tiles{order:2;flex:1;display:flex;flex-wrap:wrap;gap:5px;margin:0}
 .dash .small .ow-tiles button{padding:2px 9px;border-radius:99px;white-space:nowrap}
 .small .ow-tiles strong{display:inline;font-size:14px;margin-right:4px}.small .ow-short{display:inline}
-.ow-list>.dm-wait{border-top:1px solid #e0a04a;border-radius:12px;margin:0 0 16px}
-@media(max-width:760px){.ow-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.small .ow-tiles,.small .ow-fail{display:none}.small .ow-box{flex-wrap:nowrap}.dash .small .ow-title{min-width:0}.small .ow-title b{white-space:normal}}
+.ow-list{padding:0 18px}.ow-list>.dm-wait{border-top:1px solid #e0a04a;border-radius:12px;margin:0 0 6px}
+@media(max-width:760px){.ow-pin,.ow-list{padding-inline:11px}.ow-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.small .ow-tiles,.small .ow-fail{display:none}.small .ow-box{flex-wrap:nowrap}.dash .small .ow-title{min-width:0}.small .ow-title b{white-space:normal}}
 @media print{.ow-pin{position:static}}

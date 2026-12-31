@@ -1,9 +1,10 @@
-# HR Analytics: the two OTP waiting lists frozen at the top (31 December 2026)
+# HR Analytics: the two OTP waiting lists frozen inside Serial No. 1 (31 December 2026)
 
 Owner, 31 December 2026, with Waiting for OTP, the drafts and the bank line under Step 1 on his screen: "bank updation OTP visible properly like the updation form as above, and make this both freezed means it should be not be hidden anytime ... so that the HRs can see it clearly". Shown `HR-Pulse-Full-Project/docs/Waiting-OTP-Frozen-Preview.html` (sample figures) with five suggestions, he said "Yes, build it. Builds it with all five suggestions". They are the rules below; change them only on his word. **This replaces "Waiting for OTP stands right under Step 1" and "Waiting for OTP is a block of its own" (29 Dec 2026) and the bank line under Serial No. 1 (31 Dec 2026, `BankWaitingLine`).**
 
-- **1. Place**: **Employee form: waiting for OTP** and **Bank accounts: waiting for OTP** stand at the top of HR Analytics, above Serial No. 1, also while Serial No. 1 is closed (`OtpPin`, `OtpBox` in `src/OtpPin.tsx`, `src/otp-pin.css`, `ow-` classes; drawn from `src/Dashboard.tsx`).
-- **2. Frozen** under the top bar on every tab: full size at the top of the page, one line each with all five figures once scrolled; on a phone that line has the total and Open the list only. The height the block loses is kept as its margin, so the page never jumps.
+- **Where, the owner's later word** (the same day, seeing them live above Serial No. 1: "you have made this in front of the dashboard make it freezzed but inside driver master details"; this replaces points 1 and 2 on where they stand): both boxes are the first thing **inside Serial No. 1, Driver Master Details** (drawn by `src/DriverMaster.tsx`), frozen under the top bar for as long as Serial No. 1 is open and on the screen, on every tab. Serial No. 1 closed = no boxes, and nothing is read. `.dm` is `overflow:clip`, never `hidden`: with `hidden` nothing inside it can stay.
+- **1. Place** (replaced, above): **Employee form: waiting for OTP** and **Bank accounts: waiting for OTP** stood at the top of HR Analytics, above Serial No. 1 (`OtpPin`, `OtpBox` in `src/OtpPin.tsx`, `src/otp-pin.css`, `ow-` classes).
+- **2. Frozen** under the top bar on every tab: full size at the top of the page, one line each with all five figures once scrolled; on a phone that line has the total and Open the list only. The height the block loses is kept by a gap under it, so the page never jumps.
 - **3. HR Analytics only**, no other page.
 - **4. Who**: as before, a login that may edit Employee Master (403 = no box).
 - **5. Drafts saved, not sent yet** stays under Step 1 of Serial No. 1 (`SharedDrafts`), not frozen.

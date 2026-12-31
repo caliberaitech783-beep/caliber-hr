@@ -3,7 +3,8 @@ import {ChevronDown,ChevronLeft,ChevronUp,RefreshCw} from 'lucide-react';
 import {api} from './api';
 import type {ListSpec} from './Dashboard';
 import UpdateProgress from './UpdateProgress';
-import {SharedDrafts} from './PersonFormWaiting';
+import PersonFormWaiting,{SharedDrafts} from './PersonFormWaiting';
+import {BankWaitingBox} from './BankUpdates';
 import './driver-master.css';
 
 /* Serial No. 1, "Driver Master Details", at the very top of HR Analytics (owner, 21 Dec 2026: "create serial number 1 at
@@ -90,8 +91,8 @@ function Sources({grant,refresh,open,kept}:{grant:string;refresh:number;open:Ope
         {key:'total',label:'Total employees',of:rows=>add(rows,...ALL),spec},
         {key:'leave',label:'On leave (31+ days absent)',tone:'warn',none:'not read',hint:'Click for the names: absent 31 days or more in a row',of:rows=>status?add(rows,'leave'):null,spec:{...spec,status:'Leave'}},
         {key:'inactive',label:'Inactive (90+ days absent)',tone:'bad',none:'not read',hint:'Click for the names: absent 90 days or more in a row',of:rows=>status?add(rows,'inactive'):null,spec:{...spec,status:'Inactive'}}]}/>
-      {/* Step 1 of Update progress is always open here (owner, 29 Dec 2026). Waiting for OTP left it for the top of the page, where it
-          is always in view (owner, 31 Dec 2026; OtpPin.tsx); the drafts of the site stay under Step 1. */}
+      {/* Step 1 of Update progress is always open here (owner, 29 Dec 2026). Waiting for OTP stands frozen at
+          the top of this serial number (owner, 31 Dec 2026; OtpPin.tsx); the drafts of the site stay under Step 1. */}
       <UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={narrowed?()=>setProgress(EVERYBODY):undefined}
         after={<SharedDrafts grant={grant} refresh={refresh+kept} open={open}/>}/>
       {read&&!split&&<p className="dash-not-read">The scans of the employee form could not be read just now, so the approved employees are not split into 100% complete and partly filled. Press Refresh in a minute.</p>}
@@ -130,14 +131,16 @@ function LeftAdded({grant,refresh,open}:{grant:string;refresh:number;open:Open})
   </section>;
 }
 
-/** saved: goes up when an OTP of the frozen boxes saved somebody; kept: also when a form was opened and closed; onRefresh: the boxes are read again too. */
-export default function DriverMaster({grant,open,saved=0,kept=0,onRefresh}:{grant:string;open:Open;saved?:number;kept?:number;onRefresh?:()=>void}){
-  const [shown,setShown]=useState(false),[pressed,setPressed]=useState(0),refresh=pressed+saved;
+/** kept: goes up when the page is read again or a form was opened and closed; the frozen boxes and the drafts are read again then. */
+export default function DriverMaster({grant,open,kept=0}:{grant:string;open:Open;kept?:number}){
+  const [shown,setShown]=useState(false),[refresh,setRefresh]=useState(0),again=()=>setRefresh(value=>value+1);
   return <section className={'dm'+(shown?' on':'')} aria-label="Serial No. 1, Driver Master Details">
     <div className="dm-head">
       <button type="button" className="dm-open" aria-expanded={shown} onClick={()=>setShown(value=>!value)}><span className="dm-no">1</span><span className="dm-name"><b>Driver Master Details</b><small>Site-wise employees, where their data came from, and who left or was added</small></span><span className="dm-go">{shown?<>Close<ChevronUp aria-hidden="true"/></>:<>Open<ChevronDown aria-hidden="true"/></>}</span></button>
-      {shown&&<button type="button" className="dm-refresh" onClick={()=>{setPressed(value=>value+1);onRefresh?.();}}><RefreshCw aria-hidden="true"/>Refresh</button>}
+      {shown&&<button type="button" className="dm-refresh" onClick={again}><RefreshCw aria-hidden="true"/>Refresh</button>}
     </div>
-    {shown&&<div className="dm-body"><Sources grant={grant} refresh={refresh} open={open} kept={kept}/><LeftAdded grant={grant} refresh={refresh} open={open}/></div>}
+    {shown&&<div className="dm-body">
+      <PersonFormWaiting grant={grant} refresh={refresh+kept} open={open} onSaved={again} bank={<BankWaitingBox grant={grant} refresh={refresh+kept} onSaved={again}/>}/>
+      <Sources grant={grant} refresh={refresh} open={open} kept={kept}/><LeftAdded grant={grant} refresh={refresh} open={open}/></div>}
   </section>;
 }

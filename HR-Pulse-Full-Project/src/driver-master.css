@@ -1,5 +1,5 @@
 /* Serial No. 1 of HR Analytics (DriverMaster.tsx). Uses the colours of .dash (dashboard.css). */
-.dm{background:#fff;border:1px solid var(--dash-line);border-radius:18px;margin-bottom:16px;overflow:hidden;box-shadow:0 8px 22px -20px rgba(60,30,130,.55)}
+.dm{background:#fff;border:1px solid var(--dash-line);border-radius:18px;margin-bottom:16px;overflow:hidden;overflow:clip;box-shadow:0 8px 22px -20px rgba(60,30,130,.55)}
 .dm.on{border-color:var(--dash-brand)}
 .dm-head{display:flex;align-items:center;gap:10px;padding-right:14px;background:#f4effc}
 .dash .dm-open{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:13px 18px;border:0;background:none;text-align:left;color:var(--dash-ink)}

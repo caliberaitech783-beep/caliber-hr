@@ -5,6 +5,8 @@ import './otp-pin.css';
    updation form … make this both freezed means it should be not be hidden anytime … so that the HRs can see it clearly";
    shown Waiting-OTP-Frozen-Preview.html with five suggestions, "Yes, build it"). Both boxes stand at the top of the page,
    above Serial No. 1, and stay under the top bar while the page moves: full size at the top, one line each once scrolled.
+   The same day, seeing them live: "make it freezzed but inside driver master details". They stand at the top of Serial No. 1
+   while it is open, and stay as long as it is on the screen (a sticky block never leaves the box it is in).
    Plain <div>s (never <header>, <aside>, <nav>: the theme paints those). */
 
 export type OtpTile={key:string;label:string;short:string;n:number|null;tone?:string;pressed?:boolean;press:()=>void};
@@ -35,16 +37,17 @@ export function showBoxes(){
 }
 
 export default function OtpPin({children}:{children:ReactNode}){
-  const mark=useRef<HTMLDivElement>(null),pin=useRef<HTMLDivElement>(null);
-  /* The block is made small only after the page has moved by the height it loses, and that height is kept as its margin:
+  const mark=useRef<HTMLDivElement>(null),pin=useRef<HTMLDivElement>(null),gap=useRef<HTMLDivElement>(null);
+  /* The block is made small only after the page has moved by the height it loses, and that height is kept by the gap under it
+     (not by a margin: the block would then leave the screen that much before the end of Serial No. 1):
      the page below never jumps. The classes are set here, not by React, because both heights have to be measured. */
   useEffect(()=>{
-    const node=pin.current,at=mark.current,root=document.documentElement;if(!node||!at)return;
+    const node=pin.current,at=mark.current,rest=gap.current,root=document.documentElement;if(!node||!at||!rest)return;
     let full=0,small=0,width=0,bar=0;
     const fold=()=>{const on=full>small&&at.getBoundingClientRect().top-bar<small-full;
-      node.classList.toggle('small',on);node.style.marginBottom=on?full-small+'px':'';};
+      node.classList.toggle('small',on);rest.style.height=on?full-small+'px':'';};
     const measure=()=>{
-      bar=barHeight();width=node.offsetWidth;node.style.top=bar+'px';node.style.marginBottom='';
+      bar=barHeight();width=node.offsetWidth;node.style.top=bar+'px';rest.style.height='';
       node.classList.remove('small');full=node.offsetHeight;node.classList.add('small');small=node.offsetHeight;fold();
       // A step or a list brought to the top of the page stops under the boxes, not behind them.
       root.style.scrollPaddingTop=small?small+'px':'';
@@ -57,5 +60,5 @@ export default function OtpPin({children}:{children:ReactNode}){
     window.addEventListener('scroll',fold,{passive:true});window.addEventListener('resize',measure);
     return()=>{watch?.disconnect();words.disconnect();window.removeEventListener('scroll',fold);window.removeEventListener('resize',measure);root.style.scrollPaddingTop='';};
   },[]);
-  return <><div ref={mark} className="ow-mark"/><div ref={pin} className="ow-pin">{children}</div></>;
+  return <><div ref={mark} className="ow-mark"/><div ref={pin} className="ow-pin">{children}</div><div ref={gap}/></>;
 }
