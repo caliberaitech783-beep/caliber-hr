@@ -34,8 +34,8 @@ const lower = value => String(value ?? '').trim().toLowerCase();
 const DIRECTORS = SITE_STAFF_DIRECTORS.map(d => lower(d.username));
 export const isDirector = profile => DIRECTORS.includes(lower(profile?.actor));
 /* Logins that change User Access besides the Directors and the all-site admins, each on the owner's word (18 Dec 2026,
-   shown that his own login saw only "Your access": "Add my login"). Never their own access, never a Director's. */
-export const USER_ACCESS_NAMED_MANAGERS = Object.freeze(['stupal']);
+   shown that his own login saw only "Your access": "Add my login"; arjunkeshri and apurvakopulwar on 31 Dec 2026). Never their own access, never a Director's. */
+export const USER_ACCESS_NAMED_MANAGERS = Object.freeze(['stupal', 'arjunkeshri', 'apurvakopulwar']);
 /* A login given the Employee, PM or Driver Trainer type here never changes User Access, whatever Pulse gives it. */
 export const canManage = profile => isDirector(profile) || (!profile?.loginType || profile.loginType === 'hr') && (isAllSiteAdmin(profile) || USER_ACCESS_NAMED_MANAGERS.includes(lower(profile?.actor)));
 export const BULK_MAX = 50;
