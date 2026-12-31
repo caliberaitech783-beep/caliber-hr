@@ -5,8 +5,10 @@
    Employee Master › Bank Details and from HR Analytics › Serial No. 1. A name opens that employee's Bank accounts.
    Plain <div>s (never <header>, <aside>, <nav>: the theme paints those). */
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {Banknote,Eye,RefreshCw,Send,Trash2,Undo2,X} from 'lucide-react';
 import {api} from './api';
+import {OtpBox} from './OtpPin';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
 import BankAccounts from './BankAccounts';
 import BankOtp,{type OtpList} from './BankOtp';
@@ -44,9 +46,9 @@ const BankCell=({bank,account,ifsc,branch,small}:{bank:string;account:string;ifs
 const Name=({row,onOpen}:{row:{person:string;name:string;code:string;gone?:boolean};onOpen:(person:string)=>void})=><>{row.person?<button type="button" className="ba-link" aria-label={`Bank accounts of ${row.name}`} title="Open the bank accounts of this employee" onClick={()=>onOpen(row.person)}><b>{row.name}</b></button>:<b>{row.name}</b>}<small>{row.code}{row.gone?' · left':''}</small></>;
 
 /* ---- 1. The waiting list and the RHR's one OTP ---- */
-function WaitingTab({grant,onOpen,onSaved,again}:{grant:string;onOpen:(person:string)=>void;onSaved:()=>void;again:number}){
+function WaitingTab({grant,onOpen,onSaved,again,pick}:{pick:string;grant:string;onOpen:(person:string)=>void;onSaved:()=>void;again:number}){
   const [data,setData]=useState<Waiting>(),[error,setError]=useState(''),[said,setSaid]=useState(''),[lastRefused,setLastRefused]=useState<Saved['refused']>([]),[busy,setBusy]=useState('');
-  const [figure,setFigure]=useState(''),[site,setSite]=useState(''),[search,setSearch]=useState(''),[ticks,setTicks]=useState<Set<string>>(new Set()),[returning,setReturning]=useState<WaitRow>(),[why,setWhy]=useState(''),[limit,setLimit]=useState(PAGE);
+  const [figure,setFigure]=useState(pick),[site,setSite]=useState(''),[search,setSearch]=useState(''),[ticks,setTicks]=useState<Set<string>>(new Set()),[returning,setReturning]=useState<WaitRow>(),[why,setWhy]=useState(''),[limit,setLimit]=useState(PAGE);
   const passbook=usePassbook(grant,setError);
   const load=useCallback(async()=>{try{setData(await api<Waiting>(grant,'bank-accounts?waiting=1','GET',undefined,60000));}catch(problem){setError(words(problem,'The waiting list could not be read.'));}},[grant]);
   useEffect(()=>{void load();},[load,again]);
@@ -110,8 +112,8 @@ function WaitingTab({grant,onOpen,onSaved,again}:{grant:string;onOpen:(person:st
 const CHECK_SITES=columns([['site','Site'],['rhr','RHR'],['employees','Employees'],['ready','Bank ready'],['waiting','Change waiting for OTP'],['none','No bank on record'],['result','Result']]);
 const CHECK_PEOPLE=columns([['code','Employee ID'],['name','Employee'],['designation','Designation'],['site','Site'],['wrong','What is wrong'],['todo','What to do']]);
 const resultOf=(one:{waiting:number;none:number})=>one.waiting+one.none?`${n(one.waiting+one.none)} to finish`:'Ready for salary';
-function CheckTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>void;again:number}){
-  const [data,setData]=useState<Check>(),[error,setError]=useState(''),[site,setSite]=useState(''),[kind,setKind]=useState(''),[search,setSearch]=useState(''),[limit,setLimit]=useState(PAGE),[busy,setBusy]=useState(false);
+function CheckTab({grant,onOpen,again,start}:{start:string;grant:string;onOpen:(person:string)=>void;again:number}){
+  const [data,setData]=useState<Check>(),[error,setError]=useState(''),[site,setSite]=useState(''),[kind,setKind]=useState(start),[search,setSearch]=useState(''),[limit,setLimit]=useState(PAGE),[busy,setBusy]=useState(false);
   const load=useCallback(async()=>{setBusy(true);setError('');try{setData(await api<Check>(grant,'bank-accounts?check=1','GET',undefined,90000));}catch(problem){setError(words(problem,'The salary check could not be read.'));}finally{setBusy(false);}},[grant]);
   useEffect(()=>{void load();},[load,again]);
   useEffect(()=>setLimit(PAGE),[site,kind,search]);
@@ -148,7 +150,10 @@ function CheckTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>voi
 }
 
 /* ---- 3. Bank update report ---- */
-const STATUSES=['Updated',"Waiting for RHR's OTP",'OTP sent','Sent back or not saved','No bank on record','Changed outside'];
+/* Approved in the month the report is read in: what "Saved this month" of the frozen box opens. */
+export const THIS_MONTH='Updated this month';
+export const ofStatus=(row:{status:string;approvedAt:string},status:string,readAt:string)=>!status||row.status===status||(status===THIS_MONTH&&row.status==='Updated'&&row.approvedAt.slice(3,10)===readAt.slice(3,10));
+const STATUSES=['Updated',THIS_MONTH,"Waiting for RHR's OTP",'OTP sent','Sent back or not saved','No bank on record','Changed outside'];
 const REPORT_COLUMNS=columns([['code','Employee ID'],['name','Employee'],['site','Site'],['oldBank','Old bank'],['oldAccount','Old account no.'],['oldIfsc','Old IFSC'],['oldBranch','Old branch'],['newBank','New bank'],['newAccount','New account no.'],['newIfsc','New IFSC'],['newBranch','New branch'],['use','Use'],['reason','Reason'],['passbook','Passbook'],
   ['by','Entered by'],['at','Entered on'],['otpAt','OTP sent on'],['approvedBy','Approved by'],['approvedAt','Approved on'],['status','Status'],['note','Note'],['from','Salary goes to new bank from'],['pulse','In Salary Processing']]);
 export const reportLines=(rows:ReportRow[])=>rows.map(row=>Object.fromEntries(REPORT_COLUMNS.map(({key})=>[key,String(row[key as keyof ReportRow]??'')])));
@@ -159,7 +164,7 @@ const FIGURE_STATUS:Record<Figure,string[]>={entered:['Updated',"Waiting for RHR
 /* The two figures of more than one status, and the Employees figure, are choices of their own in the Status list. */
 const EVERYONE='everyone',GROUPS:[string,string][]=[['entered','Bank entered (all)'],['waiting','Waiting for RHR (all)'],[EVERYONE,'Every employee']];
 const choiceOf=(figure:Figure)=>FIGURE_STATUS[figure].length>1?figure:FIGURE_STATUS[figure][0];
-const statusFits=(choice:string,status:string)=>!choice||(FIGURE_STATUS[choice as Figure]||[choice]).includes(status);
+const statusFits=(row:ReportRow,choice:string,readAt:string)=>FIGURE_STATUS[choice as Figure]?.includes(row.status)??ofStatus(row,choice,readAt);
 type Staff={person:string;code:string;name:string;site:string;designation:string;accountNo:string};
 const STAFF_COLUMNS=columns([['code','Employee ID'],['name','Employee'],['site','Site'],['designation','Designation'],['accountNo','Account no. on record'],['update','Bank update']]);
 /** The figures of a site: employees, each counted once in a column however many changes they had. */
@@ -168,8 +173,8 @@ export function siteFigures(rows:ReportRow[]){
   const entered=of(...FIGURE_STATUS.entered),updated=of(...FIGURE_STATUS.updated);
   return {entered,updated,waiting:of(...FIGURE_STATUS.waiting),back:of(...FIGURE_STATUS.back),none:of(...FIGURE_STATUS.none),percent:entered?Math.round(updated/entered*100)+'%':'—'};
 }
-function ReportTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>void;again:number}){
-  const [data,setData]=useState<Report>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[from,setFrom]=useState(''),[to,setTo]=useState(''),[asked,setAsked]=useState({from:'',to:''}),[site,setSite]=useState(''),[status,setStatus]=useState(''),[search,setSearch]=useState(''),[limit,setLimit]=useState(PAGE);
+function ReportTab({grant,onOpen,again,pick}:{pick:string;grant:string;onOpen:(person:string)=>void;again:number}){
+  const [data,setData]=useState<Report>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[from,setFrom]=useState(''),[to,setTo]=useState(''),[asked,setAsked]=useState({from:'',to:''}),[site,setSite]=useState(''),[status,setStatus]=useState(pick),[search,setSearch]=useState(''),[limit,setLimit]=useState(PAGE);
   const passbook=usePassbook(grant,setError);
   const load=useCallback(async(dates:{from:string;to:string})=>{setBusy(true);setError('');
     try{const params=new URLSearchParams({report:'1'});if(dates.from)params.set('from',dates.from);if(dates.to)params.set('to',dates.to);setData(await api<Report>(grant,'bank-accounts?'+params,'GET',undefined,90000));setAsked(dates);}
@@ -187,7 +192,7 @@ function ReportTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>vo
   useEffect(()=>{void load(dates.current);},[load,again]);
   useEffect(()=>setLimit(PAGE),[site,status,search,asked]);
   const rows=data?.rows||[],bySite=useMemo(()=>{const map=new Map<string,ReportRow[]>();for(const row of rows)map.set(row.site,[...(map.get(row.site)||[]),row]);return map;},[rows]);
-  const list=useMemo(()=>rows.filter(row=>(!site||row.site===site)&&statusFits(status,row.status)&&matchesSmartSearch(search,row.code,row.name,row.site,row.oldBank,row.oldAccount,row.newBank,row.newAccount,row.newBranch,row.reason,row.by,row.approvedBy,row.note)),[rows,site,status,search]);
+  const list=useMemo(()=>rows.filter(row=>(!site||row.site===site)&&statusFits(row,status,data?.at||'')&&matchesSmartSearch(search,row.code,row.name,row.site,row.oldBank,row.oldAccount,row.newBank,row.newAccount,row.newBranch,row.reason,row.by,row.approvedBy,row.note)),[rows,site,status,search,data?.at]);
   const staffList=useMemo(()=>{
     const updates=new Map<string,Set<string>>();for(const row of rows)updates.set(row.code,(updates.get(row.code)||new Set()).add(row.status));
     return (staff||[]).map(one=>({...one,update:[...(updates.get(one.code)||[])].join(', ')||'No change entered'})).filter(one=>matchesSmartSearch(search,one.code,one.name,one.site,one.designation,one.accountNo,one.update));
@@ -239,7 +244,7 @@ function ReportTab({grant,onOpen,again}:{grant:string;onOpen:(person:string)=>vo
   </>;
 }
 
-export default function BankUpdates({grant,start='waiting',onClose}:{grant:string;start?:BankTab;onClose:(changed:boolean)=>void}){
+export default function BankUpdates({grant,start='waiting',pick='',onClose}:{grant:string;start?:BankTab;/** What the first tab opens on: a figure of the waiting list, a kind of the check, a status of the report. */pick?:string;onClose:(changed:boolean)=>void}){
   const [tab,setTab]=useState<BankTab>(start),[person,setPerson]=useState(''),[again,setAgain]=useState(0);
   const changed=useRef(false),close=useRef(onClose);close.current=onClose;
   useEffect(()=>{
@@ -253,18 +258,30 @@ export default function BankUpdates({grant,start='waiting',onClose}:{grant:strin
       <div className="ba-head"><Banknote aria-hidden="true"/><div><h2>Bank updates</h2><p>New bank accounts of all employees: one OTP from the RHR, the check before salary, and the report</p></div>
         <button type="button" className="ba-close" aria-label="Close bank updates" onClick={()=>onClose(changed.current)}><X aria-hidden="true"/></button></div>
       <div className="ba-tabs" role="tablist">{TABS.map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key} className={tab===key?'on':undefined} onClick={()=>setTab(key)}>{label}</button>)}</div>
-      <div className="ba-body">{tab==='waiting'?<WaitingTab grant={grant} again={again} onOpen={setPerson} onSaved={()=>{changed.current=true;}}/>:tab==='check'?<CheckTab grant={grant} again={again} onOpen={setPerson}/>:<ReportTab grant={grant} again={again} onOpen={setPerson}/>}</div>
+      <div className="ba-body">{tab==='waiting'?<WaitingTab pick={start==='waiting'?pick:''} grant={grant} again={again} onOpen={setPerson} onSaved={()=>{changed.current=true;}}/>:tab==='check'?<CheckTab start={start==='check'?pick:''} grant={grant} again={again} onOpen={setPerson}/>:<ReportTab pick={start==='report'?pick:''} grant={grant} again={again} onOpen={setPerson}/>}</div>
     </div>
   </div>
   {person&&<BankAccounts key={person} grant={grant} person={person} onClose={saved=>{setPerson('');if(saved)changed.current=true;setAgain(count=>count+1);}}/>}</>;
 }
 
-/** The line under Serial No. 1 of HR Analytics: how many wait, and the window. Drawn only for a login that may open it. */
-export function BankWaitingLine({grant,refresh,onSaved}:{grant:string;refresh:number;onSaved:()=>void}){
-  const [count,setCount]=useState<{all:number;sent:number;back:number}>(),[open,setOpen]=useState<BankTab|''>(''),[again,setAgain]=useState(0);
-  useEffect(()=>{let live=true;api<Waiting>(grant,'bank-accounts?waiting=1','GET',undefined,60000).then(out=>{if(live&&Array.isArray(out.rows))setCount({all:out.rows.length,sent:out.rows.filter(row=>row.state==='SENT').length,back:out.rows.filter(row=>row.state==='BACK'||row.note).length});},()=>{if(live)setCount(undefined);});return()=>{live=false;};},[grant,refresh,again]);
-  if(!count)return null;
-  return <div className="bw-line" role="group" aria-label="Bank accounts waiting for OTP"><Banknote aria-hidden="true"/><span><b>Bank accounts waiting for RHR's OTP: {n(count.all)}</b>{count.sent>0&&` · OTP sent: ${n(count.sent)}`}{count.back>0&&` · sent back or not saved: ${n(count.back)}`}</span>
-    <button type="button" onClick={()=>setOpen('waiting')}>Open waiting list</button><button type="button" onClick={()=>setOpen('check')}>Salary check</button><button type="button" onClick={()=>setOpen('report')}>Bank update report</button>
-    {open&&<BankUpdates grant={grant} start={open} onClose={changed=>{setOpen('');setAgain(now=>now+1);if(changed)onSaved();}}/>}</div>;
+/** The bank box, frozen at the top of HR Analytics beside the employee form's (OtpPin.tsx): its figures, and the window behind each.
+ *  Not drawn for a login that may not open it; a list that could not be read says so and stays. */
+export function BankWaitingBox({grant,refresh,onSaved}:{grant:string;refresh:number;onSaved:()=>void}){
+  const [rows,setRows]=useState<WaitRow[]|null>(null),[failed,setFailed]=useState(false),[more,setMore]=useState<{none:number;saved:number}|null>(null),[open,setOpen]=useState<{tab:BankTab;pick?:string}|null>(null),[again,setAgain]=useState(0);
+  useEffect(()=>{let live=true;
+    api<Waiting>(grant,'bank-accounts?waiting=1','GET',undefined,60000).then(out=>{if(!live||!Array.isArray(out?.rows))return;setRows(out.rows);setFailed(false);
+      // Heavier than the list, so read after it: the box does not wait for these two.
+      api<{none:number;saved:number}>(grant,'bank-accounts?figures=1','GET',undefined,90000).then(two=>{if(live&&typeof two?.none==='number')setMore(two);},()=>{});
+    },error=>{if(!live)return;const refused=(error as {status?:number}).status===403;setFailed(!refused);if(refused)setRows(null);});
+    return()=>{live=false;};},[grant,refresh,again]);
+  if(!rows&&!failed)return null;
+  const of=(key:string)=>(rows||[]).filter(FIGURES.find(one=>one[0]===key)![2]).length;
+  return <><OtpBox icon={<Banknote aria-hidden="true"/>} title="Bank accounts: waiting for OTP" sub="New bank accounts, not used for salary until the OTP of the RHR" total={rows?rows.length:null} failed={failed} onAgain={()=>setAgain(now=>now+1)} press={()=>setOpen({tab:'waiting'})}
+    tiles={[{key:'rhr',label:"Waiting for the RHR's OTP",short:'RHR',n:of('RHR'),press:()=>setOpen({tab:'waiting',pick:'RHR'})},
+      {key:'sent',label:'OTP sent, to be entered',short:'OTP sent',n:of('SENT'),tone:'hot',press:()=>setOpen({tab:'waiting',pick:'SENT'})},
+      {key:'back',label:'Sent back or not saved',short:'Sent back',n:of('BACK'),tone:'bad',press:()=>setOpen({tab:'waiting',pick:'BACK'})},
+      {key:'none',label:'No bank for salary, to be entered',short:'No bank',n:more?more.none:null,tone:'warn',press:()=>setOpen({tab:'check',pick:'none'})},
+      {key:'saved',label:'Saved in Employee Master this month',short:'Saved',n:more?more.saved:null,press:()=>setOpen({tab:'report',pick:THIS_MONTH})}]}
+    acts={<><button type="button" onClick={()=>setOpen({tab:'waiting'})}>Open the list</button><button type="button" className="ow-more" onClick={()=>setOpen({tab:'check'})}>Salary check</button><button type="button" className="ow-more" onClick={()=>setOpen({tab:'report'})}>Bank update report</button></>}/>
+    {open&&createPortal(<div className="dash"><BankUpdates grant={grant} start={open.tab} pick={open.pick} onClose={changed=>{setOpen(null);setAgain(now=>now+1);if(changed)onSaved();}}/></div>,document.body)}</>;
 }

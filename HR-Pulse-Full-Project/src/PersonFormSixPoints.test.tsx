@@ -1,7 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {Drill} from './Dashboard';
-import PersonFormWaiting from './PersonFormWaiting';
+import {SharedDrafts} from './PersonFormWaiting';
 
 /* 31 Dec 2026, six points of the employee form ("build this all 6 points"): the name and the date of joining with a reason,
    the final approval, a draft shared with its progress and a warning for the second person, honest ticks, an expired licence.
@@ -103,9 +103,9 @@ it('point 6: an expired licence is red and counted, and other details can still 
   await waitFor(()=>expect((within(form).getByRole('button',{name:'Send OTP to RHR'}) as HTMLButtonElement).disabled).toBe(false));
 });
 
-it('the drafts of the site are listed under Waiting for OTP with how far each is',async()=>{
+it('the drafts of the site are listed under Serial No. 1 with how far each is',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({max:0,minutes:60,rows:[],batches:[],shared:[{person:'p1',code:'CMLL90011',name:'SAMPLE DRIVER',designation:'TIPPER DRIVER',site:'Majri OB',by:'HR One',at:'31-12-2026, 10:15',filled:35,total:36,missing:['UAN']}]})));
-  const opened=vi.fn();render(<PersonFormWaiting grant={grant} refresh={0} open={opened} onSaved={()=>{}}/>);
+  const opened=vi.fn();render(<SharedDrafts grant={grant} refresh={0} open={opened}/>);
   await screen.findByText('Drafts saved, not sent yet: 1');expect(screen.getByText('35 of 36')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'SAMPLE DRIVER',hidden:true}));expect(opened).toHaveBeenCalledWith({k:'person',id:'p1'});
 });

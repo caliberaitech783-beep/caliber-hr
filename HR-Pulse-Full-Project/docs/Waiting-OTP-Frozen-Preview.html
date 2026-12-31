@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview: Waiting for OTP and Bank OTP, always in view</title>
+<style>
+:root{--brand:#522e90;--ink:#1f1830;--ink2:#6b6480;--line:#e9e3f1;--warn:#8a4b00;--warnbg:#ffedd1;--bad:#a3221b;--badbg:#fde3e1;--good:#0a7a45;--goodbg:#e3f6ea}
+*{box-sizing:border-box}html{scroll-padding-top:260px}
+body{margin:0;font:14px/1.45 "DM Sans","Segoe UI",system-ui,sans-serif;color:var(--ink);background:#f7f4fb}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:3px solid #b79be8;outline-offset:2px}
+.note{background:#1f1830;color:#fff;padding:9px 18px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.note button{border:1px solid #7d6ba6;background:transparent;color:#fff;border-radius:99px;padding:4px 12px;font-size:13px}.note button[aria-pressed=true]{background:#fff;color:#1f1830}
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr)}
+.menu{background:linear-gradient(#4a2785,#7a2a7d);color:#fff}.menu div{position:sticky;top:0;padding:18px 14px}.menu b{display:block;font-size:17px;margin-bottom:16px}.menu span{display:block;padding:8px 10px;border-radius:9px}.menu .on{background:rgba(255,255,255,.2);font-weight:700}
+.top{position:sticky;top:0;z-index:9;height:58px;background:#fff;border-bottom:1px solid #eee8f2;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+.page{padding:0 18px 60px}
+
+/* The frozen block */
+.pin{position:sticky;top:58px;z-index:8;background:#f7f4fb;padding:12px 0 10px;display:grid;gap:10px}
+.pin.small{padding:7px 0;gap:6px;box-shadow:0 12px 16px -14px rgba(40,20,90,.6)}
+.box{border:1px solid #e0a04a;background:#fffaf1;border-radius:14px;padding:10px 14px 13px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 11px}
+.head svg{width:19px;height:19px;flex:none}.head b{font-size:15.5px}.head small{color:var(--ink2);font-size:13px;flex:1 1 180px}
+.chip{border-radius:99px;padding:2px 10px;font-weight:700;font-size:13px;background:var(--warnbg);color:var(--warn);white-space:nowrap}.chip.good{background:var(--goodbg);color:var(--good)}.chip.bad{background:var(--badbg);color:var(--bad)}
+.act{border:1px solid #d5c7ee;background:#fff;color:#5b2d9c;font-weight:600;border-radius:9px;padding:6px 12px;white-space:nowrap}.act:hover{background:#f6f1ff}
+.act.go{background:var(--brand);border-color:var(--brand);color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:9px}
+.tiles button{text-align:left;background:#fff;border:1px solid #efdcb6;border-radius:10px;padding:8px 12px;color:var(--ink2);font-size:12.5px}
+.tiles button strong{display:block;font-size:21px;line-height:1.25;color:var(--ink);font-variant-numeric:tabular-nums}
+.tiles button:hover,.tiles button[aria-pressed=true]{border-color:#7842bf;box-shadow:inset 0 0 0 1px #7842bf;background:#f6f1ff}
+.tiles .warn strong{color:var(--warn)}.tiles .bad strong{color:var(--bad)}
+.tiles .hot{background:var(--warnbg);border-color:#e0a04a;color:var(--warn)}.tiles .hot strong{color:var(--warn)}
+.tiles .s{display:none}
+/* Scrolled: each box becomes one line, every figure still there */
+.small .box{padding:6px 12px;display:flex;align-items:center;gap:10px;border-radius:11px}
+.small .head{display:contents}.small .head small,.small .extra{display:none}
+.small .head b{font-size:14px;white-space:nowrap}.small .acts{order:3}
+.small .tiles{order:2;flex:1;display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.small .tiles button{padding:3px 9px;font-size:12.5px;border-radius:99px;white-space:nowrap}.small .tiles strong{display:inline;font-size:14px;margin-right:4px}
+.small .tiles .l{display:none}.small .tiles .s{display:inline}
+.small .act{padding:4px 11px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.fail{margin:8px 0 0;color:var(--bad)}.small .fail{margin:0;order:2;flex:1}
+
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:12px 0}.card h3{margin:0 0 10px;font-size:15.5px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th{font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--ink2);text-align:left;padding:8px;border-bottom:1px solid var(--line)}td{padding:9px 8px;border-bottom:1px solid #f1ecf7}td small{display:block;color:var(--ink2)}.num{text-align:right;font-variant-numeric:tabular-nums}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.old{color:var(--ink2);font-size:13px}
+.shade{position:fixed;inset:0;background:rgba(31,24,48,.5);z-index:20;display:grid;place-items:center;padding:16px}.shade[hidden]{display:none}
+.win{background:#fff;border-radius:16px;padding:16px 18px;width:min(960px,100%);max-height:88vh;overflow:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.tabs button{border:1px solid #d5cae8;background:#fff;border-radius:99px;padding:7px 14px;font-weight:600}.tabs button[aria-pressed=true]{background:var(--brand);color:#fff}
+@media(max-width:1180px){.small .tiles button{font-size:12px;padding:3px 7px}}
+@media(max-width:760px){.shell{grid-template-columns:1fr}.menu{display:none}.page{padding:0 10px 40px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .small .tiles{display:none}.small .box{justify-content:space-between}.small .head b{white-space:normal;flex:1}.top small{display:none}.small .acts .act{white-space:nowrap}}
+</style></head><body>
+<div class="note"><b>PREVIEW, sample figures and people.</b> Scroll down: both boxes stay on the screen.
+ <span>Show:</span><button data-state="normal" aria-pressed="true">Work waiting</button><button data-state="zero" aria-pressed="false">Nothing waiting</button><button data-state="fail" aria-pressed="false">Could not be read</button></div>
+<div class="shell"><div class="menu"><div><b>CALIBER HR</b><span class="on">HR Analytics</span><span>Task Management</span><span>Employee Master</span><span>Attendance</span><span>Payroll</span></div></div>
+<div><div class="top"><b>HR Analytics</b><small class="old">31 Dec 2026</small></div>
+<div class="page"><div id="mark"></div><div class="pin" id="pin"></div><div id="list"></div>
+<div class="card"><h3>1 · Driver Master Details</h3><p class="old">Serial No. 1 as today: table A, then Update progress Step 1. The two boxes are no longer in the middle of it; “Drafts saved, not sent yet: 10” stays under Step 1.</p>
+<div class="scroll"><table><thead><tr><th>Site</th><th class="num">Joined from software</th><th class="num">Excel import in HR</th><th class="num">100% complete</th><th class="num">Partly filled, approved</th><th class="num">Total</th></tr></thead><tbody id="sites"></tbody></table></div></div>
+<div class="card"><h3>Update progress · Step 1</h3><div class="scroll"><table><thead><tr><th>Rank</th><th>Site</th><th>Last action</th><th class="num">To update</th><th class="num">Completed</th><th class="num">Done %</th></tr></thead><tbody id="prog"></tbody></table></div></div>
+<div class="card"><b>▸ Drafts saved, not sent yet: 10</b> <span class="old">shared with everyone at the site who can edit the employee</span></div>
+<div class="card"><h3>3 · Biometric Live</h3><p class="old">As today.</p></div><div class="card"><h3>4 · License Compliance</h3><p class="old">As today.</p></div><div class="card" style="min-height:420px"><h3>Overview and the other tabs</h3><p class="old">As today. The two boxes are still in view here.</p></div>
+</div></div></div>
+<div class="shade" id="shade" hidden><div class="win" role="dialog" aria-modal="true" aria-label="Bank updates"><div class="bar"><h3 style="margin:0">Bank updates</h3><button class="act" id="close">Close</button></div><div class="tabs" id="tabs"></div><div id="tab"></div></div></div>
+<script>
+const $=s=>document.querySelector(s),SHIELD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',NOTE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/><path d="M6 12h.01M18 12h.01"/></svg>';
+let state='normal',shown=null;
+// [key, long words, short words, figure, tone]
+const FORM=[['site',"Waiting for the Site HR's OTP",'Site HR',49],['rhr',"Waiting for the RHR's OTP",'RHR',3],['sent','OTP sent, to be entered','OTP sent',2,'hot'],['back','Sent back with a reason','Sent back',1,'bad'],['fix','Correction required: details missing or changed','Correction',192,'warn']];
+const BANK=[['rhr',"Waiting for the RHR's OTP",'RHR',12],['sent','OTP sent, to be entered','OTP sent',4,'hot'],['back','Sent back or not saved','Sent back',1,'bad'],['none','No bank for salary, to be entered','No bank',38,'warn'],['done','Saved in Employee Master this month','Saved',27]];
+const PEOPLE=[['CMLL90001','Sample Person One','Dhoptala OB 2nd'],['CMLL90002','Sample Person Two','Majri OB'],['CMLL90003','Sample Person Three','Jayant OB'],['CMLL90004','Sample Person Four','Sasti OB']];
+const total=(rows,keys)=>rows.filter(r=>keys.includes(r[0])).reduce((a,r)=>a+(state==='zero'?0:r[3]),0);
+function box(id,icon,title,sub,rows,keys,acts){
+  const n=total(rows,keys),fail=state==='fail';
+  return `<div class="box" role="group" aria-label="${title}"><div class="head">${icon}<b>${title}</b><span class="chip ${fail?'bad':n?'':'good'}">${fail?'not read':n?n:'0 · nothing waiting'}</span><small>${sub}</small><div class="acts">${fail?'<button class="act go" data-state="normal">Read again</button>':acts}</div></div>`+
+   (fail?'<p class="fail" role="alert">The waiting list could not be read just now. The box stays here; press Read again.</p>':`<div class="tiles">${rows.map(r=>{const v=state==='zero'&&keys.includes(r[0])?0:r[3];return `<button data-box="${id}" data-key="${r[0]}" title="${r[1]}" aria-label="${v} ${r[1]}" aria-pressed="${shown===id+r[0]}" class="${v&&r[4]||''}"><strong>${v}</strong><span class="l">${r[1]}</span><span class="s">${r[2]}</span></button>`}).join('')}</div>`)+'</div>';
+}
+function draw(){
+  $('#pin').innerHTML=box('form',SHIELD,'Employee form: waiting for OTP','Changes of the employee form, not saved until the OTP of the RHR',FORM,['site','rhr','sent','back','fix'],`<button class="act" data-box="form" data-key="all">${shown&&shown.startsWith('form')?'Close the list':'Open the list'}</button>`)
+   +box('bank',NOTE,'Bank accounts: waiting for OTP','New bank accounts, not used for salary until the OTP of the RHR',BANK,['rhr','sent','back'],'<button class="act" data-box="bank" data-key="all">Open the list</button><button class="act extra" data-tab="check">Salary check</button><button class="act extra" data-tab="report">Bank update report</button>');
+  document.querySelectorAll('.note [data-state]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.state===state));
+  list();
+}
+function rowsOf(kind,label){return PEOPLE.map(p=>`<tr><td><input type="checkbox" aria-label="Tick ${p[1]}"></td><td>${p[1]}<small>${p[0]}</small></td><td>${p[2]}</td><td>${kind==='bank'?'Sample Bank · a/c …0000 → New Sample Bank · a/c …1111':'Bank name, UAN, Reference name'}</td><td><span class="chip">${label}</span></td></tr>`).join('');}
+function list(){
+  const open=shown&&shown.startsWith('form')&&state==='normal',key=open&&shown.slice(4),r=FORM.find(x=>x[0]===key);
+  $('#list').innerHTML=open?`<div class="card" id="open"><div class="bar"><b>Employee form: ${r?r[1]:'all waiting'}</b><span class="acts"><button class="act go">Send OTP for ticked</button><button class="act">Print/Export ▾</button></span></div><div class="scroll"><table><thead><tr><th></th><th>Employee</th><th>Site</th><th>What will change</th><th>Status</th></tr></thead><tbody>${rowsOf('form',r?r[2]:'Waiting')}</tbody></table></div><p class="old">4 sample lines. The list, ticks, OTP box and Send back work as today.</p></div>`:'';
+}
+function windowOpen(tab,key){
+  $('#shade').hidden=false;$('#tabs').innerHTML=[['waiting','Waiting list and OTP'],['check','Salary check'],['report','Bank update report']].map(t=>`<button data-tab="${t[0]}" aria-pressed="${t[0]===tab}">${t[1]}</button>`).join('');
+  const r=BANK.find(x=>x[0]===key);
+  $('#tab').innerHTML=tab==='waiting'?`<p><b>${r?r[1]:'All waiting'}</b></p><div class="scroll"><table><thead><tr><th></th><th>Employee</th><th>Site</th><th>Present bank → new bank</th><th>Status</th></tr></thead><tbody>${rowsOf('bank',r?r[2]:'RHR')}</tbody></table></div><p><button class="act go">Send one OTP to RHR for ticked</button></p>`:`<p>The ${tab==='check'?'Salary check':'Bank update report'} opens here, the same window as today${key==='none'?', at the employees with no bank':key==='done'?', at the accounts saved this month':''}.</p>`;
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b){if(e.target.id==='shade')$('#shade').hidden=true;return;}
+  if(b.dataset.state){state=b.dataset.state;shown=null;draw();size();}
+  else if(b.id==='close')$('#shade').hidden=true;
+  else if(b.dataset.tab)windowOpen(b.dataset.tab);
+  else if(b.dataset.box==='bank')windowOpen(b.dataset.key==='none'?'check':b.dataset.key==='done'?'report':'waiting',b.dataset.key);
+  else if(b.dataset.box==='form'){const id='form'+b.dataset.key;shown=shown===id||(b.dataset.key==='all'&&shown&&shown.startsWith('form'))?null:id;draw();if(shown)scrollTo(0,$('#mark').getBoundingClientRect().top+scrollY-58);}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#shade').hidden=true;});
+// The block shrinks only after the page has moved by the height it loses, so nothing jumps.
+let full=0,small=0;const pin=$('#pin');
+function size(){pin.classList.remove('small');pin.style.marginBottom='';full=pin.offsetHeight;pin.classList.add('small');small=pin.offsetHeight;pin.classList.remove('small');fold();}
+function fold(){const start=$('#mark').getBoundingClientRect().top+scrollY-58,on=scrollY>start+full-small;pin.classList.toggle('small',on);pin.style.marginBottom=on?full-small+'px':'';}
+const SITES=['Dhoptala OB 2nd','Dudhichua OB East','Dudhichua OB West','Gauri Pauni OB 2nd','Jayant OB','Majri OB','Sasti OB'];
+$('#sites').innerHTML=SITES.map((s,i)=>`<tr><td>${s}</td><td class="num">${5+i}</td><td class="num">${400-i*30}</td><td class="num">${60+i*9}</td><td class="num">${20+i*3}</td><td class="num">${485-i*17}</td></tr>`).join('');
+$('#prog').innerHTML=SITES.map((s,i)=>`<tr><td>${i+1}</td><td>${s}</td><td>today, ${11+i%4}:20</td><td class="num">${480-i*20}</td><td class="num">${150-i*15}</td><td class="num">${32-i*3}%</td></tr>`).join('');
+draw();size();addEventListener('scroll',fold,{passive:true});addEventListener('resize',size);
+</script></body></html>
