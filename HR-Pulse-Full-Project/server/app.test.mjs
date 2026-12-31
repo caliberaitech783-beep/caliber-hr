@@ -60,6 +60,7 @@ test('all asset import routes exist and require authentication', async () => {
 test('Aadhaar scan requires authentication before any paid request',async()=>{
  await withApi(()=>{throw Error('must not query');},async url=>{
   assert.equal((await fetch(url+'/api/aadhaar/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+  assert.equal((await fetch(url+'/api/documents/read',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
  });
 });
 

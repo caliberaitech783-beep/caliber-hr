@@ -180,7 +180,7 @@ export default function EmployeeDocumentViewer({codes,line,name,grant,documents,
   return <div className="edv-veil" onMouseDown={event=>{if(event.target===event.currentTarget)onClose();}}>
     <div className="edv-box" role="dialog" aria-modal="true" aria-label={`${title} document`}>
       <div className="edv-head">
-        <span className="edv-title"><b>{title}</b><small title={held?.file||current.file}>{name} · {held?.file||current.file}{current.scan?' · scan of the employee form':''}</small></span>
+        <span className="edv-title"><b>{title}</b><small title={held?.file||current.file}>{name} · {held?.file||current.file}{current.scan?' · uploaded in HR Pulse':''}</small></span>
         <span className="edv-tools" role="group" aria-label="Document tools">
           <button type="button" disabled={at<=0} onClick={()=>step(-1)}>‹ Previous</button>
           <span className="edv-count">{at+1} of {documents.length}</span>

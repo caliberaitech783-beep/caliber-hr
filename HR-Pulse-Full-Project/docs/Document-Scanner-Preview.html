@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Document Checklist: scan and auto-sort – preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 "DM Sans","Segoe UI",system-ui,Arial,sans-serif;color:#221a33;background:#f6f3fa}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #a82c82;outline-offset:2px}
+button:disabled{cursor:not-allowed;opacity:.5}
+.wrap{max-width:1220px;margin:0 auto;padding:18px}
+h1{font-size:23px;margin:0 0 4px;color:#3d1f7a}
+h2{font-size:18px;margin:28px 0 10px;color:#3d1f7a}
+.note{background:#fff8e1;border:1px solid #f0d58a;border-radius:10px;padding:10px 14px;margin:12px 0}
+.try{display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #e4dcf0;border-radius:12px;padding:10px 14px;margin-bottom:14px}
+.try label{display:flex;gap:6px;align-items:center}
+.seg{display:inline-flex;border:1px solid #d5c8ea;border-radius:10px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:8px 13px}
+.seg button.on{background:#522e90;color:#fff;font-weight:700}
+.plain{border:1px solid #d5c8ea;background:#fff;border-radius:10px;padding:8px 14px;font-weight:600;color:#3d1f7a}
+.main{border:0;background:#522e90;color:#fff;border-radius:10px;padding:9px 16px;font-weight:700}
+
+.box{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 14px 44px #2a134833;position:relative}
+.head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 22px;color:#fff;background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d)}
+.av{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:#ffffff33;border:1px solid #ffffff73;font-size:19px;font-weight:800}
+.who{flex:1;min-width:200px}.who b{font-size:21px;display:block;line-height:1.2}
+.tag{display:inline-block;background:#dff3e6;color:#17703a;border-radius:99px;padding:1px 9px;font-size:11.5px;font-weight:700;margin-left:6px}
+.body{display:grid;grid-template-columns:250px minmax(0,1fr)}
+.side{padding:10px;background:#fbf9fe;border-right:1px solid #ece6f5}
+.side div{display:flex;gap:9px;padding:9px 10px;border-radius:10px;color:#3a3150}
+.side div.on{background:#522e90;color:#fff;font-weight:700}
+.side span{flex:1}.side small{color:#6b6280}.side .on small{color:#e6dcf7}
+.pane{padding:16px 22px;min-width:0;min-height:470px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.top h3{margin:0;font-size:17px;color:#3d1f7a}
+.meter{flex:1;min-width:90px;max-width:230px;height:8px;border-radius:9px;background:#ece6f5;overflow:hidden}
+.meter i{display:block;height:100%;background:#2e9e5b;transition:width .4s}
+.right{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.lines{display:grid;grid-template-columns:1fr 1fr;column-gap:26px;margin:0}
+.lines>div{display:grid;grid-template-columns:42% 58%;padding:9px 0;border-bottom:1px solid #f0ebf7;align-items:baseline}
+.lines dt{color:#5f5675;font-size:12.5px;font-weight:600}.lines dd{margin:0}
+.blank{color:#9a5c12}
+.doc{border:0;background:none;padding:0;text-align:left;color:#3d1f7a;font-weight:600;text-decoration:underline}
+.doc+small{display:block;color:#6b6280}
+.fresh{background:#eefaf2}
+.ok{background:#e6f6ec;border:1px solid #a9dcbb;color:#14572e;border-radius:10px;padding:10px 14px;margin-bottom:12px}
+.bad{background:#fdecec;border:1px solid #efb3b3;color:#8d1f1f;border-radius:10px;padding:10px 14px;margin:10px 0}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.way{border:1px solid #ddd3ec;border-radius:14px;padding:16px}
+.way h4{margin:0 0 6px;font-size:16px;color:#3d1f7a}.way p{margin:6px 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#2e9e5b;margin-right:6px}.dot.off{background:#d33}
+.opts{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;margin:10px 0}
+.opts select{border:1px solid #cfc2e4;border-radius:8px;padding:7px;background:#fff;min-width:0;width:100%}
+.busy{text-align:center;padding:70px 10px}
+.busy .meter{max-width:420px;margin:16px auto;height:12px}
+
+.sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.chip{border-radius:99px;padding:4px 12px;font-weight:600;background:#e6f6ec;color:#14572e}
+.chip.o{background:#fff1dc;color:#8a4b00}.chip.r{background:#fdecec;color:#8d1f1f}.chip.g{background:#eeeaf3;color:#4b4360}
+.grp{border:1px solid #ddd3ec;border-left:5px solid #2e9e5b;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.grp.o{border-left-color:#e08a1e;background:#fffaf2}.grp.r{border-left-color:#d33;background:#fff7f7}.grp.g{border-left-color:#aaa;background:#faf9fc}
+.grp h4{margin:0 0 2px;font-size:15px}.grp p{margin:0 0 8px;color:#5f5675}
+.pages{display:flex;gap:14px;flex-wrap:wrap}
+.pg{width:196px}
+.pg select{width:100%;border:1px solid #cfc2e4;border-radius:8px;padding:6px;background:#fff;margin-top:6px}
+.pg .row{display:flex;justify-content:space-between;align-items:center;margin-top:4px;color:#5f5675;font-size:12.5px}
+.pg .row button{border:0;background:none;color:#522e90;font-weight:600;padding:3px 0;text-decoration:underline}
+.th{height:128px;border:1px solid #d9d0e6;border-radius:8px;background:#efebf5;display:grid;place-items:center;overflow:hidden;width:100%;padding:0}
+.paper{width:158px;height:100px;background:#fff;border-radius:6px;box-shadow:0 1px 5px #0003;padding:8px;font-size:9px;line-height:1.35;text-align:left;color:#222;transition:transform .25s;overflow:hidden;position:relative}
+.paper b{display:block;font-size:9.5px;border-bottom:2px solid var(--c);margin-bottom:4px;padding-bottom:2px}
+.paper::after{content:"SAMPLE";position:absolute;right:6px;bottom:3px;color:#0002;font-weight:800;font-size:15px}
+.paper.tall{width:86px;height:116px;font-size:7px}.paper.tall b{font-size:7.5px}.paper.tall::after{font-size:11px}
+.paper.faded{color:#d9d6d0;background:#fbfaf6}.paper.faded b{border-color:#eee}
+.foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid #ece6f5;padding-top:12px;margin-top:6px}
+.foot span{flex:1;min-width:200px;color:#5f5675}
+.veil{position:absolute;inset:0;background:#170c2ccc;display:grid;place-items:center;padding:20px;z-index:3}
+.see{background:#fff;border-radius:14px;padding:18px;width:min(640px,100%);max-height:100%;overflow:auto}
+.see .big{background:#efebf5;border-radius:10px;padding:24px;display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin:12px 0}
+.see .paper{zoom:1.7}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e4dcf0}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #eee8f6;vertical-align:top}th{background:#f4effa;color:#4a3d66}
+@media(max-width:860px){.body,.two,.lines{grid-template-columns:1fr}.side{display:none}.pane{padding:14px}.pg{width:calc(50% - 7px)}.right{margin-left:0}.paper:not(.tall){width:130px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Document Checklist: scan many papers, saved by document name</h1>
+<div>Employee Master › View details › Document Checklist. A clickable sample.</div>
+<div class="note"><b>Sample only.</b> The employee and papers are made up. Nothing is scanned, read or saved, and nothing is built in HR Pulse yet.</div>
+
+<div class="try">
+  <b>Show</b>
+  <span class="seg" role="group" aria-label="Build step"><button data-do="stage" data-v="1">Step 1: Upload and auto-sort</button><button data-do="stage" data-v="2">Step 2: With the Scan button</button></span>
+  <label id="offbox"><input type="checkbox" id="off"> Try: scanner not connected</label>
+  <button class="plain" data-do="reset">Start again</button>
+</div>
+
+<div class="box" id="box"></div>
+
+<h2>What this sample suggests</h2>
+<table>
+<thead><tr><th>#</th><th>Point</th><th>Suggested answer</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Is it saved by itself?</td><td>HR Pulse sorts the pages by itself. HR looks once and presses <b>Save all</b>.</td></tr>
+<tr><td>2</td><td>Another person's paper</td><td>If the name does not match the employee, the page is marked red. It is saved only when HR ticks that it is the same person.</td></tr>
+<tr><td>3</td><td>Unclear page</td><td>It stays under <b>Not recognised</b>. HR chooses the name or leaves it out. It is never guessed.</td></tr>
+<tr><td>4</td><td>Document already on record</td><td>The new scan replaces it. The old one is kept in the records.</td></tr>
+<tr><td>5</td><td>OTP</td><td>None for the pictures. Details filled from a paper wait for the usual Site HR and RHR OTPs. A first licence entry needs no OTP, as today.</td></tr>
+<tr><td>6</td><td>Filling the boxes <b>(your answer)</b></td><td>Blank Aadhaar, PAN and licence boxes are filled. If the record says something different, HR chooses. Bank details are always typed by HR.</td></tr>
+<tr><td>7</td><td>Who reads the pages</td><td>Google Gemini, as for the Aadhaar and licence today. It has a small cost, and the pages go to Google.</td></tr>
+<tr><td>8</td><td>A site with no scanner</td><td>Uses <b>Choose files</b>: a scanned PDF or phone photos.</td></tr>
+<tr><td>9</td><td>Who can scan</td><td>Logins with Edit on Employee Master, for employees of their own sites.</td></tr>
+</tbody></table>
+
+<h2>Good to know</h2>
+<table><tbody>
+<tr><td><b>Passbook</b></td><td>It cannot go through a feeder scanner. Use a photocopy, a cancelled cheque or a phone photo.</td></tr>
+<tr><td><b>Candidate photo</b></td><td>It must be a JPG or PNG picture. It is added with Choose files, not from the scanned pile.</td></tr>
+<tr><td><b>Scan button (step 2)</b></td><td>Needs a new version of the MIS scanner program, installed once on each HR computer. Two-sided and colour scanning must be tested on the real Brother or Canon scanner.</td></tr>
+<tr><td><b>New lines</b></td><td>PAN, ESIC, police verification and previous employment are added to the list. They are not in it for many employees today.</td></tr>
+<tr><td><b>Masked Aadhaar</b></td><td>If the card hides the first 8 digits, the number is not filled. HR types it. (This sample hides numbers only because they are made up.)</td></tr>
+<tr><td><b>Name</b></td><td>The employee's name is never changed from a paper.</td></tr>
+</tbody></table>
+</div>
+
+<script>
+const NAMES=['Aadhaar (masked display)','Address proof','Bank proof / cancelled cheque','Candidate photo','Driving licence','Driving licence check consent','Education certificates','ESIC details','Medical fitness certificate','Operator competency certificate','PAN','Police verification','Previous employment / experience proof','Self declaration form','UAN / PF details','VTC certificate'];
+const LEFT='Leave out',UNKNOWN='';
+const ME='RAMESH KUMAR SAHU';
+const P=(title,color,lines,extra={})=>({title,color,lines,...extra});
+const PILE=[
+ {name:NAMES[0],side:'Front',paper:P('GOVERNMENT OF INDIA','#e08a1e',[ME,'DOB: 14/06/1988','XXXX XXXX 0000'])},
+ {name:NAMES[0],side:'Back',paper:P('AADHAAR','#e08a1e',['Address: Ward 4,','Sample Village, MP','XXXX XXXX 0000'])},
+ {name:'PAN',side:'Front',paper:P('INCOME TAX DEPARTMENT','#2a6fb5',[ME,'Permanent Account','ABCPX****K'])},
+ {name:'Driving licence',side:'Front',paper:P('DRIVING LICENCE','#7a4db8',[ME,'DL No. MP00 SAMPLE','Valid till 09-08-2029'])},
+ {name:'Driving licence',side:'Back',paper:P('Class of vehicle','#7a4db8',['HMV  ·  TRANS','LMV'])},
+ {name:NAMES[2],side:'Page 1',paper:P('SAMPLE BANK PASSBOOK','#17703a',[ME,'A/C No. XXXXXX0000','IFSC: SAMP0000000'])},
+ {name:'Education certificates',side:'Page 1',paper:P('STATEMENT OF MARKS','#a82c82',[ME,'Class X','Board of Secondary Education'],{tall:1})},
+ {name:'VTC certificate',side:'Page 1',paper:P('VOCATIONAL TRAINING','#0d7f86',[ME,'Certificate','Valid upto 30-09-2027'],{tall:1})},
+ {name:UNKNOWN,side:'Page 1',paper:P('- - - - - - -','#ccc',['too light to read','- - - - - - - -','- - - -'],{tall:1,faded:1})},
+ {name:'PAN',side:'Front',other:'SURESH PATEL',paper:P('INCOME TAX DEPARTMENT','#2a6fb5',['SURESH PATEL','Permanent Account','AAAPX****B'])},
+ {name:LEFT,side:'Empty back side',blankPage:1,paper:P('','#fff',[],{tall:1})}
+];
+const oldBank={file:'Old passbook photocopy',at:'29 Dec 2026, 11:20 am',pages:[{side:'Page 1',paper:P('SAMPLE BANK PASSBOOK','#17703a',[ME,'(older photocopy)'])}],before:0};
+let s,timer;
+function fresh(stage){clearInterval(timer);s={stage,view:'list',saved:{[NAMES[2]]:oldBank},pages:[],src:'',see:null,done:'',n:0};}
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const paper=(p,turn=0)=>`<div class="paper ${p.tall?'tall':''} ${p.faded?'faded':''}" style="--c:${p.color};transform:rotate(${turn}deg)">${p.title?`<b>${esc(p.title)}</b>`:''}${p.lines.map(esc).join('<br>')}</div>`;
+const off=()=>document.getElementById('off').checked;
+const wrong=p=>p.other&&!p.same&&p.name!==LEFT;
+const count=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+
+function list(){
+ const filled=NAMES.filter(n=>s.saved[n]).length;
+ return `${s.done?`<div class="ok" role="status">${esc(s.done)}</div>`:''}
+ <div class="top"><h3>Document Checklist</h3><span class="meter"><i style="width:${filled/NAMES.length*100}%"></i></span><span>${filled} of ${NAMES.length} filled</span>
+ <span class="right"><button class="main" data-do="open">${s.stage===2?'Scan documents':'Upload documents'}</button></span></div>
+ <dl class="lines">${NAMES.map(n=>{const d=s.saved[n];return `<div class="${d&&d.fresh?'fresh':''}"><dt>${esc(n)}</dt><dd>${d?`<button class="doc" data-do="see" data-v="${esc(n)}">${esc(d.file)}</button><small>${count(d.pages.length,'page')} · ${esc(d.at)}${d.before?' · replaced the earlier one':''}</small>`:'<span class="blank">— not filled</span>'}</dd></div>`;}).join('')}</dl>`;
+}
+function source(){
+ const scan=s.stage===2?`<div class="way"><h4>Scan from the scanner</h4>
+ ${off()?`<div class="bad"><span class="dot off"></span><b>No scanner found.</b> Switch the scanner on and check its USB cable. You can still use Choose files.</div>
+ <button class="plain" data-do="again">Look again</button>`:
+ `<p><span class="dot"></span><b>Scanner ready</b></p>
+ <div class="opts"><label for="dev">Scanner</label><select id="dev"><option>Brother ADS-3100</option><option>Canon DR-C225II</option></select>
+ <label for="sides">Sides</label><select id="sides"><option>Both sides</option><option>One side</option></select>
+ <label for="col">Colour</label><select id="col"><option>Colour</option><option>Black and white</option></select></div>
+ <p>Put all papers of <b>${ME}</b> in the feeder, up to 40 sheets.</p><button class="main" data-do="run" data-v="scan">Start scan</button>`}</div>`:'';
+ return `<div class="top"><h3>Add documents of ${ME}</h3><span class="right"><button class="plain" data-do="back">Back to the checklist</button></span></div>
+ <div class="${s.stage===2?'two':''}">${scan}<div class="way"><h4>Choose files</h4><p>One scanned PDF with all the papers, or many photos together.</p><p>PDF, JPG or PNG.</p>
+ <button class="${s.stage===2?'plain':'main'}" data-do="run" data-v="file">Choose files</button><p><small>In this sample, no file is asked. A made-up pile is used.</small></p></div></div>`;
+}
+function busy(){
+ const total=PILE.length,scan=s.src==='scan',first=scan&&s.n<total,n=first?s.n:(scan?s.n-total:s.n);
+ return `<div class="busy" role="status"><h3>${first?'Scanning':'Reading and sorting'}</h3><p>Page ${Math.min(n+1,total)} of ${total}</p><span class="meter" style="display:block"><i style="width:${n/total*100}%"></i></span><p>${first?'Keep this window open.':'Each page is matched to a document name.'}</p><button class="plain" data-do="back">Cancel</button></div>`;
+}
+function page(p){
+ const i=s.pages.indexOf(p);
+ return `<div class="pg"><div class="th">${paper(p.paper,p.turn||0)}</div>
+ <select data-page="${i}" aria-label="Document name of page ${i+1}">${p.name===UNKNOWN?'<option value="">Choose the document…</option>':''}${NAMES.filter(n=>n!=='Candidate photo').concat(LEFT).map(n=>`<option ${n===p.name?'selected':''}>${esc(n)}</option>`).join('')}</select>
+ <div class="row"><span>Sheet page ${i+1} · ${esc(p.side)}</span><button data-do="turn" data-v="${i}" aria-label="Rotate page ${i+1}">Rotate</button></div>
+ ${p.other&&p.name!==LEFT?`<label class="row" style="justify-content:flex-start;gap:6px"><input type="checkbox" data-same="${i}" ${p.same?'checked':''}> It is the same person</label>`:''}</div>`;
+}
+function check(){
+ const good=s.pages.filter(p=>p.name&&p.name!==LEFT&&!wrong(p)),un=s.pages.filter(p=>p.name===UNKNOWN),bad=s.pages.filter(wrong),out=s.pages.filter(p=>p.name===LEFT);
+ const docs=[...new Set(good.map(p=>p.name))].sort((a,b)=>NAMES.indexOf(a)-NAMES.indexOf(b));
+ const grp=(c,t,sub,ps)=>`<div class="grp ${c}"><h4>${esc(t)}</h4><p>${sub}</p><div class="pages">${ps.map(page).join('')}</div></div>`;
+ const wait=un.length+bad.length;
+ return `<div class="top"><h3>Check before saving</h3><span>${count(s.pages.length,'page')} of ${ME}</span></div>
+ <div class="sum"><span class="chip">${count(docs.length,'document')} ready</span>${un.length?`<span class="chip o">${un.length} not recognised</span>`:''}${bad.length?`<span class="chip r">${bad.length} other name</span>`:''}${out.length?`<span class="chip g">${out.length} left out</span>`:''}</div>
+ ${bad.length?grp('r','Another name on the paper',`The paper says <b>${esc(bad[0].other)}</b>, but this employee is <b>${ME}</b>. Choose “Leave out”, or tick that it is the same person.`,bad):''}
+ ${un.length?grp('o','Not recognised','HR Pulse could not read this page. Choose its document name, or choose “Leave out”.',un):''}
+ ${docs.map(n=>grp('',n,`${count(good.filter(p=>p.name===n).length,'page')}, saved together.${s.saved[n]?' <b>Already on record: this will replace it. The old one is kept.</b>':''}`,good.filter(p=>p.name===n))).join('')}
+ ${out.length?grp('g','Left out','These pages are not saved.',out):''}
+ <div class="foot"><span>${wait?`${count(wait,'page')} above still ${wait===1?'needs':'need'} your answer.`:docs.length?'Everything is answered. You can save.':'There is nothing to save.'}</span><button class="plain" data-do="back">Cancel</button><button class="main" data-do="save" ${wait||!docs.length?'disabled':''}>Save all (${count(docs.length,'document')})</button></div>`;
+}
+/* what the papers say, against what is on record (sample) */
+const AADHAAR=NAMES[0],DL='Driving licence';
+const READ=[
+ {k:'father',box:"Father's name",from:AADHAAR,now:'',got:'MOHAN SAHU'},
+ {k:'dob',box:'Date of birth',from:AADHAAR,now:'14-06-1986',got:'14-06-1988'},
+ {k:'uid',box:'Aadhaar number',from:AADHAAR,now:'',got:'XXXX XXXX 0000'},
+ {k:'addr',box:'Village / Address',from:AADHAAR,now:'Ward 4, Sample Village',got:'Ward 4, Sample Village'},
+ {k:'pin',box:'PIN code',from:AADHAAR,now:'',got:'000000'},
+ {k:'pan',box:'PAN',from:'PAN',now:'',got:'ABCPX****K'},
+ {k:'dl',box:'DL number',from:DL,now:'',got:'MP00 SAMPLE',lic:1},
+ {k:'dlto',box:'DL valid upto',from:DL,now:'',got:'09-08-2029',lic:1}
+];
+const rows=()=>READ.filter(d=>s.saved[d.from]&&s.saved[d.from].fresh);
+const pick=d=>s.pick[d.k]===undefined?!d.now:s.pick[d.k];
+function details(){
+ const rs=rows(),use=rs.filter(d=>d.now!==d.got&&pick(d)),open=rs.filter(d=>d.now&&d.now!==d.got&&s.pick[d.k]===undefined);
+ const cell=d=>{
+  if(d.now===d.got)return 'Same. Nothing to do.';
+  if(!d.now)return `<label><input type="checkbox" data-fill="${d.k}" ${pick(d)?'checked':''}> Fill this box</label>`;
+  return `<b style="color:#8a4b00">Different. Choose one:</b><br><label><input type="radio" name="${d.k}" data-pick="${d.k}" value="old" ${s.pick[d.k]===false?'checked':''}> Keep ${esc(d.now)}</label><br><label><input type="radio" name="${d.k}" data-pick="${d.k}" value="new" ${s.pick[d.k]?'checked':''}> Use ${esc(d.got)}</label>`;
+ };
+ return `<div class="ok" role="status">${esc(s.done)}</div><div class="top"><h3>Details read from the papers</h3></div><p>Compare each one with the paper before you save it.</p>
+ <div style="overflow-x:auto"><table><thead><tr><th>Box</th><th>On record</th><th>On the paper</th><th>What to do</th></tr></thead><tbody>${rs.map(d=>`<tr><td><b>${esc(d.box)}</b><br><small>from ${esc(d.from)}</small></td><td>${d.now?esc(d.now):'<span class="blank">— blank</span>'}</td><td>${esc(d.got)}</td><td>${cell(d)}</td></tr>`).join('')}
+ ${s.saved[NAMES[2]].fresh?'<tr><td><b>Bank details</b></td><td colspan="3">Not filled from the paper. HR types the account number and IFSC.</td></tr>':''}</tbody></table></div>
+ <p><b>What happens next:</b> the ticked boxes go into the draft of this employee’s form in HR Analytics. HR completes the form there and sends it for the usual Site HR and RHR OTPs. A first driving licence entry is saved at once, without OTP.</p>
+ <div class="foot"><span>${open.length?'Choose which date of birth is right.':count(use.length,'detail')+' chosen.'}</span><button class="plain" data-do="skip">Save no details</button><button class="main" data-do="fill" ${open.length||!use.length?'disabled':''}>Save these details</button></div>`;
+}
+function fill(){
+ const use=rows().filter(d=>d.now!==d.got&&pick(d)),lic=use.filter(d=>d.lic).length,n=use.length-lic;
+ s.done+=(n?` ${count(n,'detail')} put in the draft, waiting to be completed and sent for OTP.`:'')+(lic?' Driving licence saved (first entry).':'');s.view='list';
+}
+function see(){
+ const d=s.saved[s.see];
+ return `<div class="veil"><div class="see" role="dialog" aria-modal="true" aria-label="${esc(s.see)}"><div class="top"><h3>${esc(s.see)}</h3><span class="right"><button class="main" data-do="shut" id="shut">Close document</button></span></div>
+ <div>${esc(d.file)} · ${esc(d.at)}</div><div class="big">${d.pages.map(p=>paper(p.paper,p.turn||0)).join('')}</div>${d.before?'<div>An earlier copy is kept in the records.</div>':''}</div></div>`;
+}
+function draw(){
+ document.querySelectorAll('[data-do=stage]').forEach(b=>{const on=+b.dataset.v===s.stage;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});
+ document.getElementById('offbox').style.display=s.stage===2?'':'none';
+ const filled=NAMES.filter(n=>s.saved[n]).length;
+ const side=[['Joining & Personal Details','19 / 32'],['Job & Posting Details','11 / 25'],['Salary Details','4 / 12'],['Bank Details','7 / 11'],['Statutory & Licence','11 / 17'],['Educational Details','1 / 5'],['Family Details','1 / 10'],['Previous Work Experience','0 / 6'],['Document Checklist',`${filled} / ${NAMES.length}`],['Assets','']];
+ document.getElementById('box').innerHTML=`<div class="head"><span class="av">RS</span><div class="who"><b>${ME}</b>CMLL00000 · VOLVO DRIVER · Sample site <span class="tag">ACTIVE</span></div></div>
+ <div class="body"><div class="side">${side.map(([n,c],i)=>`<div class="${i===8?'on':''}"><span>${i+1}. ${esc(n)}</span><small>${c}</small></div>`).join('')}</div><div class="pane">${{list,source,busy,check,details}[s.view]()}</div></div>${s.see?see():''}`;
+ if(s.see)document.getElementById('shut').focus();
+}
+function run(src){
+ s.src=src;s.view='busy';s.n=0;s.done='';draw();
+ const end=PILE.length*(src==='scan'?2:1);
+ timer=setInterval(()=>{s.n++;if(s.n>=end){clearInterval(timer);s.pages=PILE.map(p=>({...p}));s.view='check';}draw();},170);
+}
+function save(){
+ const good=s.pages.filter(p=>p.name&&p.name!==LEFT),names=[...new Set(good.map(p=>p.name))];
+ Object.values(s.saved).forEach(d=>d.fresh=0);
+ for(const n of names)s.saved[n]={file:n.replace(/ \(.*| \/.*/,'')+' scan',at:'just now, by you',pages:good.filter(p=>p.name===n),before:s.saved[n]?1:0,fresh:1};
+ s.pick={};s.view=rows().length?'details':'list';s.done=`${count(names.length,'document')} saved, each on its own line.`;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-do]');if(!b)return;const v=b.dataset.v;
+ switch(b.dataset.do){
+  case'stage':fresh(+v);break;case'reset':document.getElementById('off').checked=false;fresh(s.stage);break;
+  case'open':s.view='source';s.done='';break;case'back':clearInterval(timer);s.view='list';break;
+  case'again':break;case'run':return run(v);case'turn':{const p=s.pages[+v];p.turn=(p.turn||0)+90;break;}
+  case'save':save();break;case'skip':s.view='list';break;case'fill':fill();break;case'see':s.see=v;break;case'shut':s.see=null;break;
+ }draw();
+});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.id==='off'&&s.view!=='busy')draw();
+ if(t.dataset.page!==undefined){s.pages[+t.dataset.page].name=t.value;draw();}
+ if(t.dataset.fill){const lic=READ.find(d=>d.k===t.dataset.fill).lic;for(const d of READ)if(d.k===t.dataset.fill||(lic&&d.lic))s.pick[d.k]=t.checked;draw();}
+ if(t.dataset.pick){s.pick[t.dataset.pick]=t.value==='new';draw();}
+ if(t.dataset.same!==undefined){s.pages[+t.dataset.same].same=t.checked;draw();}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&s.see){s.see=null;draw();}});
+fresh(2);draw();
+</script>
+</body>
+</html>

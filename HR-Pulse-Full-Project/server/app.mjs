@@ -3,6 +3,7 @@ import {PULSE_SALARY_ROUTE,PULSE_SALARY_METHODS} from './pulse-salary.mjs';
 import { problem } from './service.mjs';
 import {sendMail} from './mail.mjs';
 import {createAadhaarReader} from './aadhaar-ocr.mjs';
+import {createDocumentReader} from './document-reader.mjs';
 import {workflowChatIds} from './telegram.mjs';
 import {gzip} from 'node:zlib';
 import {recordRead} from './read-times.mjs';
@@ -17,7 +18,7 @@ async function body(req,limit=2_000_000) {
   try { const value=JSON.parse(Buffer.concat(chunks).toString()); if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(); return value; }
   catch { throw problem('A valid JSON object is required'); }
 }
-export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), release='2026-10-22-modules-v1', startupChecks, behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
+export function createApi({ query, service, authenticate=async()=>null, allowedOrigin='https://hrpulse.cmll.in', readAadhaar=createAadhaarReader(), readDocuments=createDocumentReader(), release='2026-10-22-modules-v1', startupChecks, behindAzure=Boolean(process.env.WEBSITE_SITE_NAME) }) {
   // Audit Trail (audit-context.mjs): every request runs with its own context, so each audit line it writes carries the
   // login and the system (IP, browser, device) it came from.
   return createServer((req,res)=>auditRun(requestContext(req,String(req.url||'').split('?')[0]),()=>handle(req,res)));
@@ -275,7 +276,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!registerScans&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!separationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!leaveHandover&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/candidate-block'&&path!=='/api/person-form'&&path!=='/api/person-scans'&&path!=='/api/bank-accounts'&&!simple[path]&&!['/api/salary-reconciliation','/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!registerScans&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!separationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!leaveHandover&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/candidate-block'&&path!=='/api/person-form'&&path!=='/api/person-scans'&&path!=='/api/bank-accounts'&&!simple[path]&&!['/api/salary-reconciliation','/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/documents/read','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const signedIn=token&&await authenticate(token);
       if(!signedIn)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -290,6 +291,11 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       if(path==='/api/aadhaar/scan'){
         if(req.method!=='POST')throw problem('Method not allowed',405);
         return send(200,await readAadhaar(profile,await body(req)));
+      }
+      // Document Checklist › Upload documents (document-reader.mjs): what each page is. Nothing is saved by it.
+      if(path==='/api/documents/read'){
+        if(req.method!=='POST')throw problem('Method not allowed',405);
+        return send(200,await readDocuments(profile,await body(req,6_000_000)));
       }
       if(path==='/api/employee-code/next'){if(req.method!=='POST')throw problem('Method not allowed',405);return send(200,await service.nextEmployeeCode(profile,await body(req)));}
       if(path==='/api/letters/email'){

@@ -499,7 +499,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       value={(row,key)=>cellValue(row as EmployeeRow,key)} onClose={()=>setExportOpen(false)}/>}
     {selected && <EmployeeView key={selected.id} employee={selected} blocks={viewBlocks(selected)}
       tone={statusTone(selected.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
-      onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}}/>}
+      onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}} onRecord={()=>setRevision(value=>value+1)}/>}
     {/* The list of all changes of bank across employees (30 Dec 2026); a line opens that employee's Bank accounts over it. */}
     {changesOpen && !banking && <BankChanges grant={grant} onClose={()=>setChangesOpen(false)} onOpen={person=>setBanking(person)}/>}
     {banking && <BankAccounts key={banking.id} grant={grant} person={banking.id} onClose={changed=>{
