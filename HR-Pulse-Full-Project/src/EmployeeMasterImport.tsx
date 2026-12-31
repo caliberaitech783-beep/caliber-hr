@@ -276,7 +276,7 @@ export default function EmployeeMasterImport({grant,disabled,onDone,onHourWise,o
         </>}
         {step===3 && final && preview && <>
           <h3 className="em-imp-done">✓ Saved</h3>
-          {Boolean(final.secondAccounts)&&<p className="help-text" role="note" aria-label="Second bank accounts">{plural(final.secondAccounts??0,'second bank account')} added to Bank accounts as Inactive: no salary moves. Make one Active there, with the Site HR's and the RHR's OTP.</p>}
+          {Boolean(final.secondAccounts)&&<p className="help-text" role="note" aria-label="Second bank accounts">{plural(final.secondAccounts??0,'second bank account')} added to Bank accounts as Inactive: no salary moves. Make one Active there, with the RHR's OTP.</p>}
           <div className="em-imp-tiles static" role="group" aria-label="What was saved">
             {([[lineCount,'lines read'],[final.updated,'employees updated'],[final.updatedList.reduce((sum,line)=>sum+line.changes.length,0),'details changed'],[final.added,'new employees added'],[preview.same,'already the same'],[heldLines.length,'held'],
               [preview.updated-final.updated+preview.added-final.added,'not ticked or changed meanwhile']] as [number,string][]).map(([value,label])=><div key={label}><b>{count(value)}</b>{label}</div>)}

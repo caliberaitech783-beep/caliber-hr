@@ -65,10 +65,10 @@ export function reportBankDetails(data={}) {
 
 /* Bank accounts (owner, 30 Dec 2026: "the old bank also should be there, but it should be inactive and new bank should be
    active"; docs/Bank-Accounts-Preview.html, "Yes, build it"): once an account no. is on record, a bank box that holds a
-   value is changed only under Bank accounts (bank-accounts.mjs, the Site HR's and the RHR's OTP). A blank box is still filled
+   value is changed only under Bank accounts (bank-accounts.mjs, the RHR's OTP). A blank box is still filled
    by every route, so a first entry and a missing branch are entered as before. */
 export const BANK_FIELDS = Object.freeze(['bankName','ifscCode','accountNo','branch']);
-export const BANK_LOCK = 'The bank on record is changed under Bank accounts (Employee Master › Bank Details), with the Site HR\'s and the RHR\'s OTP. A blank bank box can still be filled here.';
+export const BANK_LOCK = 'The bank on record is changed under Bank accounts (Employee Master › Bank Details), with the RHR\'s OTP. A blank bank box can still be filled here.';
 const bankWord = value => String(value??'').replace(/\s+/g,' ').trim().toUpperCase();
 /** before: the bank as shown now ({bankName,ifscCode,accountNo,branch}); changes: the same keys to write. '' or the reason. */
 export function bankLockProblem(before={}, changes={}) {

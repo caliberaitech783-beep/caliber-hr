@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {createDashboard} from './dashboard.mjs';
 import {BANK_OTP_TRIES} from './bank-accounts.mjs';
+import {approvedBanks} from './mis-salary-details.mjs';
 import {createEmployeeMasterUpdate} from './employee-master-update.mjs';
 
 const schema=name=>readFile(new URL('./'+name,import.meta.url),'utf8');
@@ -36,31 +37,27 @@ export async function bankAccountsScenario(pool){
   await line(201,'Ramesh Yadav',{employeeId:'CMPL201',status:'ACTIVE',designation:'Volvo Driver',sources:[{label:'Sheet / row 2',fields:[['Bank Name','State Bank of India'],['IFSC Code','SBIN0003360'],['Account No','39996200001']]}]});
   await line(202,'Mahesh Sahu',{employeeId:'CMPL202',status:'ACTIVE',designation:'Tipper Driver',accountNo:'30111222333',bankName:'Union Bank',ifscCode:'UBIN0548341',sources:[]});
   await line(203,'Sunil Baiga',{employeeId:'CMPL203',status:'ACTIVE',designation:'Tyre Helper',sources:[]});
-  const ramesh=id(201),sunil=id(203);
+  const ramesh=id(201),mahesh=id(202),sunil=id(203);
+  let decemberApproved=false,pulseDown=false;
 
-  // Pulse-II's saved sheets, as a stand-in: Ramesh was paid in Nov 2026 (HPC, approved); nothing is saved for Dec yet.
+  // Pulse-II's saved sheets, as a stand-in: Ramesh was paid in Nov 2026 (HPC, approved); Dec is saved and waits for the Director.
   const asked=[];
   const salarySheet=async(site,month,scheme)=>{asked.push(site+'|'+month+'|'+scheme);
+    if(month==='2026-12'&&scheme==='HPC')return {run:{calcNo:'SC-0021',status:decemberApproved?'approved':'saved'},lines:[{employeeId:'CMPL201',number:'201',name:'Ramesh Yadav',net:43000,toPay:43000}]};
     return month==='2026-11'&&scheme==='HPC'?{run:{calcNo:'SC-0009',status:'approved'},lines:[{employeeId:'CMPL201',number:'201',name:'Ramesh Yadav',payableDays:26,net:44180,toPay:44180}]}:{run:null,lines:[]};};
-  const service=createDashboard(pool,{now,salarySheet});
+  const service=createDashboard(pool,{now,salarySheet,bankReceived:async()=>{if(pulseDown)throw new Error('down');return new Map([['203',{last4:'5667'}]]);}});
   const view=(profile,person,more={})=>service.bankAccounts(profile,new URLSearchParams({person,...more}));
   const act=(profile,input)=>service.bankAccountsAction(profile,input);
   const otpOf=async(request,actor)=>{const {rows}=await pool.query("SELECT actor,message FROM hr_telegram_outbox WHERE event_key LIKE $1 ORDER BY event_key DESC",['bank-account-otp:'+request+':%']);
     const mine=rows.filter(row=>row.actor===actor);assert.ok(mine.length>0,'the OTP message is queued for '+actor);return {otp:mine[0].message.match(/OTP: (\d{6})/)[1],message:mine[0].message};};
   const wrongOf=otp=>otp==='000000'?'111111':'000000';
   const dataOf=async n=>(await pool.query('SELECT data FROM hr_employee_master_register WHERE id=$1',[id(n)])).rows[0].data;
-  const both=async(asker,request)=>{   // the Site HR's OTP, then the RHR's
-    const first=await act(asker,{action:'verify',request,otp:(await otpOf(request,'manoharsheshraodeoke')).otp});
-    assert.equal(first.forwarded,true);assert.equal(first.pending.stage,'RHR');assert.deepEqual(first.pending.sentTo,['Virat Singh']);
-    return act(rhr,{action:'verify',request,otp:(await otpOf(request,'viratsingh')).otp});
-  };
-
   // 1. The bank on record becomes account 1, Active, by itself. Who may open it: Edit on Employee Master, own site.
   await assert.rejects(view(noEdit,ramesh),error=>error.status===403);
   await assert.rejects(view(sastiHr,ramesh),/not at a site assigned/);
   const first=await view(junior,ramesh);
   assert.deepEqual(first.accounts.map(a=>[a.bankName,a.accountNo,a.ifsc,a.branch,a.active,a.origin]),[['State Bank of India','39996200001','SBIN0003360','',true,'RECORD']]);
-  assert.equal(first.pending,null);assert.equal(first.stage,'SITE');assert.equal(first.siteHr,'Manohar Sheshrao Deoke');assert.deepEqual(first.rhr,['Virat Singh']);
+  assert.equal(first.pending,null);assert.deepEqual(first.rhr,['Virat Singh']);
   assert.equal(first.accounts[0].used.length,1);assert.equal(first.accounts[0].used[0].from,'','used from: not known');
   // Opening it again adds nothing.
   await view(junior,ramesh);
@@ -68,152 +65,167 @@ export async function bankAccountsScenario(pool){
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_bank_account_periods')).rows[0].n,1);
   // A branch filled later on the employee form completes account 1; it is not a new account.
   await pool.query(`UPDATE hr_employee_master_register SET data=data||'{"branch":"Chainpur"}'::jsonb WHERE id=$1`,[ramesh]);
-  const pnb={bankName:'Punjab National Bank',accountNo:'60512340098',ifsc:'punb0413000',branch:'Singrauli'};
+  const pnb={bankName:'Punjab National Bank',accountNo:'60512340098',ifsc:'punb0413000',branch:'Singrauli'},paper={name:'p.png',data:PNG},why='Old account closed';
+  const waitingOf=profile=>service.bankAccounts(profile,new URLSearchParams({waiting:'1'}));
+  const reportOf=(profile,more={})=>service.bankAccounts(profile,new URLSearchParams({report:'1',...more}));
+  const checkOf=profile=>service.bankAccounts(profile,new URLSearchParams({check:'1'}));
 
-  // 2. What an added account must hold; nobody else's account.
-  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,accountNo:'123',file:{name:'p.png',data:PNG}}),/9 to 18 digits/);
-  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,ifsc:'PUNB1413000',file:{name:'p.png',data:PNG}}),/IFSC is 11 characters/);
-  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,branch:'',file:{name:'p.png',data:PNG}}),/Enter the branch/);
-  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb}),/Upload the first page of the passbook/);
-  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,accountNo:'30111222333',file:{name:'p.png',data:PNG}}),error=>error.status===409&&/already the bank account of CMPL202 Mahesh Sahu/.test(error.message));
-  await assert.rejects(act(junior,{action:'add',person:ramesh,bankName:'State Bank of India',accountNo:'39996200001',ifsc:'SBIN0003360',branch:'Chainpur',file:{name:'p.png',data:PNG}}),/already in the list/);
+  // 2. What a change must hold; nobody else's account.
+  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,file:paper}),/Choose whether this account is used for salary/,'an older open page is told');
+  const sal={use:'salary',reason:why};
+  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,...sal,accountNo:'123',file:paper}),/9 to 18 digits/);
+  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,...sal,branch:'',file:paper}),/Enter the branch/);
+  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,...sal}),/Upload the first page of the passbook/);
+  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,use:'salary',reason:'x',file:paper}),/Give the reason/);
+  await assert.rejects(act(junior,{action:'add',person:ramesh,...pnb,...sal,accountNo:'30111222333',file:paper}),error=>error.status===409&&/already the bank account of CMPL202 Mahesh Sahu/.test(error.message));
+  await assert.rejects(act(junior,{action:'add',person:ramesh,bankName:'State Bank of India',accountNo:'39996200001',ifsc:'SBIN0003360',branch:'Chainpur',...sal,file:paper}),/already in the list/);
 
-  // 3. Add: the Site HR's OTP first (a junior asks), then the RHR's. Nothing is added before both.
-  const adding=await act(junior,{action:'add',person:ramesh,...pnb,file:{name:'pnb passbook.png',data:PNG}});
-  assert.equal(adding.waiting,true);assert.equal(adding.pending.kind,'ADD');assert.equal(adding.pending.stage,'SITE');assert.deepEqual(adding.pending.sentTo,['Manohar Sheshrao Deoke']);
-  const request=adding.pending.id,toSiteHr=await otpOf(request,'manoharsheshraodeoke');
-  assert.match(toSiteHr.message,/your OTP as Site HR is needed \(1st OTP\)/);assert.match(toSiteHr.message,/CMPL201 · Ramesh Yadav/);assert.match(toSiteHr.message,/ADD a bank account/);
-  assert.match(toSiteHr.message,/a\/c ••••0098/);assert.ok(!toSiteHr.message.includes('60512340098'),'the account no. is told by its last 4 digits');
-  assert.equal((await view(junior,ramesh)).accounts.length,1);
-  // A wrong OTP stays counted; somebody else cannot enter it.
-  await assert.rejects(act(junior,{action:'verify',request,otp:wrongOf(toSiteHr.otp)}),new RegExp(`Wrong OTP. ${BANK_OTP_TRIES-1} attempts left`));
-  await assert.rejects(act(other,{action:'verify',request,otp:toSiteHr.otp}),/Only the person who asked/);
-  assert.equal((await view(junior,ramesh)).pending.triesLeft,BANK_OTP_TRIES-1);
-  // One OTP a minute for a login.
-  await assert.rejects(act(junior,{action:'resend',request}),error=>error.status===429);
-  assert.deepEqual(await both(junior,request),{done:'ADD',changed:false,fromMonth:undefined});
-  await assert.rejects(act(rhr,{action:'verify',request,otp:toSiteHr.otp}),/already used/);
-  const two=await view(junior,ramesh);
-  assert.deepEqual(two.accounts.map(a=>[a.bankName,a.active,a.file,a.branch]),[['State Bank of India',true,false,'Chainpur'],['Punjab National Bank',false,true,'Singrauli']]);
-  assert.deepEqual(two.accounts[1].approvedBy,['Manohar Sheshrao Deoke','Virat Singh']);assert.equal(two.pending,null);
-  assert.equal((await dataOf(201)).accountNo,undefined,'adding moves no salary: the Employee Master is as it was');
-  const pnbId=two.accounts[1].id,sbiId=two.accounts[0].id;
-  // The passbook is kept with the account.
-  const file=await view(junior,ramesh,{file:pnbId});
-  assert.equal(file.mime,'image/png');assert.equal(file.name,'pnb passbook.png');
-  await assert.rejects(view(junior,ramesh,{file:sbiId}),/No passbook was uploaded with this account/);
+  // 3. Kept in the waiting list: no OTP, nothing changed. A newer change of the person takes its place.
+  const before=await checkOf(junior);
+  assert.deepEqual(before.sites.map(s=>[s.site,s.rhr,s.employees,s.ready,s.waiting,s.none]),[['Majri OB','Virat Singh',3,2,0,1]]);
+  assert.match(before.people[0].wrong,/No bank on record/);assert.equal(before.people[0].code,'CMPL203');
+  const wrongOne=await act(junior,{action:'add',person:ramesh,...pnb,accountNo:'60512340099',...sal,file:paper});
+  assert.equal(wrongOne.kept,true);assert.equal(wrongOne.sent,false);assert.equal(wrongOne.pending.state,'RHR');
+  const r1=(await act(junior,{action:'add',person:ramesh,...pnb,...sal,file:{name:'pnb passbook.png',data:PNG}})).pending.id;
+  const s1=(await act(siteHr,{action:'add',person:sunil,bankName:'Canara Bank',accountNo:'20334455667',ifsc:'CNRB0001234',branch:'Wani',use:'salary',reason:'First bank of the employee',file:paper})).pending.id;
+  const m1=(await act(junior,{action:'add',person:mahesh,bankName:'Bank of Baroda',accountNo:'25480100009876',ifsc:'BARB0SINGRA',branch:'Singrauli',use:'record',file:paper})).pending.id;
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM hr_telegram_outbox')).rows[0].n,0,'keeping sends nothing');
+  const held=await waitingOf(junior);
+  assert.deepEqual(held.rows.map(r=>[r.code,r.state,r.salary,r.old?.accountNo||'',r.accountNo,r.mayReturn]),[['CMPL202','RHR',false,'30111222333','25480100009876',false],['CMPL201','RHR',true,'39996200001','60512340098',false],['CMPL203','RHR',true,'','20334455667',false]]);
+  assert.equal((await waitingOf(sastiHr)).rows.length,0);assert.equal((await waitingOf(rhr)).rows[0].mayReturn,true);
+  await assert.rejects(waitingOf(noEdit),error=>error.status===403);
+  assert.equal((await service.bankAccounts(rhr,new URLSearchParams({request:r1}))).name,'pnb passbook.png','the RHR opens the passbook before giving the OTP');
+  await assert.rejects(service.bankAccounts(sastiHr,new URLSearchParams({request:r1})),error=>error.status===403);
+  // The same account cannot wait for two employees.
+  await assert.rejects(act(junior,{action:'add',person:mahesh,...pnb,...sal,file:paper}),/One account cannot be on two employees/);
+  const during=await checkOf(junior);
+  assert.deepEqual(during.sites.map(s=>[s.ready,s.waiting,s.none]),[[1,2,0]],'an account only kept on record is no salary risk');
+  assert.match(during.people.find(p=>p.code==='CMPL201').wrong,/old account/);
 
-  // 4. Make Active: both OTPs, then the Employee Master holds the new bank and the old one stays as Inactive.
+  // 4. The RHR sends one back with a reason; it cannot be sent before it is corrected.
+  await assert.rejects(act(junior,{action:'back',ids:[m1],reason:'Passbook is not readable'}),/Only the RHR/);
+  await act(rhr,{action:'back',ids:[m1],reason:'Passbook is not readable'});
+  assert.equal((await waitingOf(junior)).rows.find(r=>r.code==='CMPL202').state,'BACK');
+  await assert.rejects(act(junior,{action:'send',ids:[r1,m1]}),/CMPL202 Mahesh Sahu was sent back/);
+  assert.match((await pool.query("SELECT message FROM hr_telegram_outbox WHERE event_key LIKE 'bank-account-back:%'")).rows[0].message,/Passbook is not readable/);
+  const m2=(await act(junior,{action:'add',person:mahesh,bankName:'Bank of Baroda',accountNo:'25480100009876',ifsc:'BARB0SINGRA',branch:'Singrauli',use:'record',file:paper})).pending.id;
+
+  // 5. One OTP for all three, straight to the RHR; account numbers by their last 4 digits.
+  await assert.rejects(act(sastiHr,{action:'send',ids:[r1]}),error=>error.status===403);
+  const bulk=await act(junior,{action:'send',ids:[r1,s1,m2]});
+  assert.deepEqual(bulk.batches.map(b=>[b.sentTo,b.count]),[[['Virat Singh'],3]]);
+  const batch=bulk.batches[0].id,told1=await otpOf(batch,'viratsingh');
+  assert.equal((await pool.query("SELECT count(DISTINCT actor)::int AS n FROM hr_telegram_outbox WHERE event_key LIKE 'bank-account-otp:%'")).rows[0].n,1,'the Site HR gets no OTP');
+  assert.match(told1.message,/3 employees · asked by Majri HR/);assert.match(told1.message,/CMPL201 · Ramesh Yadav/);assert.match(told1.message,/State Bank of India ••••0001 → Punjab National Bank ••••0098/);
+  assert.match(told1.message,/No bank on record → Canara Bank ••••5667/);assert.match(told1.message,/Only kept as Inactive/);assert.ok(!told1.message.includes('60512340098'));
+  assert.equal((await waitingOf(junior)).rows[0].state,'SENT');assert.equal((await waitingOf(junior)).batches.length,1);
+  await assert.rejects(act(junior,{action:'resend',batch}),error=>error.status===429);
+  await assert.rejects(act(junior,{action:'verify',batch,otp:wrongOf(told1.otp)}),new RegExp(`Wrong OTP. ${BANK_OTP_TRIES-1} attempts left`));
+  assert.equal((await waitingOf(junior)).batches[0].triesLeft,BANK_OTP_TRIES-1,'a wrong try stays counted');
+  await assert.rejects(act(other,{action:'verify',batch,otp:told1.otp}),/Only the person who asked/);
+  // Sent again: the earlier OTP stops working.
   clock+=61_000;
-  await assert.rejects(act(junior,{action:'activate',person:ramesh,account:sbiId,reason:'Employee asked'}),/Active one already/);
-  await assert.rejects(act(junior,{action:'activate',person:ramesh,account:pnbId,reason:'x'}),/Give the reason/);
-  const moving=await act(junior,{action:'activate',person:ramesh,account:pnbId,reason:'Old account closed'});
-  assert.equal(moving.pending.kind,'ACTIVATE');assert.equal(moving.pending.detail.fromMonth,'2026-12','Nov is on a saved sheet, so the new bank counts from Dec');
-  const toHr=await otpOf(moving.pending.id,'manoharsheshraodeoke');
-  assert.match(toHr.message,/MAKE ACTIVE for salary/);assert.match(toHr.message,/Salary from: State Bank of India · a\/c ••••0001/);assert.match(toHr.message,/Salary to: Punjab National Bank · a\/c ••••0098/);assert.match(toHr.message,/From: Dec 2026 salary/);
-  // While it waits, the account cannot be removed.
-  await assert.rejects(act(junior,{action:'remove',person:ramesh,account:pnbId,reason:'Entered by mistake'}),/waits for its OTP/);
-  assert.equal((await dataOf(201)).accountNo,undefined);
-  assert.deepEqual(await both(junior,moving.pending.id),{done:'ACTIVATE',changed:true,fromMonth:'2026-12'});
+  const again=(await act(junior,{action:'resend',batch})).batches[0].id,told2=await otpOf(again,'viratsingh');
+  await assert.rejects(act(junior,{action:'verify',batch,otp:told1.otp}),/closed/);
+  // Meanwhile Sunil's new account became another employee's: named, kept in the list, the others saved.
+  await pool.query(`INSERT INTO hr_bank_accounts(id,person_key,person_id,employee_code,employee_name,bank_name,account_no,ifsc,branch,added_by) VALUES($1,'n:999','x','CMPL999','Some One','Canara Bank','20334455667','CNRB0001234','Wani','test')`,[id(900)]);
+  const done=await act(junior,{action:'verify',batch:again,otp:told2.otp});
+  assert.deepEqual(done.saved.map(one=>[one.code,one.salary,one.from]).sort(),[['CMPL201',true,'Dec 2026'],['CMPL202',false,'']]);
+  assert.deepEqual(done.refused.map(one=>[one.code,one.reason]),[['CMPL203','This account now belongs to CMPL999 Some One.']]);
+  await assert.rejects(act(junior,{action:'verify',batch:again,otp:told2.otp}),/already used/);
+  const left=await waitingOf(junior);
+  assert.deepEqual(left.rows.map(r=>[r.code,r.state,r.note]),[['CMPL203','RHR','This account now belongs to CMPL999 Some One.']]);
+  assert.equal((await dataOf(203)).accountNo,undefined);
   const saved=await dataOf(201);
   assert.deepEqual([saved.bankName,saved.accountNo,saved.ifscCode,saved.branch],['Punjab National Bank','60512340098','PUNB0413000','Singrauli']);
+  assert.equal((await dataOf(202)).accountNo,'30111222333','kept on record only: no salary moves');
   const after=await view(junior,ramesh);
-  assert.deepEqual(after.accounts.map(a=>[a.bankName,a.active]),[['State Bank of India',false],['Punjab National Bank',true]]);
+  assert.deepEqual(after.accounts.map(a=>[a.bankName,a.active,a.file]),[['State Bank of India',false,false],['Punjab National Bank',true,true]]);
   assert.deepEqual(after.accounts[0].used.map(u=>[u.from,u.to]),[['','Nov 2026']]);
   assert.deepEqual(after.accounts[1].used.map(u=>[u.from,u.to,u.reason,u.by]),[['Dec 2026','','Old account closed','Majri HR']]);
-  // The Directors are told, with the numbers by their last 4 digits.
-  const told=(await pool.query("SELECT actor,message FROM hr_telegram_outbox WHERE event_key=$1 ORDER BY actor",['bank-account-active:'+moving.pending.id])).rows;
+  assert.deepEqual(after.accounts[1].approvedBy,['Virat Singh']);
+  const pnbId=after.accounts[1].id,sbiId=after.accounts[0].id;
+  assert.equal((await view(junior,ramesh,{file:pnbId})).name,'pnb passbook.png');
+  // One summary to the Directors for the list, with the salary changes only.
+  const told=(await pool.query("SELECT actor,message FROM hr_telegram_outbox WHERE event_key LIKE 'bank-account-active:%' ORDER BY actor")).rows;
   assert.deepEqual(told.map(row=>row.actor),['manishchadda','mohitchadda','rahulchadda']);
-  assert.match(told[0].message,/Bank for salary changed/);assert.match(told[0].message,/kept as Inactive/);assert.ok(!told[0].message.includes('60512340098'));
+  assert.match(told[0].message,/changed: 1 employee/);assert.match(told[0].message,/Ramesh Yadav/);assert.ok(!/Mahesh/.test(told[0].message)&&!told[0].message.includes('60512340098'));
   const audits=(await pool.query("SELECT action,detail FROM hr_audit WHERE kind='bankAccounts' ORDER BY id")).rows;
-  assert.deepEqual(audits.map(row=>row.action),['BANK_ACCOUNT_OTP_REQUEST','BANK_ACCOUNT_SITE_HR_OTP_ACCEPTED','BANK_ACCOUNT_OTP_REQUEST','BANK_ACCOUNT_ADDED','BANK_ACCOUNT_OTP_REQUEST','BANK_ACCOUNT_SITE_HR_OTP_ACCEPTED','BANK_ACCOUNT_OTP_REQUEST','BANK_ACCOUNT_ACTIVATED']);
-  assert.ok(!JSON.stringify(audits).includes('60512340098')&&!JSON.stringify(audits).includes('39996200001'),'no account number in the audit');
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id=$1",[ramesh])).rows[0].n,1);
+  assert.ok(audits.some(row=>row.action==='BANK_ACCOUNT_OTP_ACCEPTED'));
+  for(const no of ['60512340098','39996200001','20334455667','25480100009876'])assert.ok(!JSON.stringify(audits).includes(no),'no account number in the audit');
 
-  // 5. Salary by bank: Nov under the old account (it was paid there), the next sheet under the new one.
+  // 6. What Pulse-II is told: only the approved account that is still the bank on record.
+  assert.deepEqual((await approvedBanks(pool)).map(({approvedAt,...one})=>one),[{number:'201',bankName:'Punjab National Bank',accountNo:'60512340098',ifsc:'PUNB0413000'}]);
+
+  // 7. Salary by bank and the month: Dec is saved but not approved, so it already goes to the new account; once approved, the next.
   const salary=(await view(junior,ramesh,{salary:'1'})).salary;
-  assert.equal(salary.read,true);assert.equal(salary.amounts,true);
-  assert.deepEqual(salary.months,[{month:'2026-11',label:'Nov 2026',account:sbiId,net:44180,approved:true,by:'list',status:'Approved'}]);
+  assert.deepEqual(salary.months.map(m=>[m.month,m.account,m.net,m.status]),[['2026-11',sbiId,44180,'Approved'],['2026-12',pnbId,43000,'Sheet saved']]);
   assert.deepEqual(salary.next,{month:'2026-12',label:'Dec 2026',account:pnbId});
-  // Without Payroll Management the months are shown, never an amount.
-  assert.equal((await view(siteHr,ramesh,{salary:'1'})).salary.months[0].net,null);
-  assert.ok(asked.every(one=>one.startsWith('Majri OB|')),'the site is asked by its Pulse-II name');
-
-  // 6. An account the salary went to stays for ever; one never used is removed with a reason.
-  await assert.rejects(act(junior,{action:'remove',person:ramesh,account:sbiId,reason:'Entered by mistake'}),error=>error.status===409&&/was used for salary/.test(error.message));
+  assert.equal((await view(siteHr,ramesh,{salary:'1'})).salary.months[0].net,null,'no amount without Payroll Management');
+  assert.ok(asked.every(one=>one.startsWith('Majri OB|')));
+  decemberApproved=true;clock+=10*60_000;
+  const back1=await act(junior,{action:'activate',person:ramesh,account:sbiId,reason:"Employee's request",send:true});
+  assert.equal(back1.sent,true);assert.equal(back1.pending.state,'SENT');
+  await assert.rejects(act(junior,{action:'remove',person:ramesh,account:sbiId,reason:'Entered by mistake'}),/was used for salary/);
+  const home=await act(rhr,{action:'verify',batch:back1.pending.batch.id,otp:(await otpOf(back1.pending.batch.id,'viratsingh')).otp});
+  assert.deepEqual(home.saved.map(one=>one.from),['Jan 2027'],'the approved December stays with the account it was approved for');
+  assert.equal((await dataOf(201)).accountNo,'39996200001');
+  // Asked again within the minute: kept all the same, and said.
+  const quick=await act(junior,{action:'activate',person:ramesh,account:pnbId,reason:why,send:true});
+  assert.equal(quick.sent,false);assert.match(quick.notSent,/less than a minute ago/);assert.equal(quick.pending.state,'RHR');
+  await assert.rejects(act(junior,{action:'remove',person:mahesh,account:(await view(junior,mahesh)).accounts.find(a=>a.active).id,reason:'Entered by mistake'}),/was used for salary/);
+  const bob=(await view(junior,mahesh)).accounts.find(a=>a.bankName==='Bank of Baroda');
+  assert.deepEqual(await act(junior,{action:'remove',person:mahesh,account:bob.id,reason:'Entered by mistake'}),{removed:true});
+  // Cancel the OTP: the change stays in the list. Taken out: gone, nothing changed.
   clock+=61_000;
-  const third=await act(junior,{action:'add',person:ramesh,bankName:'Bank of Baroda',accountNo:'25480100009876',ifsc:'BARB0SINGRA',branch:'Singrauli',file:{name:'b.png',data:PNG}});
-  // Cancel this request: its OTP stops working and nothing is added.
-  assert.deepEqual(await act(junior,{action:'cancel',request:third.pending.id}),{cancelled:true});
-  await assert.rejects(act(junior,{action:'verify',request:third.pending.id,otp:(await otpOf(third.pending.id,'manoharsheshraodeoke')).otp}),/request is closed/);
+  const out=(await act(junior,{action:'send',ids:[quick.pending.id]})).batches[0].id;
+  assert.deepEqual(await act(junior,{action:'cancel',batch:out}),{cancelled:true});
+  assert.equal((await waitingOf(junior)).rows.find(r=>r.code==='CMPL201').state,'RHR');
+  assert.deepEqual(await act(junior,{action:'drop',id:quick.pending.id}),{removed:true});
+  assert.equal((await view(junior,ramesh)).pending,null);
+  // A person who left meanwhile is named; nothing is saved for that person.
   clock+=61_000;
-  const again=await act(junior,{action:'add',person:ramesh,bankName:'Bank of Baroda',accountNo:'25480100009876',ifsc:'BARB0SINGRA',branch:'Singrauli',file:{name:'b.png',data:PNG}});
-  await both(junior,again.pending.id);
-  const bob=(await view(junior,ramesh)).accounts.find(a=>a.bankName==='Bank of Baroda');
-  await assert.rejects(act(junior,{action:'remove',person:ramesh,account:bob.id,reason:''}),/Give the reason/);
-  assert.deepEqual(await act(junior,{action:'remove',person:ramesh,account:bob.id,reason:'Entered by mistake'}),{removed:true});
-  assert.deepEqual((await view(junior,ramesh)).accounts.map(a=>a.bankName),['State Bank of India','Punjab National Bank']);
-  assert.equal((await pool.query("SELECT status FROM hr_bank_accounts WHERE id=$1",[bob.id])).rows[0].status,'REMOVED','kept, marked removed');
-
-  // 7. Going back to the old account: Make Active on it again, nothing retyped.
-  clock+=61_000;
-  const back=await act(junior,{action:'activate',person:ramesh,account:sbiId,reason:"Employee's request"});
-  await both(junior,back.pending.id);
-  const home=await dataOf(201);
-  assert.deepEqual([home.bankName,home.accountNo,home.ifscCode,home.branch],['State Bank of India','39996200001','SBIN0003360','Chainpur']);
-  const turned=await view(junior,ramesh);
-  assert.deepEqual(turned.accounts.map(a=>[a.bankName,a.active,a.used.length]),[['State Bank of India',true,2],['Punjab National Bank',false,1]]);
+  await pool.query("DELETE FROM hr_bank_accounts WHERE id=$1",[id(900)]);
+  const s2=(await act(junior,{action:'send',ids:[s1]})).batches[0].id,sOtp=(await otpOf(s2,'viratsingh')).otp;
+  const first2=await act(junior,{action:'verify',batch:s2,otp:sOtp});
+  assert.deepEqual(first2.saved.map(one=>[one.code,one.from]),[['CMPL203','']],'on no saved sheet: no month is said');
+  assert.equal((await dataOf(203)).accountNo,'20334455667');
 
   // 8. A bank changed by another route is found on the Employee Master and taken into the list as the Active one.
   await pool.query(`UPDATE hr_employee_master_register SET data=data||'{"bankName":"HDFC Bank","accountNo":"50100777253040","ifscCode":"HDFC0002084","branch":"Ramagundam"}'::jsonb WHERE id=$1`,[ramesh]);
   const found=await view(junior,ramesh);
   assert.deepEqual(found.accounts.map(a=>[a.bankName,a.active,a.origin]),[['State Bank of India',false,'RECORD'],['Punjab National Bank',false,'ADDED'],['HDFC Bank',true,'RECORD']]);
-  assert.match(found.accounts[2].used[0].reason,/changed outside Bank accounts/);
+  assert.deepEqual((await approvedBanks(pool)).map(one=>one.number),['203'],'an account changed by another road is no approved one');
 
-  // 9. The Site HR asks himself: straight to the RHR. A person with no bank gets the first one the same way.
-  const none=await view(siteHr,sunil);
-  assert.deepEqual(none.accounts,[]);assert.equal(none.stage,'RHR');assert.equal(none.siteHr,null);
-  const mine=await act(siteHr,{action:'add',person:sunil,bankName:'Canara Bank',accountNo:'20334455667',ifsc:'CNRB0001234',branch:'Wani',file:{name:'c.png',data:PNG}});
-  assert.equal(mine.pending.stage,'RHR');assert.deepEqual(mine.pending.sentTo,['Virat Singh']);
-  assert.deepEqual(await act(siteHr,{action:'verify',request:mine.pending.id,otp:(await otpOf(mine.pending.id,'viratsingh')).otp}),{done:'ADD',changed:false,fromMonth:undefined});
-  const canara=(await view(siteHr,sunil)).accounts[0];
-  assert.equal(canara.active,false);assert.deepEqual(canara.approvedBy,['Virat Singh']);
-  clock+=61_000;
-  const start=await act(siteHr,{action:'activate',person:sunil,account:canara.id,reason:'First bank of the employee'});
-  assert.equal(start.pending.detail.fromMonth,'','never on a saved sheet: no month is said');
-  assert.match((await otpOf(start.pending.id,'viratsingh')).message,/Salary from: no bank on record/);
-  await act(rhr,{action:'verify',request:start.pending.id,otp:(await otpOf(start.pending.id,'viratsingh')).otp});
-  assert.equal((await dataOf(203)).accountNo,'20334455667');
-  assert.equal((await view(siteHr,sunil)).accounts[0].active,true);
-  // The same account cannot be added to another employee's list.
-  clock+=61_000;
-  await assert.rejects(act(junior,{action:'add',person:ramesh,bankName:'Canara Bank',accountNo:'20334455667',ifsc:'CNRB0001234',branch:'Wani',file:{name:'c.png',data:PNG}}),error=>error.status===409&&/One account cannot be on two employees/.test(error.message));
-
-  /* 9. The list of all changes of bank across employees (30 Dec 2026): every time another account became the salary bank,
-     newest first; the bank that was on record before the list is no change. */
-  const changesOf=(profile,more={})=>service.bankAccounts(profile,new URLSearchParams({changes:'1',...more}));
-  const all=await changesOf(junior);
-  assert.deepEqual(all.changes.map(one=>[one.code,one.reason,one.how]),[
-    ['CMPL203','First bank of the employee','Make Active (OTP)'],
-    ['CMPL201','Found on the Employee Master (changed outside Bank accounts)','Outside Bank accounts'],
-    ['CMPL201',"Employee's request",'Make Active (OTP)'],
-    ['CMPL201','Old account closed','Make Active (OTP)']]);
-  const [firstBank,outside,wentBack,moved]=all.changes;
-  // A bank changed by another road was found when the window was opened: no asker, no OTP, the day it was found.
-  assert.deepEqual([outside.oldAccount,outside.by,outside.approvedBy],['39996200001','',[]]);assert.match(outside.from,/^Found on \d\d-\d\d-\d{4}$/);
-  assert.equal(firstBank.oldAccount,'','no bank on record before');assert.equal(firstBank.newAccount,'20334455667');assert.equal(firstBank.from,'The next salary sheet saved');
-  assert.deepEqual([moved.oldBank,moved.oldAccount,moved.newAccount,moved.from],['State Bank of India','39996200001',moved.newAccount,'Dec 2026 salary']);
-  assert.deepEqual([wentBack.oldAccount,wentBack.newAccount],[moved.newAccount,'39996200001'],'going back is a change too');
-  assert.equal(moved.by,'Majri HR');assert.deepEqual(moved.approvedBy,['Manohar Sheshrao Deoke','Virat Singh']);
-  assert.equal(moved.site,(await view(junior,ramesh)).person.site);assert.equal(all.more,false);assert.equal(all.allSites,false);
-  // Dates are India days; a login of another site sees none of them; a login without Edit is refused.
+  // 9. The Bank update report: every change with who, when, the approval and the salary month; the site's own login only.
+  const all=await reportOf(junior);
+  assert.deepEqual(all.rows.map(one=>[one.code,one.status,one.use,one.oldAccount,one.newAccount,one.from,one.pulse]).sort(),[
+    ['CMPL201','Changed outside','For salary','39996200001','50100777253040',all.rows.find(one=>one.status==='Changed outside').from,'Not known'],
+    ['CMPL201','Updated','For salary','39996200001','60512340098','Dec 2026','Changed again later'],
+    ['CMPL201','Updated','For salary','60512340098','39996200001','Jan 2027','Changed again later'],
+    ['CMPL202','Updated','Kept as Inactive','30111222333','25480100009876','','Not needed'],
+    ['CMPL203','Updated','For salary','','20334455667','The next salary sheet','New bank received']].sort());
+  const pnbRow=all.rows.find(one=>one.newAccount==='60512340098');
+  assert.deepEqual([pnbRow.by,pnbRow.reason,pnbRow.passbook,pnbRow.approvedBy,pnbRow.site,pnbRow.oldBranch],['Majri HR','Old account closed','Uploaded','Virat Singh','Majri OB','Chainpur']);
+  assert.ok(pnbRow.at&&pnbRow.otpAt&&pnbRow.approvedAt);
+  assert.deepEqual(all.sites.map(s=>[s.site,s.rhr,s.employees]),[['Majri OB','Virat Singh',3]]);
   const today=new Date(clock+19_800_000).toISOString().slice(0,10),next=new Date(clock+19_800_000+86_400_000).toISOString().slice(0,10);
-  assert.equal((await changesOf(junior,{from:today,to:today})).changes.length,4);
-  assert.equal((await changesOf(junior,{from:next})).changes.length,0);
-  assert.equal((await changesOf(sastiHr)).changes.length,0);
-  assert.equal((await changesOf(rhr)).changes.length,4);
-  await assert.rejects(changesOf(noEdit),error=>error.status===403);
-  await assert.rejects(changesOf(junior,{from:'30-12-2026'}),/Choose the dates again/);
+  assert.equal((await reportOf(junior,{from:today,to:today})).rows.length,5);assert.equal((await reportOf(junior,{from:next})).rows.length,0);
+  assert.equal((await reportOf(sastiHr)).rows.length,0);await assert.rejects(reportOf(noEdit),error=>error.status===403);
+  await assert.rejects(reportOf(junior,{from:'30-12-2026'}),/Choose the dates again/);
+  pulseDown=true;
+  assert.equal((await reportOf(junior)).rows.find(one=>one.code==='CMPL203').pulse,'Not known: Pulse-II could not be read');
+  const salaryChanges=async()=>(await reportOf(junior)).rows.filter(one=>one.use==='For salary').length;
+  assert.equal(await salaryChanges(),4);
+
+  /* 9b. Requests of before 31 Dec 2026: one that waited for the Site HR's OTP goes to the RHR's list at the start of the server. */
+  await pool.query(`INSERT INTO hr_bank_account_requests(id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,kind,detail,stage,otp_hash,expires_at,requested_by) VALUES($1,'n:202',$2,'CMPL202','Mahesh Sahu',$3,'WCL-MAJRI','Majri OB','ACTIVATE',$4,'SITE','x',now(),'majri.hr')`,
+    [id(901),mahesh,majri.id,JSON.stringify({account:pnbId,reason:'Old account closed'})]);
+  const whole=base.join('\n'),start=whole.indexOf('-- A request that waited for a Site HR');
+  await pool.query(whole.slice(start,whole.indexOf('-- The second bank account of a joining form',start)));
+  const moved=(await waitingOf(rhr)).rows.find(r=>r.code==='CMPL202');
+  assert.deepEqual([moved.state,moved.salary,moved.bankName,moved.old.accountNo,moved.file],['RHR',true,'Punjab National Bank','30111222333',true]);
+  await act(junior,{action:'drop',id:id(901)});
 
   // 10. The second bank account of a joining form: taken into the list as Inactive once the employee is Active, once, with its passbook.
   const office=(first,second)=>({'Bank Name':'Bank of India','IFSC Code':'BKID0008712','Branch Name':'Majri','Bank Account No':first,
@@ -245,7 +257,7 @@ export async function bankAccountsScenario(pool){
   // Once only; a form not approved yet is not read; no bank change is listed for it (no salary moved).
   assert.deepEqual(await service.joiningBankAccounts(),{employees:0,added:0});
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM hr_bank_accounts WHERE origin='JOINING'")).rows[0].n,1);
-  assert.equal((await changesOf(junior)).changes.length,4);
+  assert.equal(await salaryChanges(),4);
 
   // 11. The second bank account of an Employee Master Excel file: added as Inactive on Save; another employee's account is not.
   const importer={...rhr,permissions:{...rhr.permissions,hrDesktopAccess:[...MENUS,'Master Configuration','Employee Master']}};
@@ -259,11 +271,11 @@ export async function bankAccountsScenario(pool){
   assert.equal(sunilNow.length,sunilBefore+1);
   const imported=sunilNow.find(one=>one.accountNo==='110022007700');
   assert.deepEqual([imported.origin,imported.active,imported.file],['IMPORT',false,false]);assert.match(imported.addedBy,/Excel import \(Virat Singh\)/);
-  assert.equal((await changesOf(junior)).changes.length,4,'no salary moved, so no bank change is listed');
+  assert.equal(await salaryChanges(),4,'no salary moved, so no bank change is listed');
 }
 
 // CI runs this only against its disposable PostgreSQL service, never production.
-test('bank accounts: added and made Active only after the OTPs; the old account stays as Inactive',{skip:process.env.HR_QUERY_TEST_DATABASE!=='true',timeout:120000},async()=>{
+test('bank accounts: a waiting list, one OTP of the RHR for many, the salary check and the report',{skip:process.env.HR_QUERY_TEST_DATABASE!=='true',timeout:120000},async()=>{
   assert.equal(process.env.PGDATABASE,'hr_query_test');
   const {default:pg}=await import('pg');
   const setup=new pg.Pool({max:1});

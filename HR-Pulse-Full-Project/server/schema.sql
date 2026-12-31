@@ -292,6 +292,24 @@ CREATE TABLE IF NOT EXISTS hr_bank_account_requests(
 );
 CREATE INDEX IF NOT EXISTS hr_bank_account_requests_person ON hr_bank_account_requests(person_key,requested_at DESC);
 CREATE INDEX IF NOT EXISTS hr_bank_account_requests_asker ON hr_bank_account_requests(requested_by,otp_at DESC);
+-- The waiting list of bank accounts and its bulk OTP (owner, 31 Dec 2026): one line is one OTP list sent to one RHR. Never in a purge.
+CREATE TABLE IF NOT EXISTS hr_bank_account_batches(
+ id uuid PRIMARY KEY, rhr jsonb NOT NULL, otp_hash text, wrong integer NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'PENDING', people integer NOT NULL, expires_at timestamptz NOT NULL,
+ requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', requested_at timestamptz NOT NULL DEFAULT now(), approved_by text, approved_name text, approved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS hr_bank_account_batches_asker ON hr_bank_account_batches(requested_by,requested_at DESC);
+ALTER TABLE hr_bank_account_requests ADD COLUMN IF NOT EXISTS batch_id uuid;
+ALTER TABLE hr_bank_account_requests ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+ALTER TABLE hr_bank_account_requests ADD COLUMN IF NOT EXISTS rejected jsonb;
+ALTER TABLE hr_bank_account_periods ADD COLUMN IF NOT EXISTS request_id uuid;
+CREATE INDEX IF NOT EXISTS hr_bank_account_requests_waiting ON hr_bank_account_requests(requested_at) WHERE status='WAITING';
+CREATE INDEX IF NOT EXISTS hr_bank_account_requests_batch ON hr_bank_account_requests(batch_id) WHERE status='WAITING';
+-- A request that waited for a Site HR's (or its own) OTP is in the RHR's waiting list from now on, with what the list shows of it.
+UPDATE hr_bank_account_requests r SET detail=r.detail||jsonb_build_object('bankName',a.bank_name,'accountNo',a.account_no,'ifsc',a.ifsc,'branch',a.branch,'salary',true)||CASE WHEN a.file_data IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('fileOf',a.id) END
+ FROM hr_bank_accounts a WHERE r.status='WAITING' AND r.kind='ACTIVATE' AND NOT r.detail ? 'accountNo' AND a.id::text=r.detail->>'account';
+UPDATE hr_bank_account_requests r SET detail=r.detail||jsonb_build_object('old',(SELECT jsonb_build_object('bankName',a.bank_name,'accountNo',a.account_no,'ifsc',a.ifsc,'branch',a.branch)
+  FROM hr_bank_account_periods p JOIN hr_bank_accounts a ON a.id=p.account_id WHERE p.person_key=r.person_key ORDER BY p.seq DESC LIMIT 1)) WHERE r.status='WAITING' AND NOT r.detail ? 'old';
+UPDATE hr_bank_account_requests SET stage='RHR',otp_hash=NULL WHERE status='WAITING' AND batch_id IS NULL AND (stage='SITE' OR otp_hash IS NOT NULL);
 -- The second bank account of a joining form is taken into the list once (joiningBankAccounts): added or not, and why. Never in a purge.
 CREATE TABLE IF NOT EXISTS hr_bank_account_joining(employee_id uuid PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}'::jsonb, done_at timestamptz NOT NULL DEFAULT now());
 

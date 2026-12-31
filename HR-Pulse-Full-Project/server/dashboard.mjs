@@ -23,6 +23,7 @@ import {createLicenceCheck} from './licence-verify.mjs';
 import {createPersonForm,mayEditPerson} from './person-form.mjs';
 import {createPersonScans} from './person-scans.mjs';
 import {createBankAccounts} from './bank-accounts.mjs';
+import {banksSent} from './mis-salary-details.mjs';
 import {loadEmployeeStatuses,statusWords} from './employee-status.mjs';
 import {createSheetPayslips} from './sheet-payslips.mjs';
 
@@ -99,7 +100,7 @@ export function createPayrollReader({request=fetch,key=()=>process.env.MIS_SYNC_
   };
 }
 
-export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,log=console.error,writeJoined,updatedFrom,licenceCheck,statusLoad=loadEmployeeStatuses,roster,rosterStates}={}){
+export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayrollReader(),salarySheet=createSheetPayslips(pool).sheetOf,bankReceived=createSheetPayslips(pool).approvedReceived,log=console.error,writeJoined,updatedFrom,licenceCheck,statusLoad=loadEmployeeStatuses,roster,rosterStates}={}){
   const keep=keeper(now);
 
   /* One reading of everybody's Employee Status, kept ten minutes: the lists of Serial No. 1 and the employee form read the same one. */
@@ -1002,7 +1003,7 @@ export function createDashboard(pool,{now=()=>Date.now(),payrollRead=createPayro
   const personScans=createPersonScans(pool,{now,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool))});
   const personForm=createPersonForm(pool,{now,scans:personScans,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');},writeJoined,status:async person=>(await statuses()).get(person.id)});
   // Bank accounts of an employee (bank-accounts.mjs): the Active one is written through the form's own write; the people are read again after.
-  const bankAccounts=createBankAccounts(pool,{now,log,form:personForm,sheet:salarySheet,people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');}});
+  const bankAccounts=createBankAccounts(pool,{now,log,form:personForm,sheet:salarySheet,received:bankReceived,banks:()=>keep('banks',LIVE_KEEP_MS,()=>banksSent(pool)),people:()=>keep('people',PEOPLE_KEEP_MS,()=>loadPeople(pool)),saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('banks');}});
   // Delete permanently in Employee Master (employee-delete.mjs): the people are read again once somebody is deleted.
   const employeeDelete=createEmployeeDelete(pool,{now,saved:()=>{keep.forget('people');keep.forget('updated');keep.forget('saves');keep.forget('scans');}});
   /* Employee Master's column: the same kept reading. Its list never waits long for it: after 4 seconds the column says "Not read"

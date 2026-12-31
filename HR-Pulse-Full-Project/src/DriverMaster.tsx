@@ -4,6 +4,7 @@ import {api} from './api';
 import type {ListSpec} from './Dashboard';
 import UpdateProgress from './UpdateProgress';
 import PersonFormWaiting from './PersonFormWaiting';
+import {BankWaitingLine} from './BankUpdates';
 import './driver-master.css';
 
 /* Serial No. 1, "Driver Master Details", at the very top of HR Analytics (owner, 21 Dec 2026: "create serial number 1 at
@@ -92,7 +93,7 @@ function Sources({grant,refresh,open,again}:{grant:string;refresh:number;open:Op
         {key:'inactive',label:'Inactive (90+ days absent)',tone:'bad',none:'not read',hint:'Click for the names: absent 90 days or more in a row',of:rows=>status?add(rows,'inactive'):null,spec:{...spec,status:'Inactive'}}]}/>
       {/* Step 1 of Update progress is always open here, and Waiting for OTP stands right under it (owner, 29 Dec 2026). */}
       <UpdateProgress key={JSON.stringify(progress)} grant={grant} refresh={refresh} spec={progress} open={open} onClose={narrowed?()=>setProgress(EVERYBODY):undefined}
-        after={<PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/>}/>
+        after={<><PersonFormWaiting grant={grant} refresh={refresh} open={open} onSaved={again}/><BankWaitingLine grant={grant} refresh={refresh} onSaved={again}/></>}/>
       {read&&!split&&<p className="dash-not-read">The scans of the employee form could not be read just now, so the approved employees are not split into 100% complete and partly filled. Press Refresh in a minute.</p>}
       {!read&&<p className="dash-not-read">Who was moved by the form could not be read just now, so those people are still counted under {NAMES.excel}. Press Refresh in a minute.</p>}
       <p className="dash-note">Active employees of the Employee Master, each counted once, each in one column only: {NAMES.software} + {NAMES.excel} + {NAMES.updated} = Total employees. {NAMES.software}: a joining form of HR Pulse, also when an Excel line has the same number. {NAMES.excel}: imported from Excel and not moved yet; its figure opens the update progress: who has updated at each site, what was updated and what is still missing. {NAMES.updated}, in two columns that add up to it: 100% complete (nothing mandatory missing on record today: the mandatory boxes, the scans and photo, and the licence of a driver or operator) and partly filled (approved by the OTP, mandatory details still missing; press the figure for the names and what is missing). An employee moves between the two by itself as the record changes, and never back to {NAMES.excel}. Both are imported from Excel and saved with the employee form after the OTPs (the Site HR's for a change filled by the site's HR team, then the RHR's), from 22-12-2026; the move is for good. Changes made before 22-12-2026, and Employee Master › Edit, are kept but do not move anybody. A change still waiting for an OTP is not saved yet. A click on a site shows its categories. On leave and Inactive are the automatic Employee Status, counted inside the total and shown only: absent 31 days or more in a row is On leave, 90 days or more is Inactive; office staff are always Working, and a driver or operator whose site has no trip card days saved in HR Pulse is Not known and counted in neither. The Status of the Employee Master is not changed by it.</p>

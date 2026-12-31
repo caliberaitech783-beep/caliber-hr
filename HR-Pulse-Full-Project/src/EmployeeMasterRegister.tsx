@@ -16,7 +16,7 @@ import EmployeeMasterAssets,{ASSETS_SECTION} from './EmployeeMasterAssets';
 import EmployeeDelete,{type DeleteBatch} from './EmployeeDelete';
 import EmployeeView,{type ViewBlock} from './EmployeeView';
 import BankAccounts from './BankAccounts';
-import BankChanges from './BankChanges';
+import BankUpdates,{type BankTab} from './BankUpdates';
 import {ConsentCell,useConsents} from './LicenceConsent';
 import './employee-master.css';
 
@@ -146,7 +146,7 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
   const [ticked,setTicked] = useState<Map<string,Employee>>(new Map());
   const [deleting,setDeleting] = useState<{ids:string[];batch?:DeleteBatch}>();
   const [banking,setBanking] = useState<Pick<Employee,'id'|'name'>>();
-  const [changesOpen,setChangesOpen] = useState(false);
+  const [updatesOpen,setUpdatesOpen] = useState<BankTab|''>('');
   const [waitingDeletes,setWaitingDeletes] = useState<DeleteBatch[]>([]);
   const [exporting,setExporting] = useState(false);
   const [error,setError] = useState('');
@@ -414,7 +414,9 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
       </label>
       <button type="submit" className="em-btn primary">Search</button>
       {(site||query||search||status)&&<button type="button" className="em-link" onClick={clearFilters}>Clear</button>}
-      {employeeSection===BANK_TAB&&<button type="button" className="em-link" onClick={()=>setChangesOpen(true)}>Bank changes</button>}
+      {employeeSection===BANK_TAB&&<button type="button" className="em-link" onClick={()=>setUpdatesOpen('waiting')}>Bank waiting list</button>}
+      {employeeSection===BANK_TAB&&<button type="button" className="em-link" onClick={()=>setUpdatesOpen('check')}>Salary check</button>}
+      {employeeSection===BANK_TAB&&<button type="button" className="em-link" onClick={()=>setUpdatesOpen('report')}>Bank update report</button>}
       {!assetsOpen&&!!total&&!filled&&<button type="button" className="em-link" disabled={counting} onClick={()=>void countFilled()}>{counting?'Counting…':'Count filled'}</button>}
       {!assetsOpen&&!!total&&<span className="em-count">Showing <b>{(first+1).toLocaleString('en-IN')}–{Math.min(first+pageSize,total).toLocaleString('en-IN')}</b> of <b>{total.toLocaleString('en-IN')}</b></span>}
     </form>}
@@ -500,8 +502,8 @@ export default function EmployeeMasterRegister({grant}:{grant:string}) {
     {selected && <EmployeeView key={selected.id} employee={selected} blocks={viewBlocks(selected)}
       tone={statusTone(selected.status||'')} accent={EMPLOYEE_MASTER_ACCENT} grant={grant} onClose={closeDetails}
       onAssets={()=>{closeDetails();setEmployeeSection(ASSETS_SECTION);}} onRecord={()=>setRevision(value=>value+1)}/>}
-    {/* The list of all changes of bank across employees (30 Dec 2026); a line opens that employee's Bank accounts over it. */}
-    {changesOpen && !banking && <BankChanges grant={grant} onClose={()=>setChangesOpen(false)} onOpen={person=>setBanking(person)}/>}
+    {/* The bank waiting list with the RHR's one OTP, the salary check and the report (31 Dec 2026). */}
+    {updatesOpen && <BankUpdates grant={grant} start={updatesOpen} onClose={changed=>{setUpdatesOpen('');if(changed)setRevision(value=>value+1);}}/>}
     {banking && <BankAccounts key={banking.id} grant={grant} person={banking.id} onClose={changed=>{
       setBanking(undefined);
       dialogButton.current?.focus?.();

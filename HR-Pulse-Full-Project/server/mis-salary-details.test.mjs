@@ -68,6 +68,20 @@ test('the route answers only Pulse-II\'s key, read only',async()=>{
  }finally{server.close();}
 });
 
+test('the approved accounts are given only with the Pulse-II key, and none at all when no account was approved',async()=>{
+ const queries=[],feed=createMisSalaryDetails({query:async sql=>{queries.push(sql);return {rows:[]};}},{syncKey:KEY});
+ await assert.rejects(feed.misApprovedBanks('wrong'),{status:401});
+ await assert.rejects(createMisSalaryDetails({},{syncKey:''}).misApprovedBanks(KEY),{status:503});
+ assert.equal(queries.length,0,'nothing is read without the key');
+ const server=createApi({query:async()=>({}),service:{misApprovedBanks:key=>feed.misApprovedBanks(key)}}).listen(0);
+ try{
+  const url=`http://127.0.0.1:${server.address().port}/api/integrations/mis/approved-banks`,headers={'X-MIS-Sync-Key':KEY},ok=await fetch(url,{headers});
+  assert.equal(ok.status,200);assert.deepEqual((await ok.json()).banks,[]);
+  assert.equal((await fetch(url)).status,401);assert.equal((await fetch(url,{method:'POST',headers})).status,405);
+  assert.ok(queries.every(sql=>/^\s*SELECT/i.test(sql)),'only reads');
+ }finally{server.close();}
+});
+
 test('the Employee Master Category gives the HPC skill category (owner, 30 Nov 2026: "Yes, use HR category")',()=>{
  assert.deepEqual(['SKILLED','Semi Skilled','UN SKILLED','UNSKILLED','HIGHLY SKILLED','HIGH SKILLED','SEMI-SKILLED','HPC-SEMI SKILLED','UNSKILED','Contract','WORKMAN','DRIVER',''].map(categorySkill),
   ['C','B','A','A','D','D','B','B','A','','','','']);

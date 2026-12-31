@@ -154,6 +154,12 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
         return send(200,await service.misSalaryDetails(req.headers['x-mis-sync-key']));
       }
+      // The banks approved by the RHR's OTP (owner, 31 Dec 2026): they replace a bank imported or typed in Salary Processing.
+      if(path==='/api/integrations/mis/approved-banks'){
+        if(!service?.misApprovedBanks)throw problem('Service unavailable',503);
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw problem('Method not allowed',405);}
+        return send(200,await service.misApprovedBanks(req.headers['x-mis-sync-key']));
+      }
       // Loan and advance deductions in Pulse-II's Salary Processing (mis-loan-dues.mjs; owner, 1 Dec 2026): its own key.
       // GET loan-dues reads the month's dues; POST loan-recoveries records what an approved salary deducted, or takes it back.
       if(path==='/api/integrations/mis/loan-dues'){

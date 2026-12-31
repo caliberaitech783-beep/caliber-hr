@@ -77,8 +77,9 @@ function registerSalary(row,joiningGross=''){
  return {scheme,siteStaff,skill,monthlyGross,fixedSalary:scheme==='FIX'?Math.round(fixed||monthlyGross):0};
 }
 /** registerRows: [{employee_id,bank_name,account_no,ifsc,accommodation,mess_plan,site_name}]; joinedRows: [{code,office}]; messMaster: the saved Mess Master or null.
+ *  marks: a Set that takes the numbers left out because two lines hold different accounts.
  *  Returns {people,ambiguous,twoSkills,withMess}. */
-export function salaryDetails(registerRows,joinedRows,messMaster=null){
+export function salaryDetails(registerRows,joinedRows,messMaster=null,marks=null){
  const people=new Map(),bankByNumber=new Map(),ambiguous=new Set();
  const line=number=>{let one=people.get(number);if(!one){one={number,bankName:'',accountNo:'',ifsc:'',pan:'',uan:'',scheme:'',skill:'',fixedSalary:0,ptState:''};people.set(number,one);}return one;};
  const skillByNumber=new Map(),twoSkills=new Set(),registerPay=new Map(),conflictingPay=new Set(),messByNumber=new Map(),campByNumber=new Map(),joinedNumbers=new Set();
@@ -154,6 +155,7 @@ export function salaryDetails(registerRows,joinedRows,messMaster=null){
  }
  for(const [number,{scheme,mess}] of messByNumber){const one=people.get(number);if(one&&one.scheme===scheme)Object.assign(one,mess);}
  const out=[...people.values()].filter(p=>p.accountNo||p.pan||p.uan||p.scheme||p.skill||p.fixedSalary||p.monthlyGross);
+ if(marks)for(const number of ambiguous)marks.add(number);
  return {people:out.sort((a,b)=>Number(a.number)-Number(b.number)),ambiguous:ambiguous.size,twoSkills:twoSkills.size,withMess:out.filter(p=>p.messUnit).length};
 }
 
@@ -186,6 +188,24 @@ export function attachSalaryHeads(people,registerRows,joinedRows,heads,entries,d
  }
  return count;
 }
+/** The bank Pulse-II is given of each number, by the feed's own reading: {banks:Map(number → {bankName,accountNo,ifsc}), ambiguous:Set}.
+ *  numbers: only these; else everybody (bank-accounts.mjs Salary check). */
+export async function banksSent(pool,numbers=null){
+ const only=numbers?[numbers]:[],[register,joined]=[await pool.query(REGISTER_SQL+(numbers?" AND hr_employee_number(data->>'employeeId')=ANY($1::text[])":''),only),
+  await pool.query(JOINED_SQL+(numbers?' AND hr_employee_number(code)=ANY($1::text[])':''),only)],ambiguous=new Set();
+ const {people}=salaryDetails(register.rows,joined.rows,null,ambiguous);
+ return {banks:new Map(people.filter(p=>p.accountNo&&p.ifsc).map(p=>[p.number,{bankName:p.bankName,accountNo:p.accountNo,ifsc:p.ifsc}])),ambiguous};
+}
+/** The accounts approved by the RHR's OTP under Bank accounts that are still the bank on record (owner, 31 Dec 2026: such an account
+ *  replaces a bank imported or typed inside Salary Processing): [{number,bankName,accountNo,ifsc,approvedAt}]. */
+export async function approvedBanks(pool){
+ const {rows}=await pool.query(`SELECT substr(p.person_key,3) AS number,p.set_at,a.account_no,a.ifsc FROM (SELECT DISTINCT ON (person_key) person_key,account_id,set_at,approval FROM hr_bank_account_periods WHERE person_key LIKE 'n:%' ORDER BY person_key,seq DESC) p
+  JOIN hr_bank_accounts a ON a.id=p.account_id WHERE coalesce(p.approval->'rhr','null'::jsonb)<>'null'::jsonb`);
+ if(!rows.length)return [];
+ const {banks}=await banksSent(pool,rows.map(row=>row.number)),same=value=>text(value).toUpperCase().replace(/[\s-]/g,'');
+ // An account changed by another road since is no longer the approved one: it goes in the ordinary feed only.
+ return rows.flatMap(row=>{const bank=banks.get(row.number);return bank&&same(bank.accountNo)===same(row.account_no)&&same(bank.ifsc)===same(row.ifsc)?[{number:row.number,...bank,approvedAt:new Date(row.set_at).toISOString()}]:[];});
+}
 const indiaDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 export function createMisSalaryDetails(pool,{syncKey=process.env.MIS_SYNC_KEY}={}){
@@ -197,6 +217,12 @@ export function createMisSalaryDetails(pool,{syncKey=process.env.MIS_SYNC_KEY}={
    const details=salaryDetails(register.rows,joined.rows,messMaster);
    const withHeads=attachSalaryHeads(details.people,register.rows,joined.rows,heads,entries,indiaDay());
    return {generatedAt:new Date().toISOString(),...details,withHeads};
+  },
+  /** GET /api/integrations/mis/approved-banks, the same key: small, so Pulse-II can ask it right before a Director approves a sheet. */
+  async misApprovedBanks(key){
+   if(typeof syncKey!=='string'||syncKey.length<32)fail('The Pulse-II sync is not configured in HR',503);
+   if(!keyMatches(syncKey,key))fail('Invalid Pulse-II sync key',401);
+   return {generatedAt:new Date().toISOString(),banks:await approvedBanks(pool)};
   },
  };
 }

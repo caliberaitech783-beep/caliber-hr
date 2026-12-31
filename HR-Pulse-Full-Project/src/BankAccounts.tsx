@@ -1,31 +1,33 @@
 /* Bank accounts of an employee (server/bank-accounts.mjs; owner, 30 Dec 2026: "the old bank also should be there, but it
    should be inactive and new bank should be active", "multiple bank accounts of single user and in that which is active and
    inactive to make the salary"; docs/Bank-Accounts-Preview.html, "Yes, build it").
-   A window over the page: the accounts with which is Active, Add bank account, Make Active, Remove, the OTP box (the Site
-   HR's OTP, then the RHR's) and Salary by bank. Opened from Employee Master › Bank Details and from the employee form.
+   A window over the page: the accounts with which is Active, Add bank account, Make Active, Remove, the change that waits with
+   the RHR's OTP, and Salary by bank. Owner, 31 Dec 2026: a change is kept in the bank waiting list (BankUpdates.tsx), so that one
+   OTP takes many employees, or its OTP is asked at once; only the RHR gives an OTP. Opened from Employee Master › Bank Details and from the employee form.
    Plain <div>s (never <header>, <aside>, <nav>: the theme paints those). */
 import SmartPrintToolbar from './smartPrint/SmartPrintToolbar';
 import {listKey,type SpColumn} from './smartPrint/smartPrintModel';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Banknote,Eye,KeyRound,Plus,RefreshCw,Send,Trash2,X} from 'lucide-react';
+import {Banknote,Clock,Eye,Plus,Send,Trash2,X} from 'lucide-react';
 import {api} from './api';
+import BankOtp,{type OtpList} from './BankOtp';
 import './bank-accounts.css';
 
 type Used={from:string;to:string;known:boolean;reason:string;by:string;at:string};
 type Account={id:string;bankName:string;accountNo:string;ifsc:string;branch:string;active:boolean;used:Used[];file:boolean;fileName:string;origin:string;addedBy:string;at:string;approvedBy:string[]};
-type Pending={id:string;kind:'ADD'|'ACTIVATE';stage:'SITE'|'RHR';sentTo:string[];expires:string;live:boolean;triesLeft:number;requestedBy:string;at:string;mine:boolean;
-  detail:{bankName?:string;accountNo?:string;ifsc?:string;branch?:string;account?:string;reason?:string;fromMonth?:string}};
+type Pending={id:string;kind:'ADD'|'ACTIVATE';state:'RHR'|'SENT'|'BACK';note:string;salary:boolean;reason:string;bankName:string;accountNo:string;ifsc:string;branch:string;file:boolean;by:string;at:string;batch:OtpList|null};
 type Month={month:string;label:string;account:string|null;net:number|null;status:string;by:string};
 type Salary={read:boolean;amounts:boolean;months:Month[];from:string;next:{month:string;label:string;account:string|null}|null};
-type View={person:{id:string;code:string;name:string;site:string;gone:boolean};minutes:number;stage:'SITE'|'RHR';siteHr:string|null;rhr:string[];payroll:boolean;accounts:Account[];pending:Pending|null;salary?:Salary};
-type Result={waiting?:boolean;pending?:Pending;forwarded?:boolean;done?:'ADD'|'ACTIVATE';fromMonth?:string;removed?:boolean;cancelled?:boolean;sent?:boolean};
+type View={person:{id:string;code:string;name:string;site:string;gone:boolean};minutes:number;rhr:string[];payroll:boolean;accounts:Account[];pending:Pending|null;salary?:Salary};
+type Result={pending?:Pending;sent?:boolean;notSent?:string;saved?:{code:string;name:string;salary:boolean;from:string}[];refused?:{code:string;name:string;reason:string}[]};
 
 export const ACTIVE_REASONS=['Other account closed','Other account frozen / inoperative',"Employee's request",'Wrong account was Active'];
+/* An employee with no bank for salary yet. */
+export const FIRST_REASONS=['First bank of the employee',"Employee's request"];
 export const REMOVE_REASONS=['Entered by mistake','Account closed before any salary',"Not the employee's account"];
 const OTHER='Other (type it)';
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const monthWords=(month?:string)=>month&&/^\d{4}-\d{2}$/.test(month)?`${MONTHS[Number(month.slice(5))-1]} ${month.slice(0,4)}`:'';
-const clock=(iso:string)=>new Date(iso).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'});
 const rupees=(amount:number)=>amount.toLocaleString('en-IN',{minimumFractionDigits:amount%1?2:0,maximumFractionDigits:2});
 const MAX_FILE=2*1024*1024;
 const readFile=(file:File)=>new Promise<string>((done,fail)=>{const reader=new FileReader();reader.onload=()=>done(String(reader.result));reader.onerror=()=>fail(new Error('The file could not be read.'));reader.readAsDataURL(file);});
@@ -54,7 +56,7 @@ export const salaryLines=(months:Month[],accounts:Account[],amounts:boolean)=>[.
   return {month:one.label,bank:account?.bankName||'Not known',account:account?.accountNo||'',ifsc:account?.ifsc||'',accountStatus:account?account.active?'Active':'Inactive':'',
     ...(amounts?{net:one.net==null?'':rupees(one.net)}:{}),status:one.status};});
 /* start="add" (owner, 30 Dec 2026: the second bank account from both edit screens): the window opens with Add bank account already
-   open, unless a request waits for its OTP or the person has left. The Add itself is unchanged: passbook, Site HR's OTP, RHR's OTP. */
+   open, unless a change waits or the person has left. */
 export default function BankAccounts({grant,person,onClose,start}:{grant:string;person:string;onClose:(changed:boolean)=>void;start?:'add'}){
   const [view,setView]=useState<View>();
   const [error,setError]=useState('');
@@ -66,7 +68,7 @@ export default function BankAccounts({grant,person,onClose,start}:{grant:string;
   const [form,setForm]=useState({bankName:'',accountNo:'',ifsc:'',branch:''});
   const [file,setFile]=useState<{name:string;data:string}>();
   const [reason,setReason]=useState('');
-  const [otp,setOtp]=useState('');
+  const [use,setUse]=useState<'salary'|'record'>('salary');
   const [shown,setShown]=useState<{name:string;mime:string;url:string}>();
   const [again,setAgain]=useState(0);
   const changed=useRef(false);
@@ -88,16 +90,21 @@ export default function BankAccounts({grant,person,onClose,start}:{grant:string;
   },[shown]);
   useEffect(()=>()=>{if(shown)URL.revokeObjectURL(shown.url);},[shown]);
 
-  const shut=()=>{setPanel('');setTarget(undefined);setForm({bankName:'',accountNo:'',ifsc:'',branch:''});setFile(undefined);setReason('');};
+  const shut=()=>{setPanel('');setTarget(undefined);setForm({bankName:'',accountNo:'',ifsc:'',branch:''});setFile(undefined);setReason('');setUse('salary');};
   async function act(name:string,body:Record<string,unknown>,after:(out:Result)=>string){
     setBusy(name);setError('');setMessage('');
     try{
-      const out=await api<Result>(grant,'bank-accounts','POST',body,60000);
-      setMessage(after(out));setOtp('');shut();setAgain(count=>count+1);
-    }catch(problem){setError(problem instanceof Error?problem.message:'This could not be done.');if(name==='verify'){setOtp('');setAgain(count=>count+1);}}
+      const out=await api<Result>(grant,'bank-accounts','POST',body,220000);
+      setMessage(after(out));shut();setAgain(count=>count+1);
+    }catch(problem){setError(problem instanceof Error?problem.message:'This could not be done.');if(name==='verify')setAgain(count=>count+1);}
     finally{setBusy('');}
   }
-  const sentWords=(out:Result)=>out.pending?`OTP sent to ${out.pending.sentTo.join(' / ')} on Telegram (${out.pending.stage==='SITE'?'the Site HR, 1st OTP':'the RHR'}). Nothing changes until the OTP is entered.`:'Sent.';
+  const keptWords=(out:Result)=>out.sent?`Kept, and its OTP is sent to ${out.pending?.batch?.sentTo.join(' / ')||'the RHR'} on Telegram. Nothing changes until the OTP is entered.`
+    :`Kept in the bank waiting list. Nothing is changed yet.${out.notSent?' The OTP was not sent: '+out.notSent:' Open the waiting list to send one OTP for this and other employees together.'}`;
+  /* The two ways to go on: keep it for one OTP with others, or ask the OTP of this one now. */
+  const asks=(name:string,problem:boolean,body:Record<string,unknown>)=><>
+    <button type="button" className="ba-go" disabled={off||problem} onClick={()=>void act(name,body,keptWords)}><Clock aria-hidden="true"/>{busy===name?'Saving…':'Keep in waiting list'}</button>
+    <button type="button" disabled={off||problem} onClick={()=>void act(name,{...body,send:true},keptWords)}><Send aria-hidden="true"/>Send OTP to RHR for this one</button></>;
   async function choose(list:FileList|null){
     const one=list?.[0];if(!one)return;
     if(!/^(image\/(png|jpeg)|application\/pdf)$/.test(one.type)){setError('The passbook must be a PNG, JPEG or PDF.');return;}
@@ -116,8 +123,8 @@ export default function BankAccounts({grant,person,onClose,start}:{grant:string;
 
   const off=Boolean(busy),active=view?.accounts.find(one=>one.active),wait=view?.pending||null;
   const addProblem=form.bankName.trim().length<3?'Enter the bank name.':!/^\d{9,18}$/.test(form.accountNo)?'Account no. is 9 to 18 digits.':!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifsc)?'IFSC is 11 characters and its 5th is a zero, e.g. SBIN0001234.'
-    :form.branch.trim().length<2?'Enter the branch.':!file?'Upload the passbook or a cancelled cheque of this account.':'';
-  const firstOtp=view?.stage==='SITE'?`Send OTP to Site HR (${view.siteHr})`:'Send OTP to RHR';
+    :form.branch.trim().length<2?'Enter the branch.':!file?'Upload the passbook or a cancelled cheque of this account.':use==='salary'&&reason.trim().length<5?'Choose the reason.':'';
+  const rhr=view?.rhr.join(' / ')||'the RHR';
   const byId=(id?:string|null)=>view?.accounts.find(one=>one.id===id);
   const who=view?[view.person.name,view.person.code,view.person.site].join(' · '):'';
   const usedWords=(account:Account)=>account.used.length?account.used.map((one,index)=><span key={index} className="ba-used">{one.from||'Not known'} to {one.to||'now'}</span>)
@@ -152,35 +159,35 @@ export default function BankAccounts({grant,person,onClose,start}:{grant:string;
               <td>{account.addedBy}{account.origin!=='RECORD'&&<small>{account.at}{account.approvedBy.length?' · OTP: '+account.approvedBy.join(', '):''}</small>}</td>
               <td>{account.file?<button type="button" className="ba-link" disabled={off} aria-label={`View the passbook of ${account.bankName}`} onClick={()=>void open(account)}><Eye aria-hidden="true"/>View</button>:<span className="ba-quiet">Not uploaded here</span>}</td>
               <td><div className="ba-acts">
-                {!account.active&&!view.person.gone&&<button type="button" className="ba-go" disabled={off||Boolean(wait)||Boolean(panel)} aria-label={`Make ${account.bankName} ${account.accountNo} Active`} onClick={()=>{setMessage('');setTarget(account);setPanel('activate');}}>Make Active</button>}
+                {!account.active&&!view.person.gone&&<button type="button" className="ba-go" disabled={off||Boolean(panel)||wait?.state==='SENT'} aria-label={`Make ${account.bankName} ${account.accountNo} Active`} onClick={()=>{setMessage('');setTarget(account);setPanel('activate');}}>Make Active</button>}
                 {!account.active&&!account.used.length&&!view.person.gone&&<button type="button" disabled={off||Boolean(panel)} aria-label={`Remove ${account.bankName} ${account.accountNo}`} onClick={()=>{setMessage('');setTarget(account);setPanel('remove');}}><Trash2 aria-hidden="true"/>Remove</button>}
                 {account.active&&<span className="ba-quiet">—</span>}
               </div></td>
             </tr>)}</tbody>
-          </table></div>:<p className="ba-note">No bank is on record for this employee. Add the first account below, then make it Active.</p>}
+          </table></div>:<p className="ba-note">No bank is on record for this employee. Add the account below and use it for salary.</p>}
           <p className="ba-rule">Any number of accounts can be kept. <b>Exactly one is Active</b>: the whole salary of a month goes to it. An account that received a salary is never removed.</p>
 
-          {wait&&<div className="ba-otp" role="group" aria-label="Waiting for the OTP">
-            <b><KeyRound aria-hidden="true"/>{wait.kind==='ADD'?'Add bank account':'Make Active for salary'}: waiting for the {wait.stage==='SITE'?'Site HR\'s OTP (1st OTP)':'RHR\'s OTP'}</b>
-            <p>{wait.kind==='ADD'?`${wait.detail.bankName} · ${wait.detail.accountNo} · ${wait.detail.ifsc} · ${wait.detail.branch}`
-              :`${byId(wait.detail.account)?.bankName||'Account'} · ${byId(wait.detail.account)?.accountNo||''} becomes Active from ${monthWords(wait.detail.fromMonth)?'the '+monthWords(wait.detail.fromMonth)+' salary':'the next salary sheet saved'}. Reason: ${wait.detail.reason}`}</p>
-            <p className="ba-quiet">Asked by {wait.requestedBy} on {wait.at}. Sent on Telegram to {wait.sentTo.join(' / ')}. {wait.live?`Valid till ${clock(wait.expires)}.`:'This OTP has expired: send it again.'} {wait.triesLeft<5&&wait.live?`${wait.triesLeft} attempts left.`:''}</p>
-            {wait.mine?<div className="ba-row">
-              <input aria-label="OTP" inputMode="numeric" autoComplete="off" name={'bank-otp-'+wait.id} maxLength={6} placeholder="6 digits" value={otp} disabled={off} onChange={event=>setOtp(event.target.value.replace(/\D/g,''))}/>
-              <button type="button" className="ba-go" disabled={off||otp.length!==6} onClick={()=>void act('verify',{action:'verify',request:wait.id,otp},out=>{
-                if(out.forwarded)return `The Site HR's OTP is accepted. An OTP is now sent to ${out.pending?.sentTo.join(' / ')||'the RHR'}: enter it to finish.`;
-                if(out.done==='ACTIVATE')changed.current=true;
-                return out.done==='ADD'?'Added as Inactive. The salary still goes to the Active account; press Make Active on the new account to move it.'
-                  :`Saved. This account is Active from ${monthWords(out.fromMonth)?'the '+monthWords(out.fromMonth)+' salary':'the next salary sheet saved'}; the earlier one is kept as Inactive. The Directors are told on Telegram.`;})}>{busy==='verify'?'Checking…':'Verify'}</button>
-              <button type="button" disabled={off} onClick={()=>void act('resend',{action:'resend',request:wait.id},sentWords)}><RefreshCw aria-hidden="true"/>Send the OTP again</button>
-              <button type="button" disabled={off} onClick={()=>void act('cancel',{action:'cancel',request:wait.id},()=>'The request is cancelled. Nothing was changed.')}>Cancel this request</button>
-            </div>:<p className="ba-quiet">Only the person who asked, or the person the OTP was sent to, enters it.</p>}
+          {wait&&<div className="ba-panel" role="group" aria-label="Change waiting for the RHR's OTP">
+            <h3>{wait.state==='BACK'?'Sent back by the RHR':wait.note?'Not saved: still in the waiting list':wait.state==='SENT'?'OTP sent to the RHR':"In the waiting list for the RHR's OTP"}</h3>
+            <p><b>{wait.bankName} · {wait.accountNo}</b> · {wait.ifsc} · {wait.branch}. {wait.salary?`For salary. Reason: ${wait.reason}`:'Only kept on record, as Inactive.'}</p>
+            {wait.note&&<p className="ba-note bad">{wait.note}</p>}
+            <p className="ba-quiet">Entered by {wait.by} on {wait.at}. {wait.state==='BACK'||wait.note?'Add the account again correctly: it takes the place of this one.':'A newer change takes the place of this one.'}</p>
+            {wait.batch?<BankOtp batch={wait.batch} busy={off} onVerify={otp=>act('verify',{action:'verify',batch:wait.batch!.id,otp},out=>{
+                const saved=out.saved||[],refused=out.refused||[],me=saved.find(one=>one.code===view.person.code);
+                if(saved.length)changed.current=true;
+                return [me?me.salary?`Saved in Employee Master. This account is Active from ${me.from?'the '+me.from+' salary':'the next salary sheet'}; the earlier one is kept as Inactive.`:'Added as Inactive. The salary stays with the Active account.':'',
+                  saved.length>(me?1:0)?`${saved.length} of the list are saved.`:'',refused.length?`Not saved: ${refused.map(one=>`${one.name} (${one.reason})`).join('; ')}`:''].filter(Boolean).join(' ');})}
+              onResend={()=>act('resend',{action:'resend',batch:wait.batch!.id},()=>'A new OTP is sent. The earlier OTP no longer works.')} onCancel={()=>act('cancel',{action:'cancel',batch:wait.batch!.id},()=>'The OTP request is cancelled. The change is still in the waiting list.')}/>
+            :<div className="ba-row">
+              {wait.state==='RHR'&&<button type="button" className="ba-go" disabled={off} onClick={()=>void act('send',{action:'send',ids:[wait.id]},()=>`The OTP is sent to ${rhr} on Telegram.`)}><Send aria-hidden="true"/>{busy==='send'?'Sending…':'Send OTP to RHR for this one'}</button>}
+              <button type="button" disabled={off} onClick={()=>void act('drop',{action:'drop',id:wait.id},()=>'Taken out of the waiting list. Nothing was changed.')}><Trash2 aria-hidden="true"/>Remove from waiting list</button>
+            </div>}
           </div>}
 
-          {!wait&&!panel&&!view.person.gone&&<div className="ba-row"><button type="button" className="ba-go" disabled={off} onClick={()=>{setMessage('');setPanel('add');}}><Plus aria-hidden="true"/>Add bank account</button></div>}
+          {wait?.state!=='SENT'&&!panel&&!view.person.gone&&<div className="ba-row"><button type="button" className="ba-go" disabled={off} onClick={()=>{setMessage('');setPanel('add');}}><Plus aria-hidden="true"/>Add bank account</button></div>}
 
           {panel==='add'&&<div className="ba-panel" role="group" aria-label="Add bank account">
-            <h3>Add bank account (saved as Inactive)</h3>
+            <h3>Add bank account</h3>
             <div className="ba-grid">
               <label className="ba-field">Bank name <b className="ba-req">*</b><input aria-label="Bank name" maxLength={120} value={form.bankName} disabled={off} onChange={event=>setForm({...form,bankName:event.target.value})}/></label>
               <label className="ba-field">Account no. <b className="ba-req">*</b><input aria-label="Account no." inputMode="numeric" maxLength={18} placeholder="9 to 18 digits" value={form.accountNo} disabled={off} onChange={event=>setForm({...form,accountNo:event.target.value.replace(/\D/g,'')})}/></label>
@@ -192,21 +199,26 @@ export default function BankAccounts({grant,person,onClose,start}:{grant:string;
               <button type="button" disabled={off} onClick={()=>picker.current?.click()}>{file?'Change file':'Upload passbook / cancelled cheque'}</button>
               <span className="ba-quiet">{file?file.name:'PNG, JPEG or PDF up to 2 MB.'} <b className="ba-req">*</b></span>
             </div>
+            <div className="ba-use" role="radiogroup" aria-label="Use of this account">
+              <label><input type="radio" name="bank-use" checked={use==='salary'} disabled={off} onChange={()=>setUse('salary')}/><span><b>Use this account for salary</b><small>It becomes Active after the RHR's OTP.{active?' The present account stays in the list as Inactive.':''}</small></span></label>
+              <label><input type="radio" name="bank-use" checked={use==='record'} disabled={off} onChange={()=>setUse('record')}/><span><b>Only keep it on record</b><small>It is added as Inactive. {active?'The salary stays with the present account.':'The employee still has no bank for salary.'}</small></span></label>
+            </div>
+            {use==='salary'&&<div className="ba-grid"><Reason label="Reason" list={active?ACTIVE_REASONS:FIRST_REASONS} value={reason} onChange={setReason} disabled={off}/></div>}
             {addProblem&&<p className="ba-quiet">{addProblem}</p>}
             <div className="ba-row">
-              <button type="button" className="ba-go" disabled={off||Boolean(addProblem)} onClick={()=>void act('add',{action:'add',person,...form,file},sentWords)}><Send aria-hidden="true"/>{busy==='add'?'Sending…':firstOtp}</button>
+              {asks('add',Boolean(addProblem),{action:'add',person,...form,file,use,...(use==='salary'?{reason}:{})})}
               <button type="button" disabled={off} onClick={shut}>Cancel</button>
             </div>
-            <p className="ba-quiet">Adding an account moves no salary. It is added as Inactive after {view.stage==='SITE'?'the Site HR\'s OTP and the RHR\'s OTP':'the RHR\'s OTP'}.</p>
+            <p className="ba-quiet">Nothing changes in Employee Master before the OTP of {rhr}. With many employees to update, keep each in the waiting list: one OTP then takes all of them.</p>
           </div>}
 
           {panel==='activate'&&target&&<div className="ba-panel" role="group" aria-label="Make Active for salary">
             <h3>Make Active for salary</h3>
             <p><b>{target.bankName} · {target.accountNo}</b> becomes Active.{active&&<> <b>{active.bankName} · {active.accountNo}</b> becomes Inactive and stays in the list.</>}</p>
-            <p className="ba-quiet">The new account gets every salary sheet saved after the OTPs. A month whose sheet is already saved keeps the bank it was saved with.</p>
+            <p className="ba-quiet">The new account is used from the first month the Director has not approved yet. A month already approved keeps the present account.</p>
             <div className="ba-grid"><Reason label="Reason" list={ACTIVE_REASONS} value={reason} onChange={setReason} disabled={off}/></div>
             <div className="ba-row">
-              <button type="button" className="ba-go" disabled={off||reason.trim().length<5} onClick={()=>void act('activate',{action:'activate',person,account:target.id,reason},sentWords)}><Send aria-hidden="true"/>{busy==='activate'?'Sending…':firstOtp}</button>
+              {asks('activate',reason.trim().length<5,{action:'activate',person,account:target.id,reason})}
               <button type="button" disabled={off} onClick={shut}>Cancel</button>
             </div>
           </div>}
@@ -241,8 +253,8 @@ export default function BankAccounts({grant,person,onClose,start}:{grant:string;
             {view.salary.months.some(one=>!byId(one.account))&&<tr className="ba-group"><td colSpan={view.salary.amounts?6:5}>Bank not known for: {view.salary.months.filter(one=>!byId(one.account)).map(one=>one.label).join(', ')}</td></tr>}
             </tbody>
           </table></div>:<p className="ba-note">This employee is on no saved salary sheet of {view.person.site} from {monthWords(view.salary.from)} on.</p>}
-          {view.salary.next&&active&&<p className="ba-rule">Next: the {view.salary.next.label||'next'} salary{view.salary.next.label?'':' sheet saved'} will be credited to <b>{active.bankName} · {active.accountNo}</b> (the Active account).</p>}
-          <p className="ba-quiet">Read from the saved salary sheets of Pulse-II for this site, {monthWords(view.salary.from)} onward, six months back at most. Each month stands under the account that was Active for it in this list. A month already paid never changes when another account is made Active.{view.salary.amounts?'':' Amounts are shown to a login with Payroll Management.'}</p>
+          {view.salary.next&&active&&<p className="ba-rule">Next: the {view.salary.next.label||'next'} salary{view.salary.next.label?'':' sheet'} will be credited to <b>{active.bankName} · {active.accountNo}</b> (the Active account).</p>}
+          <p className="ba-quiet">Read from the saved salary sheets of Pulse-II for this site, {monthWords(view.salary.from)} onward, six months back at most. Each month stands under the account that was Active for it in this list. A sheet not approved yet takes the new account; a month the Director approved never changes.{view.salary.amounts?'':' Amounts are shown to a login with Payroll Management.'}</p>
         </>:<p className="ba-quiet" role="status">Reading the salary sheets from Pulse-II… this can take up to a minute.</p>)}
       </div>
       {shown&&<div className="ba-file" role="group" aria-label="Passbook">

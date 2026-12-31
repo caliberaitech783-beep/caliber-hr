@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Bank accounts: waiting list, one RHR OTP for many employees, and report</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"DM Sans","Segoe UI",system-ui,Arial,sans-serif;font-size:14px;line-height:1.45;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 18px;font-size:13px}
+.pick{display:flex;gap:8px;padding:10px 18px;background:#fff;border-bottom:1px solid #e3dcf2;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+button{font:inherit;font-weight:600;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer}
+button.go,.pick button.on{background:#5b3fa0;color:#fff}
+button.link{border:0;background:none;padding:0;text-decoration:underline}
+button:disabled{border-color:#c9c3d6;color:#8a849b;background:#f3f1f7;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.wrap{padding:18px;max-width:1360px;margin:0 auto}
+.hide{display:none!important}
+.box{background:#fff;border:1px solid #e3dcf2;border-radius:16px;overflow:hidden;margin-bottom:18px}
+.head{padding:14px 20px;color:#fff;background:linear-gradient(100deg,#522e90,#a82c82 60%,#ef4a5d)}
+.head h1{margin:0;font-size:19px}
+.head p{margin:2px 0 0;font-size:13px;color:#f8f0ff}
+.body{padding:16px 20px 20px}
+h2{font-size:16px;margin:20px 0 8px}
+h2:first-child{margin-top:0}
+p{margin:8px 0}
+.scroll{overflow-x:auto;border:1px solid #e3dcf2;border-radius:12px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;color:#5a5470;text-align:left;padding:9px 10px;background:#faf8fe;border-bottom:2px solid #e3dcf2;white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid #eee9f6;vertical-align:top}
+tr:last-child td{border-bottom:0}
+tr.on td{background:#f6fbf7}
+td small{display:block;color:#6b6480;font-size:12px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.good{background:#e3f6e8;color:#17663a}.off{background:#eceaf1;color:#55506a}.wait{background:#fff1d6;color:#7a4b00}.bad{background:#fde4e1;color:#8a1c12}
+.quiet{color:#6b6480;font-size:13px}
+.note{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:9px 12px;margin:10px 0}
+.note.ok{background:#f1fbf5;border-color:#a9dcc0;color:#17663a}
+.note.no{background:#fdf1f0;border-color:#f1c4bf;color:#8a1c12}
+.panel{margin-top:14px;border:1.5px solid #5b3fa0;border-radius:12px;padding:14px;background:#faf8fe}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 14px}
+label.f{display:flex;flex-direction:column;gap:5px;font-weight:600}
+input[type=text],select{font:inherit;padding:9px 11px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535;min-width:0;width:100%}
+input[type=checkbox],input[type=radio]{width:17px;height:17px;accent-color:#5b3fa0;flex:none}
+.req{color:#d92d20}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.use{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.use label{display:flex;gap:10px;border:1px solid #d5cfe3;border-radius:10px;padding:10px 12px;background:#fff;cursor:pointer}
+.use label:has(input:checked){border-color:#5b3fa0;box-shadow:inset 0 0 0 1px #5b3fa0}
+.use small{display:block;color:#6b6480}
+.tiles{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tiles button{font-weight:500;color:#1f1535;border-color:#d5cfe3;text-align:left}
+.tiles button b{font-size:19px;margin-right:6px}
+.tiles button[aria-pressed=true]{border-color:#5b3fa0;box-shadow:inset 0 0 0 1px #5b3fa0;background:#f6f3fb}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+.bar .sp{flex:1}
+.bar select{width:auto}
+.otp{border:1.5px solid #f0a530;border-radius:12px;padding:12px 14px;background:#fff9ee;margin-bottom:10px}
+.otp p{margin:0 0 8px}
+.otp input{width:150px;letter-spacing:.25em;font-weight:700}
+.otp .row{margin:0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.tg{background:#dfe9e2;border-radius:14px;padding:12px;position:sticky;top:64px}
+.tg h2{margin:0 0 8px;font-size:14px}
+.msg{background:#fff;border-radius:10px;padding:10px 12px;font-size:13px;white-space:pre-wrap;margin-bottom:8px;overflow-wrap:anywhere}
+.msg b{display:block;color:#33604a;margin-bottom:4px}
+.pts td:first-child{font-weight:700;width:34px}
+.pts td:nth-child(2){width:30%;font-weight:600}
+input[type=date]{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid #d5cfe3;background:#fff;color:#1f1535}
+.wide{min-width:1900px}
+.total td{font-weight:700;background:#f6f3fb}
+@media print{.banner,.pick,.bar{display:none}.scroll{overflow:visible}.wide{min-width:0;font-size:9px}}
+@media(max-width:1050px){.two{grid-template-columns:1fr}.tg{position:static}}
+@media(max-width:820px){.grid{grid-template-columns:1fr 1fr}.use{grid-template-columns:1fr}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}.wrap{padding:10px}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> Sample employees and account numbers; nothing is saved or sent. The OTP for every step here is <b>123456</b>.</div>
+<div class="pick" id="pick">
+  <button data-s="enter">1. Enter the new bank</button>
+  <button data-s="wait">2. Waiting list and OTP <span id="cnt"></span></button>
+  <button data-s="master">3. Employee Master after the OTP</button>
+  <button data-s="salary">4. Salary check</button>
+  <button data-s="report">5. Bank update report</button>
+  <button data-s="points">Points to approve</button>
+  <button id="reset" style="margin-left:auto">Start again</button>
+</div>
+<div class="wrap">
+
+<section id="s-enter"><div class="box">
+  <div class="head"><h1>Bank accounts</h1><p>SURESH PRASAD VERMA · CMLL90001 · Dhoptala OB 2nd</p></div>
+  <div class="body">
+    <div class="scroll"><table><thead><tr><th>Sr.</th><th>Bank name</th><th>Account no.</th><th>IFSC code</th><th>Branch</th><th>Status</th></tr></thead><tbody id="accs"></tbody></table></div>
+    <div id="enterMsg"></div>
+    <div class="panel" id="form">
+      <h2>Add bank account</h2>
+      <div class="grid">
+        <label class="f"><span>Bank name <span class="req">*</span></span><input type="text" id="bank"></label>
+        <label class="f"><span>Account no. <span class="req">*</span></span><input type="text" id="acc" inputmode="numeric" maxlength="18" placeholder="9 to 18 digits"></label>
+        <label class="f"><span>IFSC code <span class="req">*</span></span><input type="text" id="ifsc" maxlength="11" placeholder="e.g. SBIN0001234"></label>
+        <label class="f"><span>Branch <span class="req">*</span></span><input type="text" id="branch"></label>
+      </div>
+      <div class="use">
+        <label><input type="radio" name="use" value="1" checked><span><b>Use this account for salary</b><small>It becomes Active after the RHR's OTP. The present account stays in the list as Inactive.</small></span></label>
+        <label><input type="radio" name="use" value="0"><span><b>Only keep it on record</b><small>It is added as Inactive. Salary stays with the present account.</small></span></label>
+      </div>
+      <div class="row">
+        <button id="book">Upload passbook / cancelled cheque</button><span class="quiet" id="bookName">PNG, JPEG or PDF up to 2 MB. <span class="req">*</span></span>
+        <label class="f" id="whyBox" style="flex-direction:row;align-items:center;margin-left:auto">Reason <span class="req">*</span>
+          <select id="why" style="width:auto"><option>Other account closed</option><option>Other account frozen / inoperative</option><option>Employee's request</option><option>Wrong account was Active</option></select></label>
+      </div>
+      <p class="quiet" id="problem" role="status"></p>
+      <div class="row"><button class="go" id="keep">Keep in waiting list</button><button id="now">Send OTP to RHR for this one</button><button id="fill">Fill sample details</button></div>
+      <p class="quiet">Use <b>Keep in waiting list</b> when you have many employees to update. One OTP then covers all of them.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="s-wait" class="hide"><div class="two">
+  <div class="box">
+    <div class="head"><h1>Bank accounts waiting for OTP</h1><p>Separate from the employee form's waiting list. Nothing here is in Employee Master yet.</p></div>
+    <div class="body">
+      <div class="tiles" id="tiles"></div>
+      <div id="said" role="status"></div>
+      <div id="otps"></div>
+      <div class="bar">
+        <label>Site <select id="site"></select></label><span class="quiet" id="tickWords"></span><span class="sp"></span>
+        <button id="all">Tick all</button><button id="none">Clear</button><button class="go" id="send">Send one OTP to RHR</button>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Tick</th><th>Employee</th><th>Site</th><th>Present bank</th><th>New bank</th><th>Passbook</th><th>Status</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+    </div>
+  </div>
+  <div class="tg"><h2>What arrives on Telegram (CMLLHRBOT)</h2><div id="tg"></div></div>
+</div></section>
+
+<section id="s-master" class="hide"><div class="box">
+  <div class="head"><h1>Employee Master › Bank Details</h1><p>Changes only when the RHR's OTP is entered</p></div>
+  <div class="body"><div id="masterMsg"></div>
+    <div class="scroll"><table><thead><tr><th>Employee</th><th>Site</th><th>Bank for salary (Active)</th><th>Kept as Inactive</th><th>Approved by OTP</th></tr></thead><tbody id="master"></tbody></table></div>
+  </div>
+</div></section>
+
+<section id="s-salary" class="hide"><div class="box">
+  <div class="head"><h1>Salary check</h1><p>Look here before the salary sheet is generated</p></div>
+  <div class="body">
+    <h2>Site by site</h2>
+    <div class="scroll"><table><thead><tr><th>Site</th><th>Employees</th><th>Bank ready</th><th>Change waiting for OTP</th><th>No bank on record</th><th>Result</th></tr></thead><tbody id="sites"></tbody></table></div>
+    <h2>Employees to finish before salary</h2>
+    <div class="scroll"><table><thead><tr><th>Employee</th><th>Site</th><th>What is wrong</th><th>What to do</th></tr></thead><tbody id="fix"></tbody></table></div>
+    <h2>Which month goes to the new account</h2>
+    <div class="scroll"><table><thead><tr><th>Salary sheet when the RHR's OTP is entered</th><th>That month's salary goes to</th></tr></thead><tbody>
+      <tr><td>Not generated yet</td><td><span class="pill good">New account</span></td></tr>
+      <tr><td>Generated and saved, not yet approved by the Director</td><td><span class="pill good">New account</span> The saved sheet picks it up; no salary amount changes.</td></tr>
+      <tr><td>Approved by the Director, or bank file made</td><td><span class="pill off">Old account</span> The new account starts from the next month.</td></tr>
+    </tbody></table></div>
+  </div>
+</div></section>
+
+<section id="s-report" class="hide"><div class="box">
+  <div class="head"><h1>Bank update report</h1><p>Who changed which bank, who approved it, and from which salary</p></div>
+  <div class="body">
+    <div class="bar">
+      <label>Entered from <input type="date" id="from" value="2026-12-01"></label><label>to <input type="date" id="to" value="2026-12-31"></label>
+      <label>Site <select id="rsite"></select></label>
+      <label>Status <select id="rstat"><option value="">All</option><option>Updated</option><option>Waiting for RHR's OTP</option><option>OTP sent</option><option>Sent back or not saved</option><option>No bank on record</option></select></label>
+      <span class="sp"></span><button id="print">Print</button><button id="excel">Excel / PDF</button>
+    </div>
+    <div id="rmsg"></div>
+    <h2>Step 1. Site by site</h2>
+    <div class="scroll"><table><thead><tr><th>Site</th><th>RHR</th><th>Employees</th><th>Bank entered</th><th>Updated</th><th>Waiting for RHR</th><th>Sent back / not saved</th><th>No bank on record</th><th>Updated % of entered</th></tr></thead><tbody id="rsites"></tbody></table></div>
+    <h2 id="rtitle"></h2>
+    <div class="scroll"><table class="wide"><thead><tr><th>Sr.</th><th>Employee</th><th>Site</th><th>Old bank</th><th>New bank</th><th>Use</th><th>Reason</th><th>Passbook</th><th>Entered by</th><th>OTP sent to RHR</th><th>Approved by</th><th>Status</th><th>Salary goes to new bank from</th><th>In Salary Processing</th></tr></thead><tbody id="rlist"></tbody></table></div>
+  </div>
+</div></section>
+
+<section id="s-points" class="hide"><div class="box">
+  <div class="head"><h1>Points to approve</h1><p>Each has a suggested answer. This is what will be built if you approve.</p></div>
+  <div class="body"><div class="scroll"><table class="pts"><thead><tr><th>No.</th><th>Point</th><th>Suggested answer</th></tr></thead><tbody id="pts"></tbody></table></div></div>
+</div></section>
+</div>
+<script>
+const $=id=>document.getElementById(id),mask=a=>'••••'+a.slice(-4),RHR={WCL:'Virat Singh',NCL:'Vinod Pinjarkar'};
+const POINTS=[
+['One OTP, only from the RHR','The Site HR\'s OTP is removed for bank accounts. NCL sites go to Vinod Pinjarkar, WCL sites to Virat Singh. This applies to one employee and to many.'],
+['One request instead of two','With "Use this account for salary" chosen, the new bank is added and made Active together.'],
+['Separate waiting list','A list only for bank accounts. It opens from Employee Master › Bank Details and from HR Analytics under Serial No. 1. One change can wait for each employee; a newer one replaces it.'],
+['One OTP for many','Tick any number, from any site. Each RHR gets one OTP for all ticked employees of his sites.'],
+['What the OTP message shows','Every employee with present bank → new bank, the last 4 digits of the account and who entered it. Valid 1 hour, 5 tries.'],
+['Passbook','Still mandatory for every new account. The RHR can open it from the list before giving the OTP, or send one employee back with a reason.'],
+['Saved in Employee Master','At once when the RHR\'s OTP is entered. The old account stays as Inactive and is never deleted.'],
+['One wrong employee does not stop the rest','Each is checked again at the OTP. If the account now belongs to another employee, or that employee has left, he is named and stays in the list. All others are saved.'],
+['Which salary month','The new account is used until the Director approves the sheet. After approval, that month keeps the old account. The month shown in Bank accounts today will be corrected to match.'],
+['Salary Processing must accept the new bank','Today Pulse-II ignores HR Pulse\'s new bank where the bank was imported or typed inside Salary Processing. An account approved by the RHR\'s OTP will replace it. This needs a small change in Pulse-II.'],
+['Salary check','A page that names every employee with no bank, or with a change still waiting, before the salary is generated.'],
+['Bank update report','Site by site, then employee by employee, with old and new bank, who entered, who approved, dates, status and salary month. It has Print, PDF and Excel. It takes the place of today\'s "Bank changes" list.'],
+['Who sees the report','The same logins that can edit Employee Master, each for its own sites. Full account numbers are shown, as in the Bank accounts window.'],
+['Message to the Directors','One summary for each OTP list, in place of one message for each employee.'],
+['Requests already waiting for a Site HR','On the day this goes live they move to the RHR\'s waiting list. Nothing has to be entered again.'],
+['Excel upload of many banks','Not in this build. Each account needs its passbook, which an Excel file cannot bring.']];
+let P,batches,tg,ticks,fig,site,book,said,seq,rsite='';
+function start(){
+ const p=(id,name,s,region,old,req,more={})=>({id,name,site:s,region,old,req,...more});
+ const r=(bank,acc,ifsc,branch,stage,more={})=>({bank,acc,ifsc,branch,use:true,why:'Other account closed',stage,by:'Site HR team',at:'2026-12-30',...more});
+ P=[p('CMLL90001','SURESH PRASAD VERMA','Dhoptala OB 2nd','WCL',['State Bank of India','10000004821','SBIN0000001'],null),
+ p('CMLL90002','MAHESH RAMDAS KALE','Dhoptala OB 2nd','WCL',['Bank of India','20000001190','BKID0000002'],r('HDFC Bank','50100000007734','HDFC0000003','Chandrapur','RHR')),
+ p('CMLL90003','IRFAN YUSUF SHAIKH','Dhoptala OB 2nd','WCL',['State Bank of India','10000006650','SBIN0000001'],r('Bank of Maharashtra','60200002218','MAHB0000004','Rajura','RHR')),
+ p('CMLL90004','DINESH LAXMAN PATIL','Majri OB','WCL',['Union Bank','30400003307','UBIN0530005'],r('State Bank of India','10000009942','SBIN0000006','Bhadravati','RHR')),
+ p('CMLL90005','GOPAL SHANKAR THAKRE','Majri OB','WCL',null,r('Canara Bank','70500004456','CNRB0000007','Warora','RHR')),
+ p('CMLL90006','NARESH BABULAL SAHU','Majri OB','WCL',['Bank of India','20000005573','BKID0000002'],r('Axis Bank','91000000008861','UTIB0000008','Chandrapur','RHR'),{clash:true}),
+ p('CMLL90007','RAJESH KUMAR SINGH','Jayant OB','NCL',['Union Bank','30400008124','UBIN0530009'],r('State Bank of India','10000003376','SBIN0000010','Singrauli','RHR')),
+ p('CMLL90008','VIKAS RAMESH DUBEY','Jayant OB','NCL',['Canara Bank','70500002091','CNRB0000011'],r('Punjab National Bank','40500006618','PUNB0000012','Waidhan','BACK',{note:'Passbook photo is not readable'})),
+ p('CMLL90009','ASHOK DEVRAO MESHRAM','Dhoptala OB 2nd','WCL',null,null),
+ p('CMLL90010','PRAKASH NATHU WANKHEDE','Majri OB','WCL',null,null,{done:'RHR Virat Singh',was:['Bank of India','20000007745','BKID0000002'],now:['State Bank of India','10000005512','SBIN0000006','Bhadravati'],info:{use:true,why:"Employee's request",by:'Site HR team',at:'2026-12-22',sent:'2026-12-23',ok:'2026-12-23'},month:'Dec 2026'}),
+ p('CMLL90011','SANJAY MOTILAL GUPTA','Jayant OB','NCL',null,null,{done:'RHR Vinod Pinjarkar',was:['Union Bank','30400001178','UBIN0530009'],now:['Canara Bank','70500009034','CNRB0000011','Waidhan'],info:{use:true,why:'Other account frozen / inoperative',by:'Site HR team',at:'2026-12-28',sent:'2026-12-29',ok:'2026-12-29'},month:'Jan 2027'})];
+ batches=[];tg=[];ticks=new Set();fig='';site='';book=false;said='';seq=0;
+ for(const k of ['bank','acc','ifsc','branch'])$(k).value='';$('enterMsg').innerHTML='';$('masterMsg').innerHTML='';$('form').classList.remove('hide');
+ document.querySelector('[name=use][value="1"]').checked=true;show('enter');draw();
+}
+const free=p=>p.req&&!p.req.batch&&p.req.stage!=='BACK';
+const FIGS=[['RHR',"Waiting for RHR's OTP",p=>free(p)&&!p.req.note],['SENT','OTP sent, enter it',p=>p.req&&p.req.batch],['BACK','Sent back or not saved',p=>p.req&&(p.req.stage==='BACK'||p.req.note)]];
+const shown=()=>P.filter(p=>p.req&&(!site||p.site===site)&&(!fig||FIGS.find(f=>f[0]===fig)[2](p)));
+function show(s){document.querySelectorAll('section').forEach(x=>x.classList.toggle('hide',x.id!=='s-'+s));document.querySelectorAll('[data-s]').forEach(b=>{b.classList.toggle('on',b.dataset.s===s);b.setAttribute('aria-pressed',b.dataset.s===s);});scrollTo(0,0);}
+const bankCell=(b,a)=>b?`${b}<small class="num">a/c ${a}</small>`:'<span class="quiet">None on record</span>';
+function status(r){return r.stage==='BACK'?`<span class="pill bad">Sent back</span><small>${r.note}</small>`:r.batch?`<span class="pill good">OTP sent to RHR</span>`:r.note?`<span class="pill bad">Not saved</span><small>${r.note}</small>`:`<span class="pill wait">Waiting for RHR</span>`;}
+function problem(){const v=k=>$(k).value.trim();
+ return v('bank').length<3?'Enter the bank name.':!/^\d{9,18}$/.test(v('acc'))?'Account no. is 9 to 18 digits.':!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(v('ifsc'))?'IFSC is 11 characters and its 5th is a zero.':v('branch').length<2?'Enter the branch.':!book?'Upload the passbook or a cancelled cheque.':'';}
+function check(){const bad=problem();$('problem').textContent=bad;$('keep').disabled=$('now').disabled=!!bad;$('bookName').innerHTML=book?'passbook-sample.jpg':'PNG, JPEG or PDF up to 2 MB. <span class="req">*</span>';$('whyBox').classList.toggle('hide',document.querySelector('[name=use]:checked').value==='0');}
+function draw(){
+ const me=P[0],rows=[...(me.extra||[]).map(x=>[...x,'Inactive']),...(me.old?[[...me.old,'—','Active']]:[])];
+ if(me.done)rows.splice(0,rows.length,...[[...me.was,'—',me.kept?'Active':'Inactive'],[...me.now,me.kept?'Inactive':'Active']]);
+ $('accs').innerHTML=rows.map((x,i)=>`<tr class="${x[4]==='Active'?'on':''}"><td>${i+1}</td><td>${x[0]}</td><td class="num">${x[1]}</td><td class="num">${x[2]}</td><td>${x[3]}</td><td><span class="pill ${x[4]==='Active'?'good':'off'}">${x[4]}</span>${x[4]==='Active'?'<small>Salary goes here</small>':''}</td></tr>`).join('');
+ const n=P.filter(p=>p.req).length;$('cnt').textContent=`(${n})`;
+ $('tiles').innerHTML=`<button data-f="" aria-pressed="${!fig}"><b>${n}</b>All</button>`+FIGS.map(f=>`<button data-f="${f[0]}" aria-pressed="${fig===f[0]}"><b>${P.filter(f[2]).length}</b>${f[1]}</button>`).join('');
+ const sites=[...new Set(P.map(p=>p.site))];$('site').innerHTML='<option value="">All sites</option>'+sites.map(s=>`<option ${s===site?'selected':''}>${s}</option>`).join('');
+ $('said').innerHTML=said;
+ $('otps').innerHTML=batches.map(b=>`<div class="otp"><p><b>RHR ${b.to}</b>: one OTP for <b>${b.ids.length} ${b.ids.length===1?'employee':'employees'}</b>. After it, all are saved in Employee Master.</p><div class="row"><input type="text" inputmode="numeric" maxlength="6" placeholder="6 digits" aria-label="OTP" id="o${b.id}"><button class="go" data-v="${b.id}">Verify and save ${b.ids.length}</button><button data-c="${b.id}">Cancel this request</button></div></div>`).join('');
+ const list=shown();ticks=new Set([...ticks].filter(id=>list.some(p=>p.id===id&&free(p))));
+ $('list').innerHTML=list.map(p=>`<tr><td>${free(p)?`<input type="checkbox" data-t="${p.id}" aria-label="Tick ${p.name}" ${ticks.has(p.id)?'checked':''}>`:''}</td><td>${p.name}<small>${p.id}</small></td><td>${p.site}</td><td>${bankCell(p.old&&p.old[0],p.old&&p.old[1])}</td><td>${bankCell(p.req.bank,p.req.acc)}<small>${p.req.use?'For salary':'Keep as Inactive'}</small></td><td><button class="link" data-p="${p.id}">View</button></td><td>${status(p.req)}</td><td>${p.req.batch?'':`<button class="link" data-r="${p.id}">Remove</button>`}</td></tr>`).join('')||'<tr><td colspan="8" class="quiet">No bank account is waiting here.</td></tr>';
+ $('tickWords').textContent=`${ticks.size} ticked of ${list.filter(free).length}`;
+ $('send').disabled=!ticks.size;$('send').textContent=ticks.size?`Send one OTP to RHR for ${ticks.size} ticked`:'Send one OTP to RHR';
+ $('all').disabled=!list.some(free);$('none').disabled=!ticks.size;
+ $('tg').innerHTML=tg.map(m=>`<div class="msg"><b>To ${m[0]}</b>${m[1]}</div>`).join('')||'<p class="quiet">Tick employees and press Send one OTP to RHR. The message appears here.</p>';
+ $('master').innerHTML=P.map(p=>{const a=p.done?(p.kept?p.was:p.now):p.old,b=p.done&&!p.first?(p.kept?p.now:p.was):null;return `<tr class="${p.done?'on':''}"><td>${p.name}<small>${p.id}</small></td><td>${p.site}</td><td>${bankCell(a&&a[0],a&&a[1])}</td><td>${b?bankCell(b[0],b[1]):'<span class="quiet">—</span>'}</td><td>${p.done?`<span class="pill good">Saved</span><small>${p.done}</small>`:p.req?'<span class="pill wait">In the waiting list</span>':'<span class="quiet">—</span>'}</td></tr>`;}).join('');
+ $('sites').innerHTML=sites.map(s=>{const all=P.filter(p=>p.site===s),w=all.filter(p=>p.req).length,no=all.filter(p=>!p.req&&!p.old&&!p.done).length;return `<tr><td>${s}</td><td>${all.length}</td><td>${all.length-w-no}</td><td>${w}</td><td>${no}</td><td>${w+no?`<span class="pill bad">${w+no} to finish</span>`:'<span class="pill good">Ready for salary</span>'}</td></tr>`;}).join('');
+ $('fix').innerHTML=P.filter(p=>p.req||(!p.old&&!p.done)).map(p=>`<tr><td>${p.name}<small>${p.id}</small></td><td>${p.site}</td><td>${!p.req?'No bank on record. His salary would go on hold.':p.old&&!p.req.use?'Second account not approved yet. Salary is not affected.':p.old?'New bank not approved yet. Salary would go to the old account.':'First bank not approved yet. His salary would go on hold.'}</td><td>${!p.req?'Add the bank account':p.req.stage==='BACK'?'Correct it: '+p.req.note:p.req.batch?'Enter the OTP':'Send the OTP from the waiting list'}</td></tr>`).join('')||'<tr><td colspan="4">Nobody. Every bank is ready.</td></tr>';
+ report();check();
+}
+const day=d=>d?d.split('-').reverse().join('-'):'—';
+function stateOf(p){return p.done?'Updated':!p.req?(p.old?'':'No bank on record'):p.req.batch?'OTP sent':p.req.note?'Sent back or not saved':"Waiting for RHR's OTP";}
+function report(){
+ const from=$('from').value,to=$('to').value,st=$('rstat').value,sites=[...new Set(P.map(p=>p.site))],inDates=p=>{const d=(p.info||p.req||{}).at;return !d||((!from||d>=from)&&(!to||d<=to));};
+ $('rsite').innerHTML='<option value="">All sites</option>'+sites.map(x=>`<option ${x===rsite?'selected':''}>${x}</option>`).join('');
+ const count=all=>{const c=k=>all.filter(p=>stateOf(p)===k&&inDates(p)).length,u=c('Updated'),w=c("Waiting for RHR's OTP")+c('OTP sent'),b=c('Sent back or not saved'),n=u+w+b;return `<td>${all.length}</td><td>${n}</td><td>${u}</td><td>${w}</td><td>${b}</td><td>${c('No bank on record')}</td><td>${n?Math.round(u/n*100)+'%':'—'}</td>`;};
+ $('rsites').innerHTML=sites.map(x=>`<tr class="${x===rsite?'on':''}"><td><button class="link" data-rs="${x}">${x}</button></td><td>${RHR[P.find(p=>p.site===x).region]}</td>${count(P.filter(p=>p.site===x))}</tr>`).join('')+`<tr class="total"><td>Total</td><td></td>${count(P)}</tr>`;
+ const list=P.filter(p=>stateOf(p)&&(!st||stateOf(p)===st)&&(!rsite||p.site===rsite)&&inDates(p));
+ $('rtitle').textContent=`Step 2. Employees of ${rsite||'all sites'} (${list.length})`;
+ $('rlist').innerHTML=list.map((p,i)=>{const q=p.info||p.req||{},o=p.done?p.was:p.old,n=p.done?p.now:p.req?[q.bank,q.acc,q.ifsc,q.branch]:null,s=stateOf(p),b=x=>x&&x[1]!=='—'?`${x[0]}<small class="num">a/c ${x[1]}</small><small>${x[2]}${x[3]?' · '+x[3]:''}</small>`:'<span class="quiet">None on record</span>';
+  return `<tr><td>${i+1}</td><td>${p.name}<small>${p.id}</small></td><td>${p.site}</td><td>${b(o)}</td><td>${n?b(n):'—'}</td><td>${n?(q.use?'For salary':'Inactive'):'—'}</td><td>${n&&q.use?q.why:'—'}</td><td>${n?'Uploaded':'—'}</td><td>${n?q.by+`<small>${day(q.at)}</small>`:'—'}</td><td>${day(q.sent)}</td><td>${p.done?p.done+`<small>${day(q.ok)}</small>`:'—'}</td><td><span class="pill ${s==='Updated'?'good':/^(No|Sent)/.test(s)?'bad':'wait'}">${s}</span>${q.note?`<small>${q.note}</small>`:''}</td><td>${p.month||'—'}${p.month==='Jan 2027'?'<small>Dec sheet was already approved</small>':''}</td><td>${p.done?(q.use?'<span class="pill good">New bank received</span>':'Not needed'):'—'}</td></tr>`;}).join('')||'<tr><td colspan="14">No employee for this choice.</td></tr>';
+}
+function send(ids){const groups=new Map();for(const id of ids){const p=P.find(x=>x.id===id),k=p.region;groups.set(k,[...(groups.get(k)||[]),p]);}
+ for(const g of groups.values()){const stage=g[0].req.stage,b={id:++seq,stage,site:g[0].site,to:RHR[g[0].region],ids:g.map(p=>p.id)};batches.push(b);g.forEach(p=>{p.req.batch=b.id;p.req.note='';p.req.sent='2026-12-31';});
+  tg.unshift(['RHR '+b.to,`🏦 Bank accounts: your OTP is needed\n${g.length} ${g.length===1?'employee':'employees'}\n\n`+g.map((p,i)=>`${i+1}. ${p.id} · ${p.name}\n${p.site}\n${p.old?p.old[0]+' '+mask(p.old[1]):'No bank'} → ${p.req.bank} ${mask(p.req.acc)}${(p.req.use?'\nFor salary':'\nKeep as Inactive')+' · entered by '+p.req.by}`).join('\n\n')+`\n\nOTP: 123456\nValid for 1 hour. Tell the OTP only if the list is right.`]);}
+ said=`<p class="note ok">${groups.size===1?'One OTP is':groups.size+' OTPs are'} sent for ${ids.length} ${ids.length===1?'employee':'employees'}${groups.size>1?', one for each RHR':''}. Enter it below.</p>`;ticks.clear();fig='';draw();}
+function verify(id){const b=batches.find(x=>x.id===id),otp=$('o'+id).value;
+ if(otp!=='123456'){said='<p class="note no">Wrong OTP. In this preview it is 123456.</p>';draw();return;}
+ batches=batches.filter(x=>x!==b);const g=b.ids.map(i=>P.find(p=>p.id===i));
+ {const ok=g.filter(p=>!p.clash),no=g.filter(p=>p.clash);
+  ok.forEach(p=>{p.was=p.old||['No bank','—','—'];p.now=[p.req.bank,p.req.acc,p.req.ifsc,p.req.branch];p.kept=!p.req.use;p.first=!p.old;p.done='RHR '+b.to;p.info={...p.req,ok:'2026-12-31'};p.month=p.req.use?'Dec 2026':'';p.req=null;});
+  no.forEach(p=>{p.req.batch=0;p.clash=false;p.req.note='This account now belongs to another employee';});
+  said=(ok.length?`<p class="note ok">${ok.length} saved in Employee Master. See screen 3.</p>`:'')+(no.length?`<p class="note no">Not saved, still in this list: ${no.map(p=>p.name).join(', ')}. The account now belongs to another employee.</p>`:'');
+  const moved=ok.filter(p=>!p.kept).length;if(moved)tg.unshift(['the 3 Directors',`🏦 Bank for salary changed: ${moved} ${moved===1?'employee':'employees'}\nApproved by the OTP of RHR ${b.to}\nNames are under Bank changes in Employee Master.`]);
+  if(ok.length)$('masterMsg').innerHTML=`<p class="note ok">Saved with one OTP. Green lines are the updated employees.</p>`;}
+ draw();}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+ if(d.s)show(d.s);else if(d.rs){rsite=rsite===d.rs?'':d.rs;report();}else if('f' in d){fig=d.f;draw();}else if(d.v)verify(+d.v);
+ else if(d.c){const b=batches.find(x=>x.id===+d.c);b.ids.forEach(i=>P.find(p=>p.id===i).req.batch=0);batches=batches.filter(x=>x!==b);said='<p class="note">The OTP request is cancelled. The employees are still in the list.</p>';draw();}
+ else if(d.r){P.find(p=>p.id===d.r).req=null;said='<p class="note">Removed from the waiting list. Nothing was changed.</p>';draw();}
+ else if(d.p){const p=P.find(x=>x.id===d.p);said=`<p class="note">The passbook of ${p.name} (${p.req.bank}) opens here for checking.</p>`;draw();}
+});
+document.addEventListener('change',e=>{const d=e.target.dataset;if(d.t){e.target.checked?ticks.add(d.t):ticks.delete(d.t);draw();}else if(e.target.name==='use')check();});
+['bank','acc','ifsc','branch'].forEach(k=>$(k).addEventListener('input',check));
+$('rsite').onchange=e=>{rsite=e.target.value;report();};for(const k of ['from','to','rstat'])$(k).onchange=report;
+$('print').onclick=()=>print();$('excel').onclick=()=>{$('rmsg').innerHTML='<p class="note">In HR Pulse this gives the same columns as Excel, PDF or Smart Print, for the site, dates and status chosen.</p>';};
+$('site').onchange=e=>{site=e.target.value;draw();};
+$('all').onclick=()=>{shown().filter(free).forEach(p=>ticks.add(p.id));draw();};$('none').onclick=()=>{ticks.clear();draw();};
+$('send').onclick=()=>send([...ticks]);$('book').onclick=()=>{book=true;check();};
+$('fill').onclick=()=>{$('bank').value='ICICI Bank';$('acc').value='00120000005529';$('ifsc').value='ICIC0000013';$('branch').value='Chandrapur';book=true;check();};
+function keep(){const v=k=>$(k).value.trim();P[0].req={bank:v('bank'),acc:v('acc'),ifsc:v('ifsc').toUpperCase(),branch:v('branch'),use:document.querySelector('[name=use]:checked').value==='1',stage:'RHR',why:$('why').value,by:'You',at:'2026-12-31'};
+ $('form').classList.add('hide');$('enterMsg').innerHTML='<p class="note ok">Kept in the waiting list. Nothing is changed yet. Open screen 2 to send one OTP for this and the others together.</p>';}
+$('keep').onclick=()=>{keep();draw();};$('now').onclick=()=>{keep();send(['CMLL90001']);show('wait');};$('reset').onclick=()=>{rsite='';$('from').value='2026-12-01';$('to').value='2026-12-31';$('rstat').value='';$('rmsg').innerHTML='';start();};
+$('pts').innerHTML=POINTS.map((x,i)=>`<tr><td>${i+1}</td><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('');
+start();
+</script>
+</body>
+</html>

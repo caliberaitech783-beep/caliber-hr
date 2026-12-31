@@ -1,7 +1,7 @@
 // Bank accounts of an employee: the rules that need no database (bank-accounts.mjs, employee-master-register.mjs). Numbers are made up.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cleanAccount,maskAccount,monthLabel,nextMonth,periodsWithMonths,accountAt} from './bank-accounts.mjs';
+import {cleanAccount,maskAccount,monthLabel,nextMonth,periodsWithMonths,accountAt,salaryStart,bankOtpMessages} from './bank-accounts.mjs';
 import {bankLockProblem,bankLocks,BANK_LOCK} from './employee-master-register.mjs';
 import {routeNeed} from './user-access-catalog.mjs';
 
@@ -40,6 +40,22 @@ test('the salary of a month goes to the account of the last period that counts f
   assert.equal(accountAt(periods,'2026-08'),'a');assert.equal(accountAt(periods,'2026-11'),'a');
   assert.equal(accountAt(periods,'2026-12'),'b');assert.equal(accountAt(periods,'2027-02'),'b');assert.equal(accountAt(periods,'2027-03'),'c');
   assert.equal(accountAt([],'2026-12'),null);
+});
+
+test('the new account is used until the Director approves: the first month not approved, else the one after the last approved',()=>{
+  assert.equal(salaryStart([]),'');
+  assert.equal(salaryStart([{month:'2026-11',approved:true},{month:'2026-12',approved:false}]),'2026-12');
+  assert.equal(salaryStart([{month:'2026-12',approved:true},{month:'2026-11',approved:true}]),'2027-01');
+});
+
+test('one OTP message for any number: in parts when long, every employee once, the OTP only in the last, never a whole account no.',()=>{
+  const rows=Array.from({length:120},(_,i)=>({employee_code:'CMLL'+(90000+i),employee_name:'SAMPLE EMPLOYEE '+i,site_name:'Majri OB',requested_by:'majri.hr',requested_name:'Majri HR',
+    detail:{bankName:'Canara Bank',accountNo:String(70000000000+i),branch:'Warora',salary:true,reason:'Old account closed',old:i%2?{bankName:'Union Bank',accountNo:'30400003307'}:null}}));
+  const parts=bankOtpMessages({rows,otp:'481516',requestedBy:'Majri HR'});
+  assert.ok(parts.length>1&&parts.every(part=>part.length<4096));
+  assert.deepEqual(parts.map(part=>part.includes('OTP: 481516')),parts.map((_,i)=>i===parts.length-1));
+  const all=parts.join('\n');for(const row of rows)assert.equal(all.split(row.employee_code+' ').length,2);
+  assert.ok(!/\d{9,}/.test(all));
 });
 
 test('User Access: the bank accounts need Edit on Employee Master, also to read them',()=>{

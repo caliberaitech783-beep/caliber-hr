@@ -1,0 +1,104 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import BankUpdates,{BankWaitingLine,reportLines,siteFigures,waitLines,type ReportRow,type WaitRow} from './BankUpdates';
+
+/* Owner, 31 Dec 2026: a separate waiting list for new banks, one OTP of the RHR for all of them, the salary check and the report.
+   The server is a stand-in; the people and the numbers are made up. */
+afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
+const grant='a'.repeat(43);
+const old={bankName:'State Bank of India',accountNo:'10000004821',ifsc:'SBIN0000001',branch:'Rajura'};
+const row=(n:number,more:Partial<WaitRow>={}):WaitRow=>({id:'r'+n,person:'p'+n,code:'CMLL9000'+n,name:'SAMPLE '+n,site:n<3?'Majri OB':'Jayant OB',rhr:[n<3?'Virat Singh':'Vinod Pinjarkar'],old,state:'RHR',note:'',salary:true,reason:'Old account closed',
+  bankName:'Canara Bank',accountNo:'7050000445'+n,ifsc:'CNRB0000007',branch:'Warora',file:true,by:'Majri HR',at:'31-12-2026, 10:00',batch:null,mayReturn:true,...more});
+const list=(id:string,to:string,count:number)=>({id,sentTo:[to],count,expires:'2026-12-31T07:00:00Z',at:'31-12-2026, 11:30',triesLeft:5,requestedBy:'Majri HR',mine:true});
+function server(rows:WaitRow[]){
+  const calls:Record<string,unknown>[]=[];let now=rows,batches:ReturnType<typeof list>[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+    if(!init?.body)return Response.json(String(url).includes('request=')?{mime:'image/png',name:'passbook.png',data:btoa('png')}:{rows:now,batches});
+    const body=JSON.parse(String(init.body));calls.push(body);
+    if(body.action==='send'){const groups=new Map<string,WaitRow[]>();for(const one of now.filter(x=>body.ids.includes(x.id)))groups.set(one.rhr[0],[...(groups.get(one.rhr[0])||[]),one]);
+      batches=[...groups].map(([to,mine],i)=>list('b'+i,to,mine.length));now=now.map(one=>body.ids.includes(one.id)?{...one,state:'SENT',batch:batches.find(b=>b.sentTo[0]===one.rhr[0])!}:one);return Response.json({batches});}
+    if(body.action==='verify'){if(body.otp==='000000')return Response.json({error:'Wrong OTP. 4 attempts left.'},{status:400});
+      const mine=now.filter(one=>one.batch?.id===body.batch),bad=mine.slice(1),good=mine.slice(0,1);batches=batches.filter(b=>b.id!==body.batch);
+      now=now.filter(one=>!good.includes(one)).map(one=>bad.includes(one)?{...one,state:'RHR',batch:null,note:'This account now belongs to CMLL90009 SOME ONE.'}:one);
+      return Response.json({saved:good.map(one=>({code:one.code,name:one.name,salary:true,from:'Dec 2026'})),refused:bad.map(one=>({code:one.code,name:one.name,reason:'This account now belongs to CMLL90009 SOME ONE.'}))});}
+    if(body.action==='back'){now=now.map(one=>body.ids.includes(one.id)?{...one,state:'BACK',note:body.reason}:one);return Response.json({sentBack:[]});}
+    if(body.action==='drop'){now=now.filter(one=>one.id!==body.id);return Response.json({removed:true});}
+    return Response.json({});
+  }));
+  return calls;
+}
+
+it('ticks many employees of any site and sends one OTP to each RHR; saved ones leave, a refused one is named and stays',async()=>{
+  const calls=server([row(1),row(2),row(3),row(4,{state:'BACK',note:'Passbook is not readable'})]),onClose=vi.fn();
+  render(<BankUpdates grant={grant} onClose={onClose}/>);
+  await screen.findByRole('table',{name:'Bank accounts waiting for OTP'});
+  expect(screen.queryByRole('checkbox',{name:'Tick SAMPLE 4'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Tick all 3'}));
+  fireEvent.click(screen.getByRole('button',{name:'Send one OTP to RHR for 3 ticked'}));
+  await screen.findByText('2 OTPs are sent for 3 employees: Virat Singh (2), Vinod Pinjarkar (1). Enter it below.');
+  expect(calls[0]).toEqual({action:'send',ids:['r1','r2','r3']});
+  const box=within(screen.getByRole('group',{name:'OTP of Virat Singh'}));
+  fireEvent.change(box.getByLabelText('OTP'),{target:{value:'000000'}});fireEvent.click(box.getByRole('button',{name:'Verify and save 2'}));
+  await screen.findByText('Wrong OTP. 4 attempts left.');expect((box.getByLabelText('OTP') as HTMLInputElement).value).toBe('');
+  await waitFor(()=>expect((box.getByLabelText('OTP') as HTMLInputElement).disabled).toBe(false));
+  fireEvent.change(box.getByLabelText('OTP'),{target:{value:'123456'}});fireEvent.click(box.getByRole('button',{name:'Verify and save 2'}));
+  await screen.findByText('1 employee saved in Employee Master. The Directors are told on Telegram.');
+  expect(screen.getByRole('alert')).toHaveTextContent('SAMPLE 2 (CMLL90002): This account now belongs to CMLL90009 SOME ONE.');
+  expect(screen.queryByText('SAMPLE 1')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Close bank updates'}));expect(onClose).toHaveBeenCalledWith(true);
+});
+
+it('the RHR opens the passbook and sends one back with a reason; a line is removed after a question; figures and search narrow the list',async()=>{
+  const calls=server([row(1),row(2),row(3)]);vi.stubGlobal('URL',Object.assign(URL,{createObjectURL:()=>'blob:x',revokeObjectURL:()=>{}}));
+  render(<BankUpdates grant={grant} onClose={vi.fn()}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'View the passbook of SAMPLE 1'}));
+  await screen.findByAltText('passbook.png');fireEvent.keyDown(document,{key:'Escape'});
+  await waitFor(()=>expect(screen.queryByAltText('passbook.png')).toBeNull());expect(screen.getByRole('dialog',{name:'Bank updates'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Send back SAMPLE 1'}));
+  const back=screen.getByRole('button',{name:'Send back'}) as HTMLButtonElement;expect(back.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Reason for sending back'),{target:{value:'Passbook is not readable'}});fireEvent.click(back);
+  await screen.findByText(/SAMPLE 1 is sent back/);expect(calls[0]).toEqual({action:'back',ids:['r1'],reason:'Passbook is not readable'});
+  fireEvent.click(screen.getByRole('button',{name:/Sent back or not saved/}));
+  expect(within(screen.getByRole('table',{name:'Bank accounts waiting for OTP'})).getAllByRole('row')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button',{name:/^3All$/}));
+  fireEvent.change(screen.getByLabelText('Search'),{target:{value:'sample 3 jayant'}});
+  expect(within(screen.getByRole('table',{name:'Bank accounts waiting for OTP'})).getAllByRole('row')).toHaveLength(2);
+  const ask=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValue(true),remove=screen.getByRole('button',{name:'Remove SAMPLE 3 from the waiting list'});
+  fireEvent.click(remove);expect(calls).toHaveLength(1);fireEvent.click(remove);
+  await waitFor(()=>expect(calls[1]).toEqual({action:'drop',id:'r3'}));expect(ask).toHaveBeenCalledTimes(2);
+  await screen.findByText(/SAMPLE 3 is taken out of the list/);
+});
+
+const line=(more:Partial<ReportRow>):ReportRow=>({id:'x',person:'p1',code:'CMLL90001',name:'SAMPLE 1',site:'Majri OB',gone:false,oldBank:'State Bank of India',oldAccount:'10000004821',oldIfsc:'SBIN0000001',oldBranch:'Rajura',newBank:'Canara Bank',newAccount:'70500004451',newIfsc:'CNRB0000007',newBranch:'Warora',
+  use:'For salary',reason:'Old account closed',passbook:'Uploaded',file:{person:'p1',account:'a1'},by:'Majri HR',at:'30-12-2026, 10:00',day:'2026-12-30',otpAt:'31-12-2026, 11:00',approvedBy:'Virat Singh',approvedAt:'31-12-2026, 11:10',status:'Updated',note:'',from:'Dec 2026',pulse:'New bank received',...more});
+
+it('the report: site by site, then the employees of the site pressed; status and dates narrow it; the site figures count an employee once',async()=>{
+  const rows=[line({}),line({id:'y',oldBank:'Union Bank'}),line({id:'z',code:'CMLL90003',name:'SAMPLE 3',site:'Jayant OB',status:"Waiting for RHR's OTP",approvedBy:'',approvedAt:'',from:'',pulse:''}),line({id:'n',code:'CMLL90004',name:'SAMPLE 4',newBank:'',newAccount:'',status:'No bank on record',file:null})],asked:string[]=[];
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{asked.push(String(url));return Response.json({rows,sites:[{site:'Jayant OB',rhr:'Vinod Pinjarkar',employees:5},{site:'Majri OB',rhr:'Virat Singh',employees:7}],from:'',to:'',more:false,max:5000,pulseRead:true,at:'31-12-2026, 12:00'});}));
+  render(<BankUpdates grant={grant} start="report" onClose={vi.fn()}/>);
+  const sites=await screen.findByRole('table',{name:'Bank update report, site by site'});
+  expect(within(within(sites).getByText('Majri OB').closest('tr')!).getAllByRole('cell').map(cell=>cell.textContent)).toEqual(['Majri OB','Virat Singh','7','1','1','0','0','1','100%']);
+  expect(within(sites).getAllByRole('row').at(-1)).toHaveTextContent('Total122110150%');
+  fireEvent.click(within(sites).getByRole('button',{name:'Jayant OB'}));
+  const table=()=>screen.getByRole('table',{name:'Bank update report'});
+  expect(within(table()).getAllByRole('row')).toHaveLength(2);
+  fireEvent.click(within(sites).getByRole('button',{name:'Jayant OB'}));
+  fireEvent.change(screen.getByLabelText('Status'),{target:{value:'Updated'}});
+  expect(within(table()).getAllByRole('row')).toHaveLength(3);expect(table()).toHaveTextContent('New bank received');
+  fireEvent.change(screen.getByLabelText('Entered from'),{target:{value:'2026-12-30'}});fireEvent.click(screen.getByRole('button',{name:'Show'}));
+  await waitFor(()=>expect(asked.at(-1)).toMatch(/report=1&from=2026-12-30$/));
+  expect(siteFigures(rows).entered).toBe(2);
+  expect(reportLines(rows)[0]).toMatchObject({code:'CMLL90001',oldAccount:'10000004821',newAccount:'70500004451',approvedBy:'Virat Singh',from:'Dec 2026',pulse:'New bank received'});
+  expect(waitLines([row(1,{state:'SENT'})])[0]).toMatchObject({status:'OTP sent to RHR',use:'For salary',oldAccount:'10000004821'});
+});
+
+it('the line under Serial No. 1 says how many wait and opens the window; a login that may not open it sees no line',async()=>{
+  server([row(1),row(2,{state:'BACK',note:'x'})]);
+  const {unmount}=render(<BankWaitingLine grant={grant} refresh={0} onSaved={vi.fn()}/>);
+  expect(await screen.findByText(/waiting for RHR's OTP: 2/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Open waiting list'}));
+  expect(await screen.findByRole('dialog',{name:'Bank updates'})).toBeTruthy();unmount();
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({error:'Edit on Employee Master is needed for the bank accounts.'},{status:403})));
+  const {container}=render(<BankWaitingLine grant={grant} refresh={0} onSaved={vi.fn()}/>);
+  await waitFor(()=>expect(fetch).toHaveBeenCalled());expect(container.textContent).toBe('');
+});

@@ -84,6 +84,16 @@ export function createSheetPayslips(pool,{request=fetch,key=()=>process.env.MIS_
     if(!response.ok)throw fail(response.status===401?'Payslips are not connected to Pulse-II (the shared key does not match).':response.status===404?'Pulse-II does not give the salary sheet to HR Pulse yet.':result?.error||`Pulse-II answered ${response.status}.`,response.status===401||response.status===404?503:response.status>=500?502:response.status);
     return result||{};
   }
+  /** What Pulse-II's salary master took of the banks approved here: Map(number → {last4, receivedAt}). Asking makes it take them now. */
+  async function approvedReceived(){
+    const secret=key();
+    if(!secret)throw fail('Not connected to Pulse-II on this server (MIS_SYNC_KEY).',503);
+    const response=await request(new URL('/api/integrations/hr/salary-hold/approved-banks',origin),{headers:{'X-HR-Pulse-Key':secret,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)});
+    if(!response.ok)throw fail(`Pulse-II answered ${response.status}.`,502);
+    const result=await response.json();
+    if(!Array.isArray(result?.banks))throw fail('Pulse-II did not send the list.',502);
+    return new Map(result.banks.map(one=>[String(one.number),{last4:String(one.last4||''),receivedAt:one.receivedAt||''}]));
+  }
   /** The details of the numbers, read after Pulse-II answered. */
   async function detailsOf(numbers,month){
     const joined=new Map(),register=new Map(),locked=new Map();
@@ -153,5 +163,5 @@ export function createSheetPayslips(pool,{request=fetch,key=()=>process.env.MIS_
       people:made.map(one=>({number:one.number,hasPan:!!one.pan,slip:one.slip}))};
   }
   // sheetOf: also read by driver-master.mjs (who was paid at a site for a month).
-  return {sheetPayslips,sheetOf};
+  return {sheetPayslips,sheetOf,approvedReceived};
 }
