@@ -46,7 +46,7 @@
 import {employeeNumber,groupOf,isoDate,monthOf,monthsBack,needsLicence,nextMonth} from './dashboard-data.mjs';
 import {siteDisplayName} from './site-names.mjs';
 import {SITE_NAMES} from './mis-site-move.mjs';
-import {PERSON_FORM_FIELDS} from './person-form.mjs';
+import {PERSON_FORM_FIELDS,EXPIRED_WORDS,APPROVED_SOURCES,APPROVED_FROM} from './person-form.mjs';
 import {MANDATORY_FIELDS,MASTER_FIELDS,hasReferenceType} from './person-form-fields.mjs';
 import {statusWords} from './employee-status.mjs';
 
@@ -63,8 +63,8 @@ const WORDS={OB:'OB',IT:'IT',HR:'HR',EHS:'EHS'};
 export const UPDATED_FROM='2026-12-21T10:30:00Z';
 export const SCREEN_SOURCES=['','HR Analytics person form','HR Analytics person form (RHR OTP)','Update licence (RHR OTP)','Update licence (first entry)'];
 /* What moves an Excel person to Excel to MIS HR updated: a save with the RHR's OTP, from 22-12-2026 00:00 India time. */
-export const MOVE_SOURCES=['HR Analytics person form (RHR OTP)','Update licence (RHR OTP)'];
-export const MOVED_FROM='2026-12-21T18:30:00Z';
+export const MOVE_SOURCES=APPROVED_SOURCES;
+export const MOVED_FROM=APPROVED_FROM;
 export const UPDATED_SQL=`SELECT record_id::text AS id,max(created_at) AS at,min(created_at) AS first,(array_agg(actor ORDER BY created_at DESC))[1] AS "by",(array_agg(actor ORDER BY created_at))[1] AS "firstBy",jsonb_agg(COALESCE(detail->'fields','[]'::jsonb)) AS fields
   FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND COALESCE(detail->>'source','')=ANY($1) AND created_at>=$2::timestamptz GROUP BY record_id`;
 const LINE_LABELS={name:'Name',department:'Department',designation:'Designation',category:'Category',reportingTo:'Reporting to',contact:'Contact',email:'Email',status:'Status',workingHours:'Working hours',
@@ -120,8 +120,10 @@ export const missingOf=person=>REQUIRED.filter(([,held])=>!held(person)).map(([l
    approved". Judged on the record as it stands, so a person moves between the two by itself; nobody goes back to Excel.
    The scans not read: null, and the page says "not read", never a guess. A context with no scans reading asks none. */
 const scanGaps=async ctx=>{if(!ctx.scans)return new Map();try{return await ctx.scans();}catch{return null;}};
-/** What this person still lacks: the scans first, as the form lists them, then the boxes. */
-export const gapsOf=(person,scans)=>[...(scans?.get(String(person.id))||[]),...missingOf(person)];
+/* 31 Dec 2026, point 6: a driver's or operator's licence that is over is not 100% complete until it is renewed (today still counts). */
+const expiredOf=(person,today)=>needsLicence(person)&&person.dlTill&&today&&person.dlTill<today?[EXPIRED_WORDS]:[];
+/** What this person still lacks: the scans first, as the form lists them, then the boxes, then a licence that has expired. */
+export const gapsOf=(person,scans,today)=>[...(scans?.get(String(person.id))||[]),...missingOf(person),...expiredOf(person,today)];
 export const FILL_NAMES={complete:'Updated · 100% complete',partly:'Updated · partly filled (approved by OTP)'};
 
 /* The automatic Employee Status in the lists (26 Dec 2026: "add employee status column in Serial No. 1 lists also"): the Dashboard's one
@@ -165,7 +167,7 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       const moved=from==='excel'&&isUpdated(person,updated);
       cells.get(key)[moved?'updated':from]++;
       // The approved, in two: nothing mandatory missing, or still missing some. Both are inside "updated".
-      if(moved&&scans)cells.get(key)[gapsOf(person,scans).length?'partly':'complete']++;
+      if(moved&&scans)cells.get(key)[gapsOf(person,scans,ctx.today).length?'partly':'complete']++;
       const away=STATUS_COUNTS[status?.get(person.id)?.status];
       if(away)cells.get(key)[away]++;
     }
@@ -282,7 +284,7 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
     const inDay=save=>!today||save.day===ctx.today;
     for(const person of ctx.active){
       if(sourceOf(person)!=='excel'||(group&&person.group!==group)||(drivers&&(drivers==='yes')!==(person.group==='Drivers'))||(category&&categoryOf(person)!==category))continue;
-      const site=place(person),mine=saves.get(person.id)||[],done=isUpdated(person,updated),missing=gapsOf(person,scans),full=done&&!missing.length;
+      const site=place(person),mine=saves.get(person.id)||[],done=isUpdated(person,updated),missing=gapsOf(person,scans,ctx.today),full=done&&!missing.length;
       // The save that counts for the employee: the last that changed a box of the form, else the last of all.
       const last=mine[mine.length-1],credit=[...mine].reverse().find(save=>save.fields.some(field=>BOXES.has(field)))||last||(done?{by:updated.get(person.id).by,at:new Date(updated.get(person.id).at).toISOString(),day:'',fields:[],n:0}:null);
       if(!sites.has(site))sites.set(site,{site,todo:0,done:0,complete:0,partly:0,now:new Set(),last:null});
@@ -396,7 +398,7 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
         // fill: 'complete' (nothing mandatory missing) or 'partly' (approved, details still missing); none = both.
         const fill=FILL_NAMES[spec.fill]?spec.fill:'',scans=await scanGaps(ctx);
         if(!scans)fail('The scans of the form could not be read just now. Press Refresh in a minute.');
-        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>({person,gaps:gapsOf(person,scans)}))
+        const rows=ctx.active.filter(person=>sourceOf(person)==='excel'&&isUpdated(person,updated)).map(person=>({person,gaps:gapsOf(person,scans,ctx.today)}))
           .filter(({gaps})=>!fill||(fill==='complete')===!gaps.length).map(({person,gaps})=>{const got=updated.get(person.id);
           return {code:person.code,name:person.name,site:place(person),designation:person.designation,missing:gaps.join(', ')||'Nothing missing',
             at:[showTime(got.at),got.by].filter(Boolean).join(' · '),status:statusOf(person),group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)};}).filter(fits).sort(order);
@@ -405,7 +407,7 @@ export function createDriverMaster({now=()=>Date.now(),salarySheet,fail,answer,s
       }
       // "Imported from Excel" is the people not updated since; the Audit Trail not read leaves them all there, as the count does.
       const changed=await updatedOf(ctx),statusOf=await statusReader(ctx),scans=spec.from==='excel'?await scanGaps(ctx):null;
-      const rows=ctx.active.filter(only).map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:gapsOf(person,scans).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
+      const rows=ctx.active.filter(only).map(person=>({status:statusOf(person),code:person.code,name:person.name,site:place(person),designation:person.designation,joined:showDay(person.joined),key:keyOf(person,changed),from:cameFrom(person,changed),missing:gapsOf(person,scans,ctx.today).join(', ')||'Nothing missing: save the form once',group:person.group,category:categoryOf(person),open:{k:'person',id:person.id},...licenceMark(person)}))
         .filter(row=>fits(row)&&(!spec.from||row.key===spec.from)).sort(order);
       // Imported from Excel says what each person still needs to move to Updated in software.
       const excel=spec.from==='excel';

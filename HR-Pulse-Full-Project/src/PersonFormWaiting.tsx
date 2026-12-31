@@ -3,6 +3,7 @@ import {ChevronDown,ChevronUp,Send,ShieldCheck} from 'lucide-react';
 import {api} from './api';
 import type {ListSpec} from './Dashboard';
 import {editNext,otpWords,validTill,type OtpBatch,type OtpResult} from './PersonForm';
+import type {DraftInfo} from './PersonFormPage';
 
 /* Waiting for RHR's OTP, under Serial No. 1 A (owner, 21 Dec 2026, on the employee form: "while updating the employee
    data here also i need otp to rhr … how will you keep the OTP single or bulk"; shown Person-Form-OTP-Preview.html,
@@ -17,10 +18,10 @@ import {editNext,otpWords,validTill,type OtpBatch,type OtpResult} from './Person
    reason; it stays here as Sent back until it is corrected on the form. OTP valid 1 hour; no limit on the RHR's list.
    A licence row has no stage: it is at the RHR. */
 type Stage='SITE'|'RHR'|'BACK';
-type Row={designation?:{from:string;to:string;reason:string}|null;correction?:string;id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
+type Row={locked?:{field:string;label:string;from:string;to:string;reason:string}[];final?:boolean;designation?:{from:string;to:string;reason:string}|null;correction?:string;id:string;person:string;code:string;name:string;site:string;rhr:string[];fields:string[];requestedBy:string;at:string;note:string;batch:string|null;stage?:Stage;siteHr?:string;mayReject?:boolean;mayEdit?:boolean;region?:string;group?:string};
 type Contact={name:string;mobile:string};
 type Approvers={site:string;siteHr:Contact|null;rhr:Contact[]};
-type Data={max:number;minutes:number;rows:Row[];batches:OtpBatch[];approvers?:Approvers[]};
+type Data={max:number;minutes:number;rows:Row[];batches:OtpBatch[];shared?:DraftInfo[];approvers?:Approvers[]};
 const tel=(one:Contact)=>one.mobile?`${one.name} (${one.mobile})`:one.name;
 const forwardedWords=(out:{forwarded:{code:string;name:string;rhr:string[]}[]})=>`Site HR's OTP accepted: ${out.forwarded.map(one=>`${one.code} ${one.name}`).join(', ')} now wait${out.forwarded.length===1?'s':''} for the RHR's OTP (${[...new Set(out.forwarded.flatMap(one=>one.rhr))].join(' / ')}). Nothing is in the Employee Master yet.`;
 const validFor=(minutes:number)=>minutes%60?`${minutes} minutes`:`${minutes/60} hour${minutes===60?'':'s'}`;
@@ -164,6 +165,12 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
         </button>;
       })}
     </div>}
+    {/* 31 Dec 2026, points 3 and 4: work saved and not sent, with how far each one is and who saved it. Anybody of the site who may edit goes on with it. */}
+    {words.twoSteps&&Boolean(data.shared?.length)&&<details className="dm-drafts"><summary><b>Drafts saved, not sent yet: {data.shared!.length}</b> <small>shared with everyone at the site who can edit the employee</small></summary>
+      <div className="dash-scroll"><table className="dash-table" data-smart-print="print" data-smart-print-list="person-form-drafts">
+        <thead><tr><th>Employee code</th><th>Name</th><th>Site</th><th>Designation</th><th>Filled</th><th>Still missing</th><th>Saved by</th><th>Saved on</th></tr></thead>
+        <tbody>{data.shared!.map(one=><tr key={one.person}><td>{one.code}</td><td><button type="button" className="dash-link" title="Open the form and go on" onClick={()=>open({k:'person',id:one.person})}>{one.name}</button></td><td>{one.site}</td><td>{one.designation}</td>
+          <td>{one.total?`${one.filled} of ${one.total}`:'Open to count'}</td><td>{one.missing?one.missing.join(', ')||'Nothing missing: send it':''}</td><td>{one.by}</td><td>{one.at}</td></tr>)}</tbody></table></div></details>}
     {shown&&<section className="dm-wait" aria-label={words.title}>
       {said&&<p className="dash-lic-done" role="status">{said}</p>}
       {problem&&<p className="error" role="alert">{problem}</p>}
@@ -203,7 +210,7 @@ export function WaitingList({grant,refresh,open,onSaved,words}:Props&{words:Wait
           <tbody>{listed.map(row=><tr key={row.id}>
             <td>{tickable(row)&&<input type="checkbox" aria-label={`Tick ${row.code} ${row.name}`} checked={ticked.has(row.id)} disabled={Boolean(busy)} onChange={event=>tick(row.id,event.target.checked)}/>}</td>
             <td>{row.code}</td><td><button type="button" className="dash-link" title="Open the employee's card and form" onClick={()=>open({k:'person',id:row.person})}>{row.name}</button></td>
-            <td>{row.site}</td>{byRegion&&<><td>{row.region||'No region'}</td><td>{row.group||'Other staff'}</td></>}<td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}{row.designation&&<small className="warn"><br/>Designation change: {row.designation.from||'blank'} → {row.designation.to} · reason: {row.designation.reason}</small>}</td><td>{row.requestedBy}</td><td>{row.at}</td>
+            <td>{row.site}</td>{byRegion&&<><td>{row.region||'No region'}</td><td>{row.group||'Other staff'}</td></>}<td>{row.rhr.join(' / ')}</td><td>{row.fields.join(', ')}{row.designation&&<small className="warn"><br/>Designation change: {row.designation.from||'blank'} → {row.designation.to} · reason: {row.designation.reason}</small>}{(row.locked||[]).filter(one=>one.field!=='designation').map(one=><small key={one.field} className="warn"><br/>{one.label} change: {one.from||'blank'} → {one.to} · reason: {one.reason}</small>)}</td><td>{row.requestedBy}</td><td>{row.at}</td>
             <td>{stageChip(row)}{row.mayReject&&<> <button type="button" className="dash-link" aria-label={`Send back ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{setBack([row.id]);setReason('');}}>Send back</button></>}</td>
             {/* Owner, 25 Dec 2026: an Edit button for each person, only until an OTP is asked or given for the change. */}
             <td>{row.mayEdit&&<button type="button" className="dash-link" aria-label={`Edit the details of ${row.code} ${row.name}`} disabled={Boolean(busy)} onClick={()=>{editNext.person=row.person;open({k:'person',id:row.person});}}>Edit</button>}</td>

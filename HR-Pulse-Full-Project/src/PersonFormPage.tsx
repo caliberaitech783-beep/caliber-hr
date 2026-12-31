@@ -12,6 +12,8 @@ import './person-form-page.css';
 
 /** One employee of the list on the left. missing / status come with the list the page was opened from, when it has them. */
 export type Listed={id:string;code:string;name:string;sub:string;missing?:number;status?:string;open:Record<string,string>};
+/** A draft saved for the site and not sent yet, with its real progress (31 Dec 2026). filled / total are left out for a draft from before. */
+export type DraftInfo={person:string;code:string;name:string;designation?:string;site:string;by:string;at:string;filled?:number;total?:number;missing?:string[]};
 export type Mark='draft'|'site'|'correction'|'kept'|'otp'|'back';
 /* The list a name was pressed in (Update progress › Step 4), handed to the page that opens next. Emptied once read. */
 export const personList:{people:Listed[];title:string;back:string}={people:[],title:'',back:''};
@@ -35,13 +37,13 @@ const CHIPS=['All','Missing','Not started','Incomplete','Kept','Waiting OTP','Dr
 const MARK:Record<Mark,[string,string]>={draft:['Draft saved','k'],site:['Waiting Site HR OTP','w'],correction:['Correction required','b'],kept:['Kept','k'],otp:['Waiting RHR OTP','w'],back:['Sent back','b']};
 const STATUS:Record<string,string>={Completed:'d',Partly:'p','Not started':'k'};
 
-export default function PersonFormPage({back,where,people,at,marks,counts,go,close,nextRef,name,sub,chips,children}:{
-  back:string;where:string;people:Listed[];at:string;marks:Map<string,Mark>;counts:Map<string,[number,number,boolean]>;go:(one:Listed)=>void;close:()=>void;
+export default function PersonFormPage({back,where,people,at,marks,counts,drafts,go,close,nextRef,name,sub,chips,children}:{
+  back:string;where:string;people:Listed[];at:string;marks:Map<string,Mark>;counts:Map<string,[number,number,boolean]>;drafts?:Map<string,DraftInfo>;go:(one:Listed)=>void;close:()=>void;
   nextRef:{current:Listed|null};name:string;sub:string;chips?:ReactNode;children:ReactNode;
 }){
   const [find,setFind]=useState(''),[chip,setChip]=useState<typeof CHIPS[number]>('All'),[listOpen,setListOpen]=useState(false),list=useRef<HTMLDivElement|null>(null);
   /* What is known of each employee: the exact count once their form was opened here, else what the list said. */
-  const lackOf=(one:Listed)=>{const count=counts.get(one.id);return count?count[1]-count[0]:one.missing;};
+  const lackOf=(one:Listed)=>{const count=counts.get(one.id);const saved=drafts?.get(one.id);return count?count[1]-count[0]:saved?.total?saved.total-(saved.filled||0):one.missing;};
   const state=(one:Listed)=>{
     const mark=marks.get(one.id);
     if(mark)return MARK[mark][0];
@@ -53,7 +55,7 @@ export default function PersonFormPage({back,where,people,at,marks,counts,go,clo
   const needle=find.trim();
   const shown=useMemo(()=>people.filter(one=>passes(one,chip)&&matchesSmartSearch(needle,one.code,one.name,one.sub)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [people,chip,needle,marks,counts]);
+    [people,chip,needle,marks,counts,drafts]);
   const pos=shown.findIndex(one=>one.id===at),many=people.length>1;
   nextRef.current=pos>=0?shown[pos+1]||null:null;
   useEffect(()=>{list.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({block:'nearest'});},[at]);
@@ -74,7 +76,7 @@ export default function PersonFormPage({back,where,people,at,marks,counts,go,clo
           <div className="pf-chips" role="group" aria-label="Which employees">{CHIPS.map(one=><button type="button" key={one} aria-pressed={chip===one} onClick={()=>setChip(one)}>{one}<i>{people.filter(person=>passes(person,one)).length}</i></button>)}</div>
         </div>
         <div className="pf-plist" ref={list}>
-          {shown.map(one=>{const count=counts.get(one.id),lack=lackOf(one),mark=marks.get(one.id);
+          {shown.map(one=>{const saved=drafts?.get(one.id),count=counts.get(one.id)||(saved?.total?[saved.filled||0,saved.total] as const:undefined),lack=lackOf(one),mark=marks.get(one.id);
             return <button type="button" key={one.id} className="pf-pl" aria-current={one.id===at?'true':undefined} onClick={()=>{if(one.id!==at)go(one);setListOpen(false);}}>
               <span className="pf-av" aria-hidden="true">{initials(one.name)}</span>
               <span className="pf-pt"><b>{one.name}</b><small>{[one.code,one.sub].filter(Boolean).join(' · ')}</small>
@@ -82,7 +84,8 @@ export default function PersonFormPage({back,where,people,at,marks,counts,go,clo
                   {count?<><i aria-hidden="true"><u className={lack?'':'full'} style={{width:(count[1]?count[0]*100/count[1]:0)+'%'}}/></i><span>filled {count[0]} / {count[1]}</span></>
                     :lack===undefined?null:<span className={lack?'lack':'full'}>{lack?`${lack} missing`:'Nothing missing'}</span>}
                   {mark?<em className={MARK[mark][1]}>{MARK[mark][0]}</em>:<em className={STATUS[state(one)]||'k'}>{state(one)}</em>}
-                </span></span></button>;})}
+                </span>
+                {saved&&mark==='draft'&&<small className="pf-draft">by {saved.by}, {saved.at}{saved.missing?.length?` · missing: ${saved.missing.slice(0,3).join(', ')}${saved.missing.length>3?` +${saved.missing.length-3}`:''}`:''}</small>}</span></button>;})}
           {!shown.length&&<p className="pf-none">Nobody of this list matches.</p>}
         </div>
       </div>}

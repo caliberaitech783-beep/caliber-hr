@@ -13,3 +13,5 @@ export function aadhaarValid(value: unknown): boolean;
 export function placeholder(value: unknown): boolean;
 export const JOINING_REFERENCE_TYPES: readonly string[];
 export function hasReferenceType(value: unknown): boolean;
+export const LOCKED_FIELDS: readonly string[];
+export function joiningProblem(joiningDate: string, dob: string): string;

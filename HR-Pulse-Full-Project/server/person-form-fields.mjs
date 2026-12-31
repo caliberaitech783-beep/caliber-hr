@@ -55,6 +55,7 @@ const RESIDENT_KEYS = ['RESIDENT', 'RESIDENTTYPE', 'RESIDENTCATEGORY', 'CAMPLOCA
    a word of the list is taken; norm: how a value on record is read; also: other columns it is read from, never written;
    officeFirst: a joining form heading whose first entry stands in; kind: how a typed value is checked. */
 export const PERSON_FORM_FIELDS = Object.freeze({
+  name: {label: 'Employee name', office: ['Full Name *'], line: 'name'},
   designation: {label: 'Designation', office: ['Designation *'], line: 'designation'},
   department: {label: 'Department', office: ['Department *', 'Department'], line: 'department'},
   category: {label: 'Category', office: ['Skill Level'], line: 'category', officeAlso: ['Skill Category'], list: SKILL_TYPES, strict: true, norm: skillOf},
@@ -103,6 +104,15 @@ export const PERSON_FORM_FIELDS = Object.freeze({
   refName: {label: 'Reference name', office: ['Reference Name'], source: ['REFERENCENAME', 'REFERENCEBY', 'REFERREDBY', 'REFERENCE']},
 });
 
+/* 31 Dec 2026 (six points of the employee form, "build this all 6 points"): the details of an employee on record that are changed
+   only with a reason and the RHR's OTP. The designation was the first (29 Dec 2026); the name and the date of joining came
+   with point 1. A blank date of joining is only filled, with no reason. */
+export const LOCKED_FIELDS = Object.freeze(['designation', 'name', 'joiningDate']);
+/** Is the date of joining possible for this date of birth? Words when not. */
+export function joiningProblem(joiningDate, dob) {
+  return ISO.test(text(joiningDate)) && ISO.test(text(dob)) && text(joiningDate) < yearsOn(text(dob), 18) ? 'Date of joining is before the employee was 18 years old. Check it against the date of birth.' : '';
+}
+
 /* The mandatory boxes, in the file's order. Employee ID and Name are mandatory too and always on record; the driving
    licence (number and validity) is mandatory for a driver or operator and is entered in the Update licence box. */
 export const MANDATORY_FIELDS = Object.freeze(['fatherName', 'designation', 'joiningDate', 'dob', 'mobile', 'emergency', 'marital', 'address', 'district', 'state', 'pin', 'aadhaar', 'uan',
@@ -132,6 +142,7 @@ const yearsOn = (day, years) => String(Number(day.slice(0, 4)) + years) + day.sl
 /** A typed box as it is kept; refuses what cannot be one. */
 export function cleanPersonField(field, value, today = '', hours = currentWorkingHours()) {
   const spec = PERSON_FORM_FIELDS[field], raw = text(value).replace(/\s+/g, ' '), name = spec.label, lower = name.toLowerCase();
+  if (field === 'name') { if (raw.length < 2 || raw.length > 80 || !/^\p{L}[\p{L}\p{M} .'’()\/-]*$/u.test(raw)) fail('Employee name: 2 to 80 letters, no numbers.'); return raw; }
   if (field === 'designation') { if (raw.length < 2 || raw.length > 80) fail('Choose the designation.'); return raw; }
   if (field === 'department') { if (raw.length < 2 || raw.length > 80) fail('Choose the department.'); return raw; }
   if (field === 'workingHours') { const v = normalizeWorkingHours(raw, hours); if (!v) fail(workingHoursProblem(raw, hours) || 'Choose the working hours.'); return v; }

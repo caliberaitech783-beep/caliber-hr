@@ -224,7 +224,13 @@ export async function licenceUpdateScenario(pool){
   await assert.rejects(psave(editor,inputN),/Aadhaar card scan/);
   await psave(editor,{...inputN,action:'draft',fields:{fatherName:'Sample Parent'}});
   assert.deepEqual((await pform(naresh)).draft,{fatherName:'Sample Parent'});
-  assert.equal((await service.personForm(viratEdit,new URLSearchParams({person:naresh}))).draft,null);
+  // 31 Dec 2026: the draft is shared; a colleague sees whose it is, and one who opened the form before it writes over nothing.
+  const seen=await service.personForm(viratEdit,new URLSearchParams({person:naresh}));
+  assert.deepEqual([seen.draft,seen.draftBy,seen.draftVersion,seen.approved],[{fatherName:'Sample Parent'},'Manohar Sheshrao Deoke',1,false]);
+  assert.equal((await psave(viratEdit,{...inputN,action:'draft',draftVersion:null,request:null,fields:{fatherName:'Another'}})).conflict.what,'draft');
+  const listed=(await service.personForm(editor,new URLSearchParams({waiting:'1'}))).shared;
+  assert.deepEqual([listed.length,listed[0].code,listed[0].total-listed[0].filled],[1,'CMPL104',listed[0].missing.length]);
+  assert.ok(listed[0].missing.includes('UAN')&&listed[0].missing.includes('Aadhaar card scan'));
   assert.equal((await pform(naresh)).waiting,null);
   await uploadScans(naresh);await uploadScans(id(103));
   await assert.rejects(psave(editor,{...inputN,fields:{...complete,branch:'N/A'}}),/Branch/);
@@ -257,6 +263,7 @@ export async function licenceUpdateScenario(pool){
   assert.equal((await pool.query("SELECT detail->>'source' AS source FROM hr_audit WHERE kind='employeeMasterRegister' AND record_id=$1 ORDER BY created_at DESC LIMIT 1",[naresh])).rows[0].source,'HR Analytics person form (RHR OTP)');
   const afterForm=await pform(naresh);
   assert.deepEqual([afterForm.values.uan,afterForm.values.refType,afterForm.values.refName,afterForm.waiting],['100200300400','Walk-in','Self',null]);
+  assert.equal(afterForm.approved,true,'approved as Serial No. 1 counts it');
   waitingNow=await service.personForm(editor,new URLSearchParams({waiting:'1'}));
   assert.deepEqual(waitingNow.rows.map(row=>[row.code,row.batch,row.note]),[['CMPL103',null,'UAN was changed meanwhile. Open the form and fill it again.']]);
   assert.deepEqual(await psave(editor,{action:'remove',id:keptK.id}),{removed:true});
@@ -288,6 +295,27 @@ export async function licenceUpdateScenario(pool){
   assert.deepEqual([toRhr.step,toRhr.sentTo],['RHR',['Virat Singh']]);
   assert.deepEqual((await psave(viratEdit,{action:'verify',batch:toRhr.id,otp:(await formOtp(toRhr.id)).match(/OTP: (\d{6})/)[1]})).saved,[{code:'CMPL104',name:'Naresh Uike'}]);
   assert.equal((await pform(naresh)).values.refName,'Self, walk-in (Majri gate)');
+  // 31 Dec 2026, points 1 and 2: the name and the date of joining with their reasons, and a final approval that changes no detail.
+  {
+    clock+=61_000;
+    const now1=await pform(naresh),keep=await psave(editor,{person:naresh,line:now1.line,form:now1.form,request:null,draftVersion:null,send:true,fields:{name:'Naresh Kumar Uike',joiningDate:'2022-06-01'},reasons:{name:'Spelling as per Aadhaar card',joiningDate:'As per the appointment letter'}});
+    await psave(viratEdit,{action:'verify',batch:keep.batch.id,otp:(await formOtp(keep.batch.id)).match(/OTP: (\d{6})/)[1]});
+    const row=(await pool.query('SELECT name,data FROM hr_employee_master_register WHERE id=$1',[naresh])).rows[0];
+    assert.deepEqual([row.name,row.data.name,row.data.joiningDate],['Naresh Kumar Uike','Naresh Kumar Uike','01-06-2022']);
+    clock+=61_000;
+    const now2=await pform(naresh),last=await psave(editor,{action:'final',person:naresh,line:now2.line,form:now2.form,request:null,draftVersion:null,send:true});
+    assert.deepEqual((await psave(viratEdit,{action:'verify',batch:last.batch.id,otp:(await formOtp(last.batch.id)).match(/OTP: (\d{6})/)[1]})).saved.map(one=>one.code),['CMPL104']);
+    assert.equal((await pool.query('SELECT version FROM hr_employee_master_register WHERE id=$1',[naresh])).rows[0].version,now2.line,'no detail is written');
+  }
+  // The private drafts of before are copied once into the shared table, the newest with the others' boxes on the same record.
+  {
+    await pool.query("DELETE FROM hr_person_form_shared_drafts");await pool.query("DELETE FROM hr_schema_marks WHERE name='person-form-shared-drafts'");
+    await pool.query("INSERT INTO hr_person_form_drafts(actor,person_id,fields,line_version,updated_at) VALUES('a','p-old','{\"uan\":\"1\",\"pan\":\"x\"}',3,now()-interval '2 days'),('b','p-old','{\"uan\":\"2\"}',3,now()),('c','p-old','{\"blood\":\"A+\"}',2,now()-interval '1 day')");
+    const {readFile}=await import('node:fs/promises'),sql=await readFile(new URL('./schema.sql',import.meta.url),'utf8'),part=sql.slice(sql.indexOf('DO $shared$'),sql.indexOf('END $shared$;')+13);
+    await pool.query(part);await pool.query(part);
+    assert.deepEqual((await pool.query('SELECT fields,saved_by,version FROM hr_person_form_shared_drafts')).rows,[{fields:{pan:'x',uan:'2'},saved_by:'b',version:1}]);
+    await pool.query("DELETE FROM hr_person_form_shared_drafts");await pool.query("DELETE FROM hr_person_form_drafts WHERE person_id='p-old'");
+  }
   // The Site HR set-up check reads the real tables (owner, 23 Dec 2026: "check how many are not connected").
   const setup=await service.personForm({...admin,permissions:{...admin.permissions,hrDesktopAccess:EDIT}},new URLSearchParams({check:'1'}));
   assert.equal(setup.rows.length,9);assert.equal(setup.notConnected,9,'nobody of the test database is on CMLLHRBOT');

@@ -301,6 +301,10 @@ test('A: the approved are split into 100% complete and partly filled, and add up
     assert.equal(majri.pct,Math.round(100/majri.todo));assert.equal(majri.approvedPct,Math.round(200/majri.todo));
     assert.deepEqual(steps.people.map(row=>[row.code,row.status,row.missing.join()]),[['CMLL5','Approved, partly filled','Candidate photo']]);
     assert.deepEqual((await one.report('update-progress',{place:'Majri OB',by:'*',show:'complete'})).people.map(row=>[row.code,row.status]),[['CMLL1','100% complete']]);
+    // 31 Dec 2026, point 6: a licence over by yesterday is not complete, the last day still is; renewed, the person is complete again.
+    for(const [dlTill,complete] of [['2026-12-27',0],['2026-12-28',1]]){PEOPLE[0].dlTill=dlTill;const now=await one.report('driver-master');assert.equal(add(now.cells,'Majri OB','complete'),complete,dlTill);assert.equal(add(now.cells,'Majri OB','updated'),2);
+      if(!complete)assert.ok((await one.list({k:'driverMaster',from:'updated',fill:'partly'})).rows.some(row=>row.code==='CMLL1'&&row.missing==='Driving licence expired'));}
+    PEOPLE[0].dlTill='2030-01-01';
     // The scans not read: nobody is called complete or partly; the page says "not read".
     const blind=make(NOV,{updated,saves:new Map(),scans:'down'}),unread=await blind.report('driver-master');
     assert.equal(unread.completeRead,false);assert.equal(add(unread.cells,'Majri OB','updated'),2);assert.equal(add(unread.cells,'Majri OB','complete')+add(unread.cells,'Majri OB','partly'),0);

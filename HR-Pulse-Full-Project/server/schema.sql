@@ -234,6 +234,27 @@ CREATE TABLE IF NOT EXISTS hr_person_form_drafts(
   line_version integer, form_version integer, request_id uuid, updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(actor,person_id)
 );
+-- 31 Dec 2026: the draft of an employee's form is shared by every login that may edit that employee (person-form.mjs). The private
+-- drafts of before (hr_person_form_drafts, kept as they are, not read any more) are copied once: the newest of an employee,
+-- with the boxes of the others typed on the same record.
+CREATE TABLE IF NOT EXISTS hr_person_form_shared_drafts(
+  person_id text PRIMARY KEY, fields jsonb NOT NULL, base jsonb, reasons jsonb NOT NULL DEFAULT '{}'::jsonb, missing jsonb,
+  line_version integer, form_version integer, request_id uuid, version integer NOT NULL DEFAULT 1,
+  saved_by text NOT NULL, saved_name text NOT NULL DEFAULT '', saved_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS hr_schema_marks(name text PRIMARY KEY, done_at timestamptz NOT NULL DEFAULT now());
+DO $shared$
+BEGIN
+  INSERT INTO hr_schema_marks(name) VALUES('person-form-shared-drafts') ON CONFLICT(name) DO NOTHING;
+  IF FOUND THEN
+    INSERT INTO hr_person_form_shared_drafts(person_id,fields,line_version,form_version,request_id,saved_by,saved_at)
+    SELECT n.person_id,(SELECT COALESCE(jsonb_object_agg(f.key,f.value ORDER BY d.updated_at),'{}'::jsonb) FROM hr_person_form_drafts d CROSS JOIN LATERAL jsonb_each(d.fields) f
+        WHERE d.person_id=n.person_id AND d.line_version IS NOT DISTINCT FROM n.line_version AND d.form_version IS NOT DISTINCT FROM n.form_version AND d.request_id IS NOT DISTINCT FROM n.request_id),
+      n.line_version,n.form_version,n.request_id,n.actor,n.updated_at
+    FROM (SELECT DISTINCT ON (person_id) * FROM hr_person_form_drafts ORDER BY person_id,updated_at DESC) n
+    ON CONFLICT(person_id) DO NOTHING;
+  END IF;
+END $shared$;
 CREATE TABLE IF NOT EXISTS hr_person_form_requests(
  id uuid PRIMARY KEY, person_key text NOT NULL, person_id text NOT NULL, employee_code text NOT NULL DEFAULT '', employee_name text NOT NULL DEFAULT '',
  site_id uuid, site_code text NOT NULL DEFAULT '', site_name text NOT NULL DEFAULT '', changes jsonb NOT NULL, status text NOT NULL DEFAULT 'WAITING',

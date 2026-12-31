@@ -88,7 +88,7 @@ test('the boxes read the joining form first, then an Edit of the line, then the 
 /* A stand-in database: the two tables of the waiting list, the Employee Master lines and what was written. */
 /* siteHr: the Site HR of a site; the first tests are of sites with none (the change goes straight to the RHR). */
 function fake({form=null,siteHr=()=>null,mobiles=[],required=[],scans={lacking:async()=>new Map()}}={}){
-  const audits=[],updates=[],joined=[],sent=[],requests=[],batches=[];let clock=Date.parse('2026-12-21T06:00:00Z');
+  const audits=[],updates=[],joined=[],sent=[],requests=[],batches=[],drafts=new Map();let clock=Date.parse('2026-12-21T06:00:00Z');
   const lines={l1:{...line,version:line.version},l2:{id:'l2',version:1,data:{employeeId:'CMLL90012',designation:'HELPER',sources:[]}},l3:{id:'l3',version:1,data:{employeeId:'CMLL90013',designation:'DUMPER OPERATOR',sources:[]}}};
   const waiting=row=>row.status==='WAITING',has=(list,id)=>list.map(String).includes(String(id));
   const query=async(sql,params=[])=>{
@@ -96,7 +96,7 @@ function fake({form=null,siteHr=()=>null,mobiles=[],required=[],scans={lacking:a
     if(q.includes("kind='sites'"))return {rows:[{id:'s1'},{id:'s3'}]};
     if(q.includes('FROM hr_employee_master_register'))return {rows:lines[params[0]]?[lines[params[0]]]:[]};
     if(q.includes('FROM hr_records e'))return {rows:form?[form]:[]};
-    if(q.startsWith('UPDATE hr_employee_master_register')){const patch=JSON.parse(params[1]),one=lines[params[0]];updates.push(patch);one.data={...one.data,...patch};one.version++;return {rowCount:1};}
+    if(q.startsWith('UPDATE hr_employee_master_register')){const patch=JSON.parse(params[1]),one=lines[params[0]];updates.push(patch);if(params[2])one.name=params[2];one.data={...one.data,...patch};one.version++;return {rowCount:1};}
     if(q.includes('INSERT INTO hr_audit')){const fixed=/VALUES\(\$1,'([A-Z_]+)'/.exec(q);audits.push(fixed?{action:fixed[1],detail:params[2]}:{action:params[1],detail:params[4]});return {rowCount:1};}
     if(q.startsWith('INSERT INTO hr_person_form_requests')){const [id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes,requested_by,requested_name,requested_at]=params;
       requests.push({id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes:JSON.parse(changes),requested_by,requested_name,requested_at,stage:params[12],status:'WAITING',batch_id:null,note:''});return {rowCount:1};}
@@ -126,7 +126,13 @@ function fake({form=null,siteHr=()=>null,mobiles=[],required=[],scans={lacking:a
     if(q.startsWith("UPDATE hr_person_form_batches SET status='CANCELLED'")){const row=batches.find(one=>one.id===params[0]);row.status='CANCELLED';row.otp_hash=null;return {};}
     if(q.startsWith('SELECT stage,site_hr_ok FROM hr_person_form_requests WHERE person_key=$1'))return {rows:requests.filter(row=>waiting(row)&&row.person_key===params[0])};
     if(q.startsWith('SELECT employee_code,employee_name,site_name,changes FROM hr_person_form_requests'))return {rows:requests.filter(row=>waiting(row)&&row.person_key!==params[0])};
-    if(/^UPDATE|^INSERT|^SELECT \*/.test(q))throw new Error('The stand-in database does not know: '+q.slice(0,90));
+    // The shared draft of an employee (31 Dec 2026).
+    if(q.startsWith('SELECT * FROM hr_person_form_shared_drafts WHERE person_id=$1'))return {rows:drafts.has(params[0])?[drafts.get(params[0])]:[]};
+    if(q.startsWith('SELECT person_id,missing,saved_by'))return {rows:[...drafts.values()]};
+    if(q.startsWith('INSERT INTO hr_person_form_shared_drafts')){const [person_id,fields,base,reasons,missing,line_version,form_version,request_id,saved_by,saved_name,saved_at]=params,version=(drafts.get(person_id)?.version||0)+1;
+      drafts.set(person_id,{person_id,fields:JSON.parse(fields),base:JSON.parse(base),reasons:JSON.parse(reasons),missing:JSON.parse(missing),line_version,form_version,request_id,saved_by,saved_name,saved_at,version});return {rows:[{version}]};}
+    if(q.startsWith('DELETE FROM hr_person_form_shared_drafts')){drafts.delete(params[0]);return {};}
+    if(/^UPDATE|^INSERT|^DELETE|^SELECT \*/.test(q))throw new Error('The stand-in database does not know: '+q.slice(0,90));
     return {rows:[]};
   };
   const pool={query,connect:async()=>({query,release(){}})};
@@ -137,7 +143,7 @@ function fake({form=null,siteHr=()=>null,mobiles=[],required=[],scans={lacking:a
   const service=createPersonForm(pool,{now:()=>clock,siteHr,scans,required,people:async()=>({people:[person,helper,jayant,...mobiles],sites:[{id:'s1',code:'WCL-MAJRI',name:'Majri OC'},{id:'s3',code:'NCL-JAYANT',name:'Jayant OB'}],byId:new Map([['l1',person],['l2',helper],['l3',jayant]])}),saved:()=>{forgot++;},
     writeJoined:async(db,profile,id,v,office)=>{joined.push({id,v,office});},notify:async(db,key,usernames,message)=>{sent.push({key,usernames,message});}});
   const otpOf=batch=>/OTP: (\d{6})/.exec(sent.filter(one=>one.key.startsWith('person-form-otp:'+batch)).map(one=>one.message).join('\n'))[1];
-  return {service,audits,updates,joined,sent,requests,batches,lines,person,otpOf,forgot:()=>forgot,later:ms=>{clock+=ms;}};
+  return {service,audits,updates,joined,sent,requests,batches,lines,person,helper,drafts,otpOf,forgot:()=>forgot,later:ms=>{clock+=ms;}};
 }
 const get=id=>new URLSearchParams({person:id});
 const list=service=>service.personForm(hr,new URLSearchParams({waiting:'1'}));
@@ -685,4 +691,91 @@ test('a helper can be made a driver: the change is kept and goes for its OTPs, a
   // One driver's designation to another is no such change.
   const [plain]=personOtpMessages({otp:'123456',requestedBy:'HR One',rows:[{employee_code:'A1',employee_name:'N',site_name:'Majri OB',changes:{designation:{from:'TIPPER DRIVER',to:'VOLVO DRIVER'}}}]});
   assert.ok(!plain.includes('Becomes a driver'));
+});
+
+/* 31 Dec 2026, six points of the employee form ("build this all 6 points"). */
+test('point 1: the name and the date of joining on record change only with a reason, need the RHR\'s OTP alone, and the RHR sees each marked',async()=>{
+  const {service,lines,sent,otpOf,updates,batches}=fake({siteHr:()=>({name:'Site HR',username:'site.hr'})});
+  Object.assign(lines.l1,{name:'SAMPLE DRIVER'});Object.assign(lines.l1.data,{joiningDate:'01-05-2022',sourceOverrides:{...(lines.l1.data.sourceOverrides||{}),DOJ:'02-05-2022'}});
+  const view=await service.personForm(hr,get('l1')),input={person:'l1',line:view.line,form:view.form};
+  assert.equal(view.values.name,'SAMPLE DRIVER');assert.equal(view.values.joiningDate,'2022-05-02','as the Employee Master shows it: the Edit first');
+  assert.ok(['name','joiningDate'].every(field=>view.lockedFields.includes(field)));
+  await assert.rejects(service.personFormSave(hr,{...input,fields:{name:'SAMPLE DRIVER KUMAR'}}),/employee name is locked/);
+  await assert.rejects(service.personFormSave(hr,{...input,fields:{joiningDate:'2022-06-01'},reasons:{joiningDate:'abc'}}),/date of joining is locked/);
+  await assert.rejects(service.personFormSave(hr,{...input,fields:{name:'SAMPLE 1'},reasons:{name:'Spelling as per Aadhaar'}}),/no numbers/);
+  await assert.rejects(service.personFormSave(hr,{...input,fields:{joiningDate:'1995-01-01',dob:'1990-01-01'},reasons:{joiningDate:'Wrong date in Excel'}}),/before the employee was 18/);
+  const out=await service.personFormSave(hr,{...input,send:true,fields:{name:'SAMPLE DRIVER KUMAR',joiningDate:'2022-06-01'},reasons:{name:'Spelling as per Aadhaar',joiningDate:'Wrong date in Excel'}});
+  assert.equal(out.stage,'RHR','a junior\'s change of locked details alone goes straight to the RHR');
+  assert.match(sent[0].message,/NAME CHANGE\n {3}Employee name: SAMPLE DRIVER → SAMPLE DRIVER KUMAR\n {3}Reason: Spelling as per Aadhaar/);
+  assert.match(sent[0].message,/JOINING DATE CHANGE\n {3}Date of joining: 02-05-2022 → 01-06-2022/);
+  assert.equal(updates.length,0);
+  await service.personFormSave(hr,{action:'verify',batch:batches[0].id,otp:otpOf(batches[0].id)});
+  assert.equal(lines.l1.name,'SAMPLE DRIVER KUMAR');assert.equal(lines.l1.data.name,'SAMPLE DRIVER KUMAR');
+  assert.equal(lines.l1.data.joiningDate,'01-06-2022');assert.ok(!('DOJ' in lines.l1.data.sourceOverrides),'the old Edit no longer hides the new date');
+  assert.equal((await service.personForm(hr,get('l1'))).values.joiningDate,'2022-06-01');
+  // With another box the change keeps its route: the Site HR first.
+  const next=await service.personForm(hr,get('l1'));
+  assert.equal((await service.personFormSave(hr,{person:'l1',line:next.line,form:next.form,fields:{name:'SAMPLE DRIVER',refName:'Self'},reasons:{name:'Back as it was'}})).stage,'SITE');
+});
+
+test('point 2: nothing changed but everything complete: final approval by OTP, no detail written, counted as approved',async()=>{
+  const {service,updates,audits,sent,otpOf,person,requests}=fake();
+  const view=await service.personForm(hr,get('l1')),input={action:'final',person:'l1',line:view.line,form:view.form,request:null,draftVersion:null,send:true};
+  Object.assign(person,{group:'Drivers',dlNo:'MH34 20110045678',dlTill:'2026-12-20'});
+  await assert.rejects(service.personFormSave(hr,input),/licence has expired/);
+  person.dlTill='2026-12-21';
+  const out=await service.personFormSave(hr,input);
+  assert.match(sent[0].message,/FINAL APPROVAL/);assert.deepEqual(out.fields,['Final approval (no detail is changed)']);
+  assert.equal((await list(service)).rows[0].final,true);
+  await assert.rejects(service.personFormSave(hr,{...input,request:requests[0].id}),/already waiting/);
+  const done=await service.personFormSave(hr,{action:'verify',batch:out.batch.id,otp:otpOf(out.batch.id)});
+  assert.deepEqual(done.saved.map(one=>one.code),['CMLL90011']);assert.equal(updates.length,0,'no detail of the employee is written');
+  const line=audits.find(one=>one.action==='UPDATE');
+  assert.equal(line.detail.source,PERSON_OTP_SOURCE);assert.deepEqual(line.detail.fields,[]);
+});
+
+test('point 2: with something still missing there is no final approval',async()=>{
+  const {service}=fake({scans:{lacking:async()=>new Map([['l1',['Candidate photo']]])}}),view=await service.personForm(hr,get('l1'));
+  await assert.rejects(service.personFormSave(hr,{action:'final',person:'l1',line:view.line,form:view.form}),/Candidate photo/);
+});
+
+test('points 3 and 4: an incomplete draft is saved for the site with its progress; the second person is told and writes over nothing',async()=>{
+  const {service,drafts,later,lines,audits}=fake({required:['fatherName','uan','refName'],scans:{lacking:async()=>new Map([['l1',['Candidate photo']]])}});
+  const mine=await service.personForm(hr,get('l1')),input={action:'draft',person:'l1',line:mine.line,form:mine.form,request:null};
+  assert.equal(mine.draftVersion,null);
+  const first=await service.personFormSave(hr,{...input,draftVersion:null,fields:{fatherName:'RAM SAMPLE'}});
+  assert.equal(first.version,1);
+  // A colleague opens it, with who saved it and when.
+  const theirs=await service.personForm(other,get('l1'));
+  assert.deepEqual([theirs.draft,theirs.draftBy,theirs.draftVersion],[{fatherName:'RAM SAMPLE'},hr.name||hr.actor,1]);
+  const shared=(await list(service)).shared;
+  assert.deepEqual([shared.length,shared[0].total-shared[0].filled,shared[0].total],[1,shared[0].missing.length,8]);
+  assert.ok(shared[0].missing.includes('Candidate photo')&&!shared[0].missing.includes('Father\'s name'));
+  // The first person still has the form of before anybody saved: nothing is written over, by a draft, a kept change or a discard.
+  later(1000);
+  for(const stale of [{...input,draftVersion:null,fields:{fatherName:'SHYAM'}},{action:'dropDraft',person:'l1',draftVersion:7},{person:'l1',line:mine.line,form:mine.form,request:null,draftVersion:null,fields:{refName:'Self'}}])
+    assert.equal((await service.personFormSave(other,stale)).conflict.what,'draft');
+  assert.equal(drafts.get('l1').fields.fatherName,'RAM SAMPLE');
+  // An older page sends no version: its own draft is replaced, another login's is not.
+  assert.match((await service.personFormSave(other,{...input,fields:{fatherName:'SHYAM'}})).conflict.message,/saved a draft of this employee on .* Nothing was written over/);
+  assert.equal((await service.personFormSave(other,{...input,draftVersion:1,fields:{fatherName:'RAM SAMPLE',refName:'Self'}})).version,2);
+  // Another box saved on the record meanwhile does not throw the draft away; a box changed on record is left out and named.
+  lines.l1.version++;lines.l1.data={...lines.l1.data,sourceOverrides:{...(lines.l1.data.sourceOverrides||{}),REFERENCENAME:'Someone else'}};
+  const after=await service.personForm(hr,get('l1'));
+  assert.deepEqual([after.draft,after.draftLeft],[{fatherName:'RAM SAMPLE'},['Reference name']]);
+  assert.deepEqual(await service.personFormSave(hr,{action:'dropDraft',person:'l1',draftVersion:2}),{dropped:true});
+  assert.equal(drafts.size,0);assert.ok(audits.some(one=>one.action==='PERSON_FORM_DRAFT_DISCARDED'));
+});
+
+test('point 4: a change kept by somebody else after the form was opened is not replaced silently',async()=>{
+  const {service,requests}=fake(),view=await service.personForm(hr,get('l1')),input={person:'l1',line:view.line,form:view.form,request:null,draftVersion:null};
+  await service.personFormSave(hr,{...input,fields:{refName:'First'}});
+  const second=await service.personFormSave(other,{...input,fields:{refName:'Second'}});
+  assert.equal(second.conflict.what,'request');assert.equal(requests.length,1);assert.equal(requests[0].status,'WAITING');
+});
+
+test('point 6: an expired licence does not stop the OTP of other details',async()=>{
+  const {service,person}=fake();Object.assign(person,{group:'Drivers',dlNo:'MH34 20110045678',dlTill:'2020-01-01'});
+  const view=await service.personForm(hr,get('l1'));assert.equal(view.licence.expired,true);
+  assert.ok((await service.personFormSave(hr,{person:'l1',line:view.line,form:view.form,send:true,fields:{refName:'Self'}})).batch);
 });

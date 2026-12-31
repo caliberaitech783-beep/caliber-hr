@@ -44,7 +44,7 @@ import {siteDisplayName} from './site-names.mjs';
 import {isProjectManager} from './pm-access.mjs';
 import {effective, refusal, routeNeed} from './user-access-catalog.mjs';
 import {loadPeople, isoDate, needsLicence} from './dashboard-data.mjs';
-import {reportBankDetails, bankLockProblem, bankLocks} from './employee-master-register.mjs';
+import {reportBankDetails, bankLockProblem, bankLocks, registerJoiningDate, JOINING_DATE_KEYS} from './employee-master-register.mjs';
 import {SITE_STAFF_REGIONAL_HR, siteStaffRegionalHr} from './site-staff-routing.mjs';
 import {PERSON_FORM_RHR, PERSON_FORM_SITE_HR, mobileOf, officeRhr, personFormSiteHr} from './person-form-approvers.mjs';
 import {mainBotConnected, queueTelegram} from './telegram.mjs';
@@ -57,7 +57,7 @@ const ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const showDay = day => ISO.test(day || '') ? `${day.slice(8, 10)}-${day.slice(5, 7)}-${day.slice(0, 4)}` : '';
 
 import {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MARITAL_TYPES, SKILL_TYPES, ACCOMMODATION_TYPES, LOCAL_TYPES, CASTE_TYPES, POLICE_VERIFICATION_TYPES, YES_NO, BLOOD_GROUPS,
-  hasReferenceType, placeholder, heldValue, MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed, pairProblems, PAIRED_FIELDS, DUPLICATE_FIELDS, duplicateKey} from './person-form-fields.mjs';
+  hasReferenceType, placeholder, heldValue, MANDATORY_FIELDS, SENSITIVE_FIELDS as SENSITIVE, cleanPersonField, listed, pairProblems, PAIRED_FIELDS, DUPLICATE_FIELDS, duplicateKey, LOCKED_FIELDS, joiningProblem} from './person-form-fields.mjs';
 export {PERSON_FORM_FIELDS, REFERENCE_TYPES, RESIDENT_TYPES, MANDATORY_FIELDS, cleanPersonField} from './person-form-fields.mjs';
 /* Working hours as the Working Hour Master names them ("12", "12 hrs" → "12 hours"); anything else as written. */
 const hoursShown = value => { const m = text(value).toLowerCase().match(/^0?(\d{1,2})(?:\.0+)?\s*(?:h|hr|hrs|hour|hours)?\.?$/); return m && Number(m[1]) >= 1 && Number(m[1]) <= 24 ? hoursLabel(Number(m[1])) : text(value); };
@@ -83,6 +83,10 @@ export function personFormValues(line, form) {
   for (const [field, spec] of Object.entries(PERSON_FORM_FIELDS)) {
     let value = '';
     for (const heading of spec.office) if (!value) value = text(office[heading]);
+    // The name as the Employee Master lists it: the record's own name, not a workbook's.
+    if (field === 'name') value = form ? text(form.name) || value : text(line?.name) || text(data.name);
+    // The date of joining as the Employee Master shows it: an Edit of the line first (registerJoiningDate).
+    if (field === 'joiningDate' && !value && !text(form?.data?.joiningDate) && line) value = registerJoiningDate({uploaded: text(data.joiningDate), overrides: over, written: JOINING_DATE_KEYS.map(key => src[key]).filter(Boolean)}).date;
     if (field === 'designation' && form) value = text(form.data?.designationTitle) || value || text(form.designation);
     // As the Employee Master lists a joined employee: the department master's name first, the form's own category last.
     if (field === 'department' && form) value = text(form.department) || value;
@@ -116,6 +120,8 @@ export const PERSON_OTP_MINUTES = 60, PERSON_OTP_TRIES = 5, PERSON_OTP_RESEND_SE
    RHR for the RHR's OTP (one or many), BACK was sent back with a reason and waits to be corrected and sent again. */
 export const STAGE_SITE = 'SITE', STAGE_RHR = 'RHR', STAGE_BACK = 'BACK';
 export const PERSON_OTP_SOURCE = 'HR Analytics person form (RHR OTP)';
+/* The saves that make an Excel person approved, and from when: driver-master.mjs reads them from here. */
+export const APPROVED_SOURCES = [PERSON_OTP_SOURCE, 'Update licence (RHR OTP)'], APPROVED_FROM = '2026-12-21T18:30:00Z';
 const norm = value => String(value ?? '').trim().toLowerCase();
 const UUID = /^[0-9a-f-]{36}$/i;
 const otpHash = (id, otp) => createHash('sha256').update('person-form:' + id + ':' + otp).digest('hex');
@@ -150,17 +156,28 @@ export const lockedDesignation = row => Boolean(row?.changes?.designation?.reaso
 /** Does this designation change make a driver or operator of somebody who is not one by the designation on record? */
 export const becomesDriver = change => /driver|operator/i.test(text(change?.to)) && !/driver|operator/i.test(text(change?.from));
 const designationOf = row => lockedDesignation(row) ? {from: text(row.changes.designation.from), to: text(row.changes.designation.to), reason: row.changes.designation.reason} : null;
+/* 31 Dec 2026, point 1: the same lock for the name and the date of joining. The reason is kept on the change itself. */
+export const LOCK_WORDS = {designation: 'DESIGNATION CHANGE', name: 'NAME CHANGE', joiningDate: 'JOINING DATE CHANGE'};
+/** The locked details a kept change holds: [{field, label, from, to, reason}], dates day first. */
+export const lockedChanges = row => LOCKED_FIELDS.filter(field => row?.changes?.[field]?.reason).map(field => { const one = row.changes[field], day = value => PERSON_FORM_FIELDS[field].date ? showDay(text(value)) || text(value) : text(value);
+  return {field, label: PERSON_FORM_FIELDS[field].label, from: day(one.from), to: day(one.to), reason: one.reason}; });
+/* Point 2: everything is on record but no box was changed (only a scan or a first licence was missing). Such a request holds
+   no change; the RHR's OTP approves the record as it stands and changes no detail. */
+export const isFinal = row => Boolean(row?.changes) && !Object.keys(row.changes).length;
+export const FINAL_WORDS = 'Final approval (no detail is changed)';
+export const EXPIRED_WORDS = 'Driving licence expired';
 /* A value as Telegram shows it: a bank, UAN or PAN number by its last 4 characters only. */
 const told = (field, value) => !value ? '(blank)' : SENSITIVE.has(field) ? '••••' + String(value).slice(-4) : PERSON_FORM_FIELDS[field].date ? showDay(value) : value;
 /** The parts of the RHR's message (Telegram takes 4,096 characters): the numbered employees, the OTP in the last part. */
 export function personOtpMessages({rows, otp, requestedBy, minutes = PERSON_OTP_MINUTES, max = 3800, step = STAGE_RHR}) {
   // 29 Dec 2026: the designation changes of joined employees stand first, marked, so none passes unnoticed in a long list.
-  rows = [...rows.filter(lockedDesignation), ...rows.filter(row => !lockedDesignation(row))];
+  rows = [...rows.filter(row => lockedChanges(row).length), ...rows.filter(row => !lockedChanges(row).length)];
   const site = step === STAGE_SITE, valid = minutes % 60 ? `${minutes} minutes` : `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
   const blocks = [(site ? '🧾 Employee details: your OTP as Site HR is needed (1st OTP)\n' : '🧾 Employee details: your OTP is needed\n') + `${rows.length} employee${rows.length === 1 ? '' : 's'} · asked by ${requestedBy}\n`,
     ...rows.map((row, index) => [`${index + 1}. ${row.employee_code} · ${row.employee_name} · ${row.site_name}`,
-      ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (field === 'designation' && change.reason ? '   ⚠ DESIGNATION CHANGE\n' : '')
-        + `   ${PERSON_FORM_FIELDS[field].label}: ${told(field, change.from)} → ${told(field, change.to)}` + (field === 'designation' && change.reason ? `\n   Reason: ${change.reason}` : '')
+      ...(isFinal(row) ? ['   ✅ FINAL APPROVAL: every mandatory detail and scan is on record. No detail is changed.'] : []),
+      ...Object.entries(row.changes).filter(([field]) => PERSON_FORM_FIELDS[field]).map(([field, change]) => (LOCK_WORDS[field] && change.reason ? `   ⚠ ${LOCK_WORDS[field]}\n` : '')
+        + `   ${PERSON_FORM_FIELDS[field].label}: ${told(field, change.from)} → ${told(field, change.to)}` + (LOCK_WORDS[field] && change.reason ? `\n   Reason: ${change.reason}` : '')
         + (field === 'designation' && becomesDriver(change) ? '\n   ⚠ Becomes a driver / operator: the driving licence and its scan are entered after this OTP' : ''))].join('\n')),
     `\nOTP: ${otp}\nValid for ${valid}. Tell the OTP only if the list is right. ` + (site ? 'After your OTP the change goes to the RHR for his OTP; nothing changes in the Employee Master before that.' : 'Nothing changes in the Employee Master until it is entered in HR Pulse.')];
   const parts = []; let part = '';
@@ -177,7 +194,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   const actorOf = profile => norm(profile.actor);
   const nameOf = profile => String(profile.name || profile.actor || '').trim().slice(0, 80);
   const keyOf = person => person.number ? 'n:' + person.number : 'id:' + person.id;
-  const labelsOf = changes => Object.keys(changes).filter(field => PERSON_FORM_FIELDS[field]).map(field => PERSON_FORM_FIELDS[field].label);
+  const labelsOf = changes => isFinal({changes}) ? [FINAL_WORDS] : Object.keys(changes).filter(field => PERSON_FORM_FIELDS[field]).map(field => PERSON_FORM_FIELDS[field].label);
   const audit = (db, actor, action, id, detail) => db.query('INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,$2,$3,$4,$5)', [actor, action, 'personForm', id, detail]);
   async function tx(fn) {
     const db = await pool.connect();
@@ -197,9 +214,9 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   }
   /** The two records of the person as they are now. */
   async function records(db, person, lock = '') {
-    const line = person.source === 'register' ? (await db.query(`SELECT id::text AS id,version,data FROM hr_employee_master_register WHERE id::text=$1 ${lock}`, [person.id])).rows[0] : null;
+    const line = person.source === 'register' ? (await db.query(`SELECT id::text AS id,version,name,data FROM hr_employee_master_register WHERE id::text=$1 ${lock}`, [person.id])).rows[0] : null;
     const formId = person.joinedId || (person.source === 'joining' ? person.id : '');
-    const form = formId ? (await db.query(`SELECT e.id::text AS id,e.version,e.status,e.data,des.name AS designation,dep.name AS department FROM hr_records e
+    const form = formId ? (await db.query(`SELECT e.id::text AS id,e.version,e.status,e.name,e.data,des.name AS designation,dep.name AS department FROM hr_records e
       LEFT JOIN hr_records des ON des.kind='designations' AND des.id::text=e.data->>'designationId'
       LEFT JOIN hr_records dep ON dep.kind='departments' AND dep.id::text=e.data->>'departmentId' WHERE e.id::text=$1 AND e.kind='employees' ${lock ? 'FOR UPDATE OF e' : ''}`, [formId])).rows[0] : null;
     if (!line && !form) fail('The Employee Master record of this employee was not found.', 404);
@@ -226,17 +243,11 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   }
   const everyone = async () => { try { return (await people()).people || []; } catch { return []; } };
 
-  async function completeness(db, person, values, missing) {
-    const issues = [...missing];
+  /** The mandatory boxes that are blank or cannot be right: Employee ID, name and the boxes of the form; not the licence or the scans. */
+  async function boxIssues(person, values) {
+    const issues = [];
     if (placeholder(person.code)) issues.push('Employee ID');
-    if (placeholder(person.name)) issues.push('Employee name');
-    // Owner, 30 Dec 2026 ("allow the driver or operator designation change with RHR OTP"): a person who is not a driver or
-    // operator today may be given such a designation. The licence and its scan cannot be entered before that (they are asked
-    // of drivers and operators only), so they are not asked here: they become missing once the RHR's OTP saves the change.
-    if (needsLicence(person)) {
-      if (placeholder(person.dlNo)) issues.push('Licence number');
-      if (!showDay(person.dlTill)) issues.push('Licence validity');
-    }
+    if (placeholder(values.name || person.name)) issues.push('Employee name');
     const pairs = pairProblems(values);
     for (const field of required) {
       if (field === 'refType') {
@@ -249,6 +260,16 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
         catch { issues.push(PERSON_FORM_FIELDS[field].label); }
       }
     }
+    return issues;
+  }
+  const licenceIssues = person => needsLicence(person) ? [...(placeholder(person.dlNo) ? ['Licence number'] : []), ...(!showDay(person.dlTill) ? ['Licence validity'] : [])] : [];
+  /* Point 6 (31 Dec 2026): an expired licence stops no OTP of other details (salary work goes on), but the employee is not 100% complete. */
+  const licenceExpired = person => needsLicence(person) && Boolean(showDay(person.dlTill)) && person.dlTill < indiaDay();
+  async function completeness(db, person, values, missing) {
+    // Owner, 30 Dec 2026 ("allow the driver or operator designation change with RHR OTP"): a person who is not a driver or
+    // operator today may be given such a designation. The licence and its scan cannot be entered before that (they are asked
+    // of drivers and operators only), so they are not asked here: they become missing once the RHR's OTP saves the change.
+    const issues = [...missing, ...licenceIssues(person), ...await boxIssues(person, values)];
     if (issues.length) fail('Complete or correct ' + issues.join(', ') + ' before waiting list or OTP.', 409);
     for (const [field, hit] of Object.entries(await duplicatesOf(db, person, values)))
       if (DUPLICATE_FIELDS[field] === 'stop') fail(duplicateWords(field, hit), 409);
@@ -268,6 +289,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
           values[field] = change.to;
         }
         await completeness(db, person, values, missing.get(id) || []);
+        if (isFinal(row) && licenceExpired(person)) fail('The driving licence has expired. Renew it with Update licence; the final approval comes after that.');
       } catch (error) {
         if (!error.status) throw error;
         problems.set(row.id, error.message);
@@ -276,20 +298,92 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     return problems;
   }
 
-  async function draft(profile, input) {
-    const {person} = await personOf(profile, input.person);
-    if (person.gone) fail('This employee has left.', 409);
+  /* Points 3 and 4 (31 Dec 2026): one draft for each employee, shared by every login that may edit that employee, complete or not.
+     It carries who saved it, when, and a version: a login that opened the form before the last save is told so and nothing
+     is written over. base: what each box held on record when the draft was saved, so a licence or another box saved
+     meanwhile does not throw the draft away; only a box changed on record meanwhile is left out, and named. */
+  const sharedDraft = async (db, id, lock = '') => (await db.query(`SELECT * FROM hr_person_form_shared_drafts WHERE person_id=$1 ${lock}`, [id])).rows[0] || null;
+  const draftBy = row => row.saved_name || row.saved_by;
+  /** Somebody saved a draft after this form was opened (an older page sends no version: then only another login's draft counts). */
+  const draftClash = (profile, input, row) => {
+    const seen = input?.draftVersion;
+    if (seen === undefined ? !row || norm(row.saved_by) === actorOf(profile) : (row?.version ?? null) === seen) return null;
+    return row ? {what: 'draft', by: draftBy(row), at: showTime(row.saved_at), message: `${draftBy(row)} saved a draft of this employee on ${showTime(row.saved_at)}, after you opened the form. Nothing was written over.`}
+      : {what: 'draft', by: '', at: '', message: 'The draft of this employee was sent or discarded after you opened the form. Nothing was written over.'};
+  };
+  const requestClash = (input, held) => {
+    if (input?.request === undefined || (held?.id || null) === input.request) return null;
+    return held ? {what: 'request', by: held.requested_name || held.requested_by, at: showTime(held.requested_at), message: `${held.requested_name || held.requested_by} kept a change of this employee on ${showTime(held.requested_at)}, after you opened the form. Nothing was written over.`}
+      : {what: 'request', by: '', at: '', message: 'The change that was waiting for this employee was saved or removed after you opened the form. Nothing was written over.'};
+  };
+  function draftFields(input) {
     const fields = input.fields;
     if (!fields || typeof fields !== 'object' || Array.isArray(fields) ||
         Object.entries(fields).some(([key,value]) => !Object.hasOwn(PERSON_FORM_FIELDS,key) || typeof value !== 'string' || value.length > 1000)) fail('Invalid draft.');
+    return fields;
+  }
+  const reasonsOf = input => Object.fromEntries(LOCKED_FIELDS.map(field => [field, text(input?.reasons?.[field]).slice(0, DESIGNATION_REASON_MAX)]).filter(([, why]) => why));
+
+  async function draft(profile, input) {
+    const {person} = await personOf(profile, input.person);
+    if (person.gone) fail('This employee has left.', 409);
+    const fields = draftFields(input);
     return tx(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['person-form:' + keyOf(person)]);
-      const {line, form} = await records(db, person);
+      const {line, form} = await records(db, person), {values} = personFormValues(line, form);
       const held = (await db.query("SELECT * FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING'", [keyOf(person)])).rows[0];
-      if ((line?.version ?? null) !== input.line || (form?.version ?? null) !== input.form || (held?.id || null) !== (input.request || null)) fail('Record changed. Reopen the form.', 409);
-      await db.query('INSERT INTO hr_person_form_drafts(actor,person_id,fields,line_version,form_version,request_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(actor,person_id) DO UPDATE SET fields=excluded.fields,line_version=excluded.line_version,form_version=excluded.form_version,request_id=excluded.request_id,updated_at=now()', [actorOf(profile),person.id,JSON.stringify(fields),input.line,input.form,held?.id || null]);
-      await audit(db, profile.actor, 'PERSON_FORM_DRAFT', person.id, {fields:Object.keys(fields)});
-      return {draft:true};
+      const clash = requestClash({request: input.request || null}, held) || draftClash(profile, input, await sharedDraft(db, person.id, 'FOR UPDATE'));
+      if (clash) return {conflict: clash};
+      if ((line?.version ?? null) !== input.line || (form?.version ?? null) !== input.form) return {conflict: {what: 'record', by: '', at: '', message: 'The record of this employee was changed after you opened the form. Nothing was written over.'}};
+      const missing = await boxIssues(person, {...values, ...fields}), at = new Date(now());
+      const version = (await db.query(`INSERT INTO hr_person_form_shared_drafts(person_id,fields,base,reasons,missing,line_version,form_version,request_id,saved_by,saved_name,saved_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        ON CONFLICT(person_id) DO UPDATE SET fields=excluded.fields,base=excluded.base,reasons=excluded.reasons,missing=excluded.missing,line_version=excluded.line_version,form_version=excluded.form_version,request_id=excluded.request_id,
+          saved_by=excluded.saved_by,saved_name=excluded.saved_name,saved_at=excluded.saved_at,version=hr_person_form_shared_drafts.version+1 RETURNING version`,
+        [person.id, JSON.stringify(fields), JSON.stringify(Object.fromEntries(Object.keys(fields).map(field => [field, values[field] || '']))), JSON.stringify(reasonsOf(input)), JSON.stringify(missing), input.line, input.form, held?.id || null, actorOf(profile), nameOf(profile), at])).rows[0]?.version;
+      await audit(db, profile.actor, 'PERSON_FORM_DRAFT', person.id, {code: person.code, name: person.name, fields: Object.keys(fields)});
+      return {draft: true, version, by: nameOf(profile), at: showTime(at)};
+    });
+  }
+  async function dropDraft(profile, input) {
+    const {person} = await personOf(profile, input.person);
+    return tx(async db => {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['person-form:' + keyOf(person)]);
+      const row = await sharedDraft(db, person.id, 'FOR UPDATE'), clash = draftClash(profile, {draftVersion: input.draftVersion ?? null}, row);
+      if (clash) return {conflict: clash};
+      if (!row) return {dropped: false};
+      await db.query('DELETE FROM hr_person_form_shared_drafts WHERE person_id=$1', [person.id]);
+      await audit(db, profile.actor, 'PERSON_FORM_DRAFT_DISCARDED', person.id, {code: person.code, name: person.name, savedBy: row.saved_by, fields: Object.keys(row.fields || {})});
+      return {dropped: true};
+    });
+  }
+  /** The saved draft as the form opens it: the boxes that still stand, the ones left out, and whether it can be used now. */
+  function draftView(row, values, kept, line, form) {
+    if (!row) return {draft: null, draftVersion: null};
+    const about = {draftVersion: row.version, draftBy: draftBy(row), draftAt: showTime(row.saved_at)};
+    // A change kept since, of which this draft knows nothing: the change is shown, the draft is not laid over it.
+    if (kept && row.request_id !== kept.id) return {...about, draft: null, staleDraft: true};
+    // A private draft from before 31 Dec 2026 has no base: it stands only while the record is the one it was typed on.
+    if (!row.base && (row.line_version !== (line?.version ?? null) || row.form_version !== (form?.version ?? null))) return {...about, draft: null, staleDraft: true};
+    const use = {}, left = [];
+    for (const [field, value] of Object.entries(row.fields || {})) {
+      if (!PERSON_FORM_FIELDS[field] || value === values[field]) continue;
+      if (row.base && text(row.base[field]) !== text(values[field])) left.push(PERSON_FORM_FIELDS[field].label); else use[field] = value;
+    }
+    return {...about, draft: use, draftReasons: row.reasons || {}, draftLeft: left};
+  }
+  /** The drafts of the login's sites with the real progress: what was blank when saved, and the scans and licence as they are now. */
+  async function draftList(ids) {
+    const saved = (await pool.query('SELECT person_id,missing,saved_by,saved_name,saved_at FROM hr_person_form_shared_drafts ORDER BY saved_at DESC')).rows;
+    if (!saved.length) return [];
+    const base = await people(), sites = new Map(base.sites.map(site => [site.id, siteDisplayName(site.name, site.code || '')]));
+    const mine = saved.map(row => ({row, person: base.byId.get(String(row.person_id))})).filter(({person}) => person && !person.gone && (ids === null || ids.map(String).includes(String(person.siteId))));
+    const lacking = scans && mine.length ? await scans.lacking(mine.map(({person}) => person.id)) : new Map();
+    return mine.map(({row, person}) => {
+      const about = {person: person.id, code: person.code, name: person.name, designation: text(person.designation), site: sites.get(person.siteId) || text(person.site), by: draftBy(row), at: showTime(row.saved_at)};
+      if (!Array.isArray(row.missing)) return about;
+      const licence = needsLicence(person), missing = [...(lacking.get(String(person.id)) || []), ...row.missing, ...licenceIssues(person), ...(licenceExpired(person) ? [EXPIRED_WORDS] : [])];
+      const total = required.length + 2 + (licence ? 2 : 0) + (scans ? licence ? 4 : 3 : 0);
+      return {...about, total, filled: Math.max(0, total - missing.length), missing};
     });
   }
 
@@ -299,15 +393,15 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const {rows} = await pool.query(`SELECT * FROM hr_person_form_requests WHERE status='WAITING' ORDER BY requested_at,id`);
     const mine = rows.filter(row => ids === null || ids.map(String).includes(String(row.site_id))), count = new Map();
     const problems = await corrections(pool, mine);
-    const drafts = (await pool.query('SELECT person_id FROM hr_person_form_drafts WHERE actor=$1',[actorOf(profile)])).rows.map(row => row.person_id);
+const shared = await draftList(ids), drafts = shared.map(one => one.person);
     for (const row of mine) if (!problems.has(row.id) && live.has(row.batch_id)) count.set(row.batch_id, (count.get(row.batch_id) || 0) + 1);
     const contacts = new Map(), byId = new Map(list.map(person => [String(person.id), person]));
     for (const row of mine) if (!contacts.has(row.site_name)) contacts.set(row.site_name, {site: row.site_name, ...approversOf(list, row.site_code)});
-    return {drafts, max: PERSON_OTP_MAX, minutes: PERSON_OTP_MINUTES, approvers: [...contacts.values()],
+    return {drafts, shared, max: PERSON_OTP_MAX, minutes: PERSON_OTP_MINUTES, approvers: [...contacts.values()],
       rows: mine.map(row => ({id: row.id, person: row.person_id, code: row.employee_code, name: row.employee_name, site: row.site_name, rhr: personFormRhr(row.site_code).map(r => r.name), fields: labelsOf(row.changes),
         stage: stageOf(row), siteHr: siteHrOf(row.site_code)?.name || '', mayReject: mayReject(profile, row), correction: problems.get(row.id), mayEdit: problems.has(row.id) || mayEdit(row, live.has(row.batch_id)),
         region: personFormRegion(row.site_code), group: personFormGroup(byId.get(String(row.person_id))),
-        designation: designationOf(row),
+        designation: designationOf(row), locked: lockedChanges(row), final: isFinal(row),
         requestedBy: row.requested_name || row.requested_by, at: showTime(row.requested_at), note: row.note || '', batch: live.has(row.batch_id) ? row.batch_id : null})),
       batches: [...count].map(([id, n]) => batchView(live.get(id), profile, n))};
   }
@@ -378,22 +472,24 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     const {line, form} = await records(pool, person), {values} = personFormValues(line, form);
     const kept = (await pool.query(`SELECT * FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' ORDER BY requested_at DESC LIMIT 1`, [keyOf(person)])).rows[0];
     const correction = kept && (await corrections(pool, [kept])).get(kept.id);
-    const own = (await pool.query('SELECT fields,line_version,form_version,request_id FROM hr_person_form_drafts WHERE actor=$1 AND person_id=$2', [actorOf(profile),person.id])).rows[0];
-    const approved = Boolean((await pool.query("SELECT id FROM hr_person_form_requests WHERE person_key=$1 AND status='SAVED' LIMIT 1",[keyOf(person)])).rows.length);
-    const resume = own && own.line_version === (line?.version ?? null) && own.form_version === (form?.version ?? null) && own.request_id === (kept?.id || null);
+    const saved = draftView(await sharedDraft(pool, person.id), values, kept, line, form);
+    // Approved = counted by Serial No. 1: a save with the RHR's OTP on the Employee Master line (driver-master.mjs MOVE_SOURCES,
+    // MOVED_FROM); an employee with a joining form only: a change of this form that was saved.
+    const approved = Boolean((line ? await pool.query(`SELECT 1 FROM hr_audit WHERE kind='employeeMasterRegister' AND action='UPDATE' AND record_id IS NOT NULL AND record_id::text=$1 AND detail->>'source'=ANY($2) AND created_at>=$3::timestamptz LIMIT 1`, [line.id, APPROVED_SOURCES, APPROVED_FROM])
+      : await pool.query("SELECT id FROM hr_person_form_requests WHERE person_key=$1 AND status='SAVED' LIMIT 1",[keyOf(person)])).rows.length);
     const batch = !correction && kept?.batch_id ? (await liveBatches(pool)).get(kept.batch_id) : null;
     return {person: {id: person.id, code: person.code, name: person.name, site: siteName, gone: Boolean(person.gone), source: form ? 'Joining form' : 'Excel import in HR'},
       designationLocked: true,
       // Bank accounts (30 Dec 2026): the bank boxes that hold a value are read only once an account no. is on record.
       bankLocked: Object.keys(bankLocks(values)),
-      approved, draft: resume ? own.fields : null, staleDraft: Boolean(own && !resume), values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, residentTypes: RESIDENT_TYPES,
+      approved, ...saved, lockedFields: LOCKED_FIELDS.filter(field => values[field]), values, line: line?.version ?? null, form: form?.version ?? null, referenceTypes: REFERENCE_TYPES, residentTypes: RESIDENT_TYPES,
       // 26 Dec 2026: the boxes that are mandatory (starred; a blank one is listed, it never stops a save) and the lists of the boxes.
       mandatory: MANDATORY_FIELDS, lists: {marital: MARITAL_TYPES, category: SKILL_TYPES, accommodation: ACCOMMODATION_TYPES, local: LOCAL_TYPES, caste: CASTE_TYPES, policeVerification: POLICE_VERIFICATION_TYPES, cspRun: YES_NO, cspEligible: YES_NO, blood: BLOOD_GROUPS},
       workingHours: (await hours().catch(() => currentWorkingHours())).map(hoursLabel), today: indiaDay(), rhr: personFormRhr(site?.code || '').map(r => r.name),
       // The 1st OTP: the Site HR's, when this login is a junior HR of the site; null when the change goes straight to the RHR.
       siteHr: firstStage(actorOf(profile), site?.code || '', siteHrOf) === STAGE_SITE ? siteHrOf(site?.code).name : null,
       // The change waiting for the RHR's OTP: shown to this login because it may edit the form itself.
-      waiting: kept ? {id: kept.id, stage: stageOf(kept), mayReject: mayReject(profile, kept), correction, mayEdit: Boolean(correction) || mayEdit(kept, batch), fields: labelsOf(kept.changes), designation: designationOf(kept), values: Object.fromEntries(Object.entries(kept.changes).map(([field, change]) => [field, change.to])),
+      waiting: kept ? {id: kept.id, stage: stageOf(kept), mayReject: mayReject(profile, kept), correction, mayEdit: Boolean(correction) || mayEdit(kept, batch), fields: labelsOf(kept.changes), designation: designationOf(kept), locked: lockedChanges(kept), final: isFinal(kept), values: Object.fromEntries(Object.entries(kept.changes).map(([field, change]) => [field, change.to])),
         requestedBy: kept.requested_name || kept.requested_by, at: showTime(kept.requested_at), note: kept.note || '', batch: batch ? batchView(batch, profile) : null} : null,
       // The driving licence of a driver or operator, shown on the form; it is changed in the Update licence box (licence-update.mjs).
       licence: needsLicence(person) ? {dlNo: text(person.dlNo), dlTillLabel: showDay(person.dlTill), expired: Boolean(person.dlTill && person.dlTill < indiaDay())} : null};
@@ -406,7 +502,6 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (!Object.hasOwn(typed, field)) continue;
       const raw = text(typed[field]);
       if (raw === before[field]) continue;
-      if (PERSON_FORM_FIELDS[field].fillOnly && before[field]) fail(`${PERSON_FORM_FIELDS[field].label} is on record. It is changed in Employee Master › Edit.`);
       if (!raw) { if (before[field]) fail(`${PERSON_FORM_FIELDS[field].label} cannot be emptied here. Type the right value, or clear it in Employee Master › Edit.`); continue; }
       const value = cleanPersonField(field, raw, today, allowed);
       if (value !== before[field]) changed[field] = value;
@@ -415,6 +510,7 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
     // Bank accounts (30 Dec 2026): a bank box that holds a value is changed only under Bank accounts; a blank one is filled here.
     { const lock = bankLockProblem(before, changed); if (lock) fail(lock.replace(' here.', ' on this form.')); }
     bankWhole(before, changed);
+    if ('joiningDate' in changed) { const why = joiningProblem(changed.joiningDate, changed.dob || before.dob); if (why) fail(why); }
     // 29 Dec 2026: two boxes that contradict each other stop the change when either of them is being changed.
     for (const [field, message] of Object.entries(pairProblems({...before, ...changed}))) if (field in changed || PAIRED_FIELDS[field] in changed) fail(message);
     return {before, keys, changed};
@@ -465,7 +561,11 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
         if (spec.line) patch[spec.line] = spec.lineDate ? showDay(value) : value; else over[keys[field]] = spec.date ? showDay(value) : value;
       }
       if (Object.keys(over).length) patch.sourceOverrides = {...(line.data?.sourceOverrides && typeof line.data.sourceOverrides === 'object' ? line.data.sourceOverrides : {}), ...over};
-      await db.query('UPDATE hr_employee_master_register SET data=data||$2::jsonb,version=version+1 WHERE id::text=$1', [line.id, JSON.stringify(patch)]);
+      // The Employee Master shows an Edit of the joining date before the line's own: a new date takes the old Edit away (as Update from Excel does).
+      if (patch.joiningDate) { const edits = patch.sourceOverrides || line.data?.sourceOverrides;
+        if (edits && typeof edits === 'object' && Object.keys(edits).some(key => JOINING_DATE_KEYS.includes(sourceKey(key)))) patch.sourceOverrides = Object.fromEntries(Object.entries(edits).filter(([key]) => !JOINING_DATE_KEYS.includes(sourceKey(key)))); }
+      // The name stands on the line itself too: that is the one every list reads.
+      await db.query('UPDATE hr_employee_master_register SET data=data||$2::jsonb,name=COALESCE($3,name),version=version+1 WHERE id::text=$1', [line.id, JSON.stringify(patch), patch.name || null]);
       await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPDATE','employeeMasterRegister',$2,$3)",
         [profile.actor, line.id, {source: PERSON_OTP_SOURCE, fields: [...Object.keys(patch).filter(key => key !== 'sourceOverrides'), ...Object.keys(over).map(key => 'source:' + key)]}]);
       written.push('Employee Master line');
@@ -477,40 +577,48 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
 
   /** The form's button: the change goes to the waiting list; with send, its OTP is asked at once. */
   async function keep(profile, input) {
-    const {person, site, siteName} = await personOf(profile, input?.person);
+    const {person, site, siteName} = await personOf(profile, input?.person), final = input?.action === 'final';
     if (person.gone) fail('This employee has left. Their details are changed in Employee Master › Edit.', 409);
-    const typed = input?.fields && typeof input.fields === 'object' && !Array.isArray(input.fields) ? input.fields : fail('Invalid request.');
+    const typed = final ? {} : input?.fields && typeof input.fields === 'object' && !Array.isArray(input.fields) ? input.fields : fail('Invalid request.');
     const key = keyOf(person), id = randomUUID(), allowed = Object.hasOwn(typed, 'workingHours') ? await hours() : undefined; let stage = firstStage(actorOf(profile), site?.code || '', siteHrOf);
     const out = await tx(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['person-form:' + key]);
       const {line, form} = await records(db, person, 'FOR UPDATE');
       if (line && input.line !== line.version) fail('This employee was changed while the form was open. Close it and open it again.', 409);
       if (form && input.form !== form.version) fail('The joining form of this employee changed while the form was open. Close it and open it again.', 409);
-      const {before, changed} = plan(line, form, typed, allowed);
+      // Two people on one employee (point 4): the second is told, and nothing of the first is written over.
+      const waits = (await db.query(`SELECT * FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' FOR UPDATE`, [key])).rows;
+      const clash = requestClash(input, waits[0]) || draftClash(profile, input, await sharedDraft(db, person.id, 'FOR UPDATE'));
+      if (clash) return {conflict: clash};
+      if (final && waits.some(row => stageOf(row) !== STAGE_BACK)) fail('A change of this employee is already waiting for its OTP. That OTP approves the employee.', 409);
+      if (final && licenceExpired(person)) fail('The driving licence has expired. Renew it with Update licence; the final approval comes after that.', 409);
+      const {before, changed} = final ? {before: personFormValues(line, form).values, changed: {}} : plan(line, form, typed, allowed);
       await completeness(db, person, {...before,...changed}, (await scans.lacking([person.id])).get(String(person.id)) || []);
       const changes = Object.fromEntries(Object.entries(changed).map(([field, to]) => [field, {from: before[field], to}]));
       // The locked Designation of every employee, joined or from Excel (owner, 30 Dec 2026: "Lock for everyone"): only with its reason; alone, it needs only the RHR's OTP. Other boxes
       // in the same change keep their route (the Site HR's OTP first when a junior fills it), and the designation waits with them.
-      if ('designation' in changed) {
-        const reason = text(input.designationReason).replace(/\s+/g, ' ');
-        if (reason.length < DESIGNATION_REASON_MIN) fail('The designation is locked. Press Change designation and give the reason; it is saved only after the RHR\'s OTP.');
-        if (reason.length > DESIGNATION_REASON_MAX) fail(`The reason for the designation change is too long (${DESIGNATION_REASON_MAX} letters at most).`);
-        changes.designation.reason = reason;
-        if (Object.keys(changed).length === 1) stage = STAGE_RHR;
+      // 31 Dec 2026, point 1: the name and the date of joining on record in the same way (a blank date is only filled).
+      const locks = LOCKED_FIELDS.filter(field => field in changed && (field === 'designation' || before[field]));
+      for (const field of locks) {
+        const label = PERSON_FORM_FIELDS[field].label.toLowerCase(), reason = text(input.reasons?.[field] ?? (field === 'designation' ? input.designationReason : '')).replace(/\s+/g, ' ');
+        if (reason.length < DESIGNATION_REASON_MIN) fail(`The ${label} is locked. Press Change ${field === 'joiningDate' ? 'joining date' : field} and give the reason; it is saved only after the RHR's OTP.`);
+        if (reason.length > DESIGNATION_REASON_MAX) fail(`The reason for the ${label} change is too long (${DESIGNATION_REASON_MAX} letters at most).`);
+        changes[field].reason = reason;
       }
+      if (locks.length && locks.length === Object.keys(changed).length) stage = STAGE_RHR;
       // A change the Site HR's OTP has already passed on is not edited any more: the RHR sends it back, or it is removed.
-      const held = (await db.query(`SELECT * FROM hr_person_form_requests WHERE person_key=$1 AND status='WAITING' FOR UPDATE`, [key])).rows.find(row => row.site_hr_ok && stageOf(row) !== STAGE_BACK);
+      const held = waits.find(row => row.site_hr_ok && stageOf(row) !== STAGE_BACK);
       if (held && !(await corrections(db,[held])).size) fail('The Site HR\'s OTP was already given for the change of this employee, so it cannot be edited. The RHR can send it back with a reason, or remove the change and fill it again.', 409);
       // One change waits per employee: a new one replaces it (an OTP already out no longer saves the old one).
       await db.query(`UPDATE hr_person_form_requests SET status='REPLACED',batch_id=NULL WHERE person_key=$1 AND status='WAITING'`, [key]);
       await db.query(`INSERT INTO hr_person_form_requests(id,person_key,person_id,employee_code,employee_name,site_id,site_code,site_name,changes,requested_by,requested_name,requested_at,stage)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [id, key, person.id, person.code, person.name, person.siteId || null, site?.code || '', siteName, JSON.stringify(changes), actorOf(profile), nameOf(profile), new Date(now()), stage]);
-      await db.query('DELETE FROM hr_person_form_drafts WHERE actor=$1 AND person_id=$2',[actorOf(profile),person.id]);
-      await audit(db, profile.actor, 'PERSON_FORM_KEPT', id, {code: person.code, name: person.name, site: siteName, fields: labelsOf(changed), stage, ...(changes.designation?.reason ? {designation: changes.designation} : {})});
+      await db.query('DELETE FROM hr_person_form_shared_drafts WHERE person_id=$1', [person.id]);
+      await audit(db, profile.actor, 'PERSON_FORM_KEPT', id, {code: person.code, name: person.name, site: siteName, fields: labelsOf(changed), stage, ...Object.fromEntries(locks.map(field => [field, changes[field]])), ...(final ? {finalApproval: true} : {})});
       return {waiting: true, id, stage, code: person.code, name: person.name, fields: labelsOf(changed), rhr: personFormRhr(site?.code || '').map(r => r.name),
         siteHr: stage === STAGE_SITE ? siteHrOf(site?.code).name : null};
     });
-    if (!input.send) return out;
+    if (out.conflict || !input.send) return out;
     // The change is kept whatever happens to the OTP: a refusal (asked less than a minute ago) is said, not thrown.
     try { return {...out, batch: (await send(profile, {ids: [id]})).batches[0]}; } catch (error) { return {...out, notSent: error.message}; }
   }
@@ -576,11 +684,18 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
       if (before[field] !== text(change.from)) fail(`${PERSON_FORM_FIELDS[field].label} was changed meanwhile. Open the form and fill it again.`);
       changed[field] = change.to;
     }
+    if (isFinal(row)) {
+      // Point 2: the record is approved as it stands. The line's audit is what Serial No. 1 counts; no detail is written.
+      if (found.line) await db.query("INSERT INTO hr_audit(actor,action,kind,record_id,detail) VALUES($1,'UPDATE','employeeMasterRegister',$2,$3)", [profile.actor, found.line.id, {source: PERSON_OTP_SOURCE, fields: [], finalApproval: true}]);
+      await audit(db, profile.actor, 'PERSON_FORM_SAVED', person.id, {code: person.code, name: person.name, site: row.site_name, fields: [], changes: {}, written: [], finalApproval: true, requestedBy: row.requested_by, rhr: batch.rhr.map(r => r.username), otpRequest: batch.id});
+      await db.query(`UPDATE hr_person_form_requests SET status='SAVED',note='',saved_at=$2 WHERE id=$1`, [row.id, new Date(now())]);
+      return ['approval'];
+    }
     if (!Object.keys(changed).length) fail('has nothing to save.');
     // A change kept before Bank accounts that writes over a bank on record is not saved: it is made under Bank accounts.
     if (bankLockProblem(before, changed)) fail('holds a change of the bank on record. Remove this change, and change the bank under Bank accounts.');
     bankWhole(before, changed);
-    const written = await write(db, profile, person, row.site_name, found, before, keys, changed, {requestedBy: row.requested_by, rhr: batch.rhr.map(r => r.username), otpRequest: batch.id, ...(lockedDesignation(row) ? {designationReason: row.changes.designation.reason} : {})});
+    const written = await write(db, profile, person, row.site_name, found, before, keys, changed, {requestedBy: row.requested_by, rhr: batch.rhr.map(r => r.username), otpRequest: batch.id, ...(lockedDesignation(row) ? {designationReason: row.changes.designation.reason} : {}), ...(row.changes.name?.reason ? {nameReason: row.changes.name.reason} : {}), ...(row.changes.joiningDate?.reason ? {joiningDateReason: row.changes.joiningDate.reason} : {})});
     await db.query(`UPDATE hr_person_form_requests SET status='SAVED',note='',saved_at=$2 WHERE id=$1`, [row.id, new Date(now())]);
     return written;
   }
@@ -707,7 +822,8 @@ export function createPersonForm(pool, {now = () => Date.now(), people = () => l
   async function personFormSave(profile, input) {
     const action = String(input?.action || '');
     if (action === 'draft') return draft(profile,input);
-    if (!action) return keep(profile, input);
+    if (action === 'dropDraft') return dropDraft(profile, input);
+    if (!action || action === 'final') return keep(profile, input);
     if (action === 'send') return send(profile, input);
     if (action === 'verify') return verify(profile, input);
     if (action === 'cancel') return cancel(profile, input);

@@ -9,7 +9,7 @@ import ExcelMoved from './ExcelMoved';
 import BiometricLive from './BiometricLive';
 import LicenceCompliance from './LicenceCompliance';
 import PersonForm from './PersonForm';
-import PersonFormPage,{listedFrom,personList,type Listed,type Mark} from './PersonFormPage';
+import PersonFormPage,{listedFrom,personList,type DraftInfo,type Listed,type Mark} from './PersonFormPage';
 import LicenceUpdate,{checkedAt,licenceWords,type LicenceCheck,type LicenceDone,type LicenceState} from './LicenceUpdate';
 import {downloadExcel} from './excelFiles';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -283,8 +283,8 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
      jump to the panel and back. */
   const [wide,setWide]=useState(()=>first.k==='person'&&formSeen.yes),[formHere,setFormHere]=useState(false),[listed,setListed]=useState(()=>first.k==='person'?{...personList}:{people:[] as Listed[],title:'',back:''});
   useEffect(()=>{personList.people=[];personList.title='';personList.back='';},[]);
-  const [marks,setMarks]=useState<Map<string,Mark>>(new Map()),[counts,setCounts]=useState<Map<string,[number,number,boolean]>>(new Map()),[keptAt,setKeptAt]=useState(0);
-  const [ask,setAsk]=useState<{then:()=>void;boxes:number}|null>(null),keeper=useRef<null|(()=>Promise<string>)>(null),nextRef=useRef<Listed|null>(null),carry=useRef(''),onEscape=useRef(()=>{});
+  const [marks,setMarks]=useState<Map<string,Mark>>(new Map()),[counts,setCounts]=useState<Map<string,[number,number,boolean]>>(new Map()),[keptAt,setKeptAt]=useState(0),[drafts,setDrafts]=useState<Map<string,DraftInfo>>(new Map());
+  const [ask,setAsk]=useState<{then:()=>void;boxes:number}|null>(null),keeper=useRef<null|(()=>Promise<string>)>(null),drafter=useRef<null|(()=>Promise<string>)>(null),nextRef=useRef<Listed|null>(null),carry=useRef(''),onEscape=useRef(()=>{});
   useEffect(()=>{
     let active=true;setData(null);setError('');setFind('');setLicence('');setTicked(new Set());setRun('');
     api<Listing>(grant,`dashboard/list?list=${encodeURIComponent(asked)}&month=${encodeURIComponent(month)}&site=${encodeURIComponent(site)}&kind=${encodeURIComponent(kind)}`,'GET',undefined,45000)
@@ -316,8 +316,8 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
   useEffect(()=>{
     if(!formHere)return;
     let active=true;
-    Promise.resolve().then(()=>api<{drafts?:string[];rows?:{person:string;batch:string|null;stage?:string;correction?:string}[]}>(grant,'person-form?waiting=1'))
-      .then(out=>{if(active)setMarks(new Map<string,Mark>([...(out.drafts||[]).map(id=>[id,'draft'] as const),...(out?.rows||[]).map(row=>[String(row.person),row.stage==='BACK'?'back':row.correction?'correction':row.batch?(row.stage==='SITE'?'site':'otp'):'kept'] as const)]));}).catch(()=>{});
+    Promise.resolve().then(()=>api<{drafts?:string[];shared?:DraftInfo[];rows?:{person:string;batch:string|null;stage?:string;correction?:string}[]}>(grant,'person-form?waiting=1'))
+      .then(out=>{if(active)setDrafts(new Map((out.shared||[]).map(one=>[one.person,one] as const)));if(active)setMarks(new Map<string,Mark>([...(out.drafts||[]).map(id=>[id,'draft'] as const),...(out?.rows||[]).map(row=>[String(row.person),row.stage==='BACK'?'back':row.correction?'correction':row.batch?(row.stage==='SITE'?'site':'otp'):'kept'] as const)]));}).catch(()=>{});
     return()=>{active=false;};
   },[grant,formHere,again,keptAt]);
   const push:Open=spec=>setTrail(current=>[...current,{spec,title:''}]);
@@ -349,13 +349,13 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
     setSaved(`${ids.length-failed.length} of ${ids.length} checked with the transport department${verify?.rate?`, ${charged} charged (about ₹${charged*verify.rate})`:`, ${charged} charged`}.${failed.length?` ${failed.length} not checked: ${why.join('; ')}`:''} Nothing on record was changed.`);
   }
   const columns=data?.columns||[],detail=data?.detail,title=detail?.name||data?.title||'';
-  /* Leaving an employee with boxes typed and not kept asks once (point 7): keep, leave without keeping, or stay. Return to the form to save a private draft. */
+  /* Leaving an employee with boxes typed and not kept asks once (point 7): save them as the draft of the site (complete or not), keep, leave without keeping, or stay. */
   const nobody={person:'',values:{}};
   const leave=(then:()=>void)=>{const boxes=wide&&detail?.form&&draft.current.person===detail.form?Object.keys(draft.current.values).length:0;if(boxes)setAsk({then,boxes});else then();};
   onEscape.current=()=>{if(ask)setAsk(null);else leave(trail.length>1?back:close);};
   const move=(one:Listed)=>setTrail(current=>[...current.slice(0,-1),{spec:one.open,title:''}]);
-  async function keepAndLeave(){
-    const run=keeper.current,then=ask?.then;setAsk(null);
+  async function keepAndLeave(way=keeper){
+    const run=way.current,then=ask?.then;setAsk(null);
     if(!run||!then){setSaved('Not kept: complete all required details and scans first, then press Keep in waiting list.');return;}
     const message=await run();if(!message)return;
     draft.current=nobody;carry.current=message;setKeptAt(count=>count+1);then();
@@ -364,20 +364,21 @@ export function Drill({grant,first,from,month,site,kind='all',drill,close}:{gran
     const here=listed.people.find(one=>one.id===top.spec.id),inList=Boolean(here);
     const formSaved=(message:string)=>{draft.current=nobody;setSaved(message);setAgain(count=>count+1);setKeptAt(count=>count+1);};
     return <><PersonFormPage back={trail.length>1?'the list':listed.back||from} where={[from,...trail.slice(0,-1).map(step=>step.title),inList&&trail.length===1?listed.title:''].filter(Boolean).join(' › ')}
-      people={inList?listed.people:[]} at={String(top.spec.id||'')} marks={marks} counts={counts} go={one=>leave(()=>move(one))} close={()=>leave(trail.length>1?back:close)} nextRef={nextRef}
+      people={inList?listed.people:[]} at={String(top.spec.id||'')} marks={marks} counts={counts} drafts={drafts} go={one=>leave(()=>move(one))} close={()=>leave(trail.length>1?back:close)} nextRef={nextRef}
       name={detail?.name||here?.name||''} sub={detail?.sub||[here?.code,here?.sub].filter(Boolean).join(' · ')} chips={detail?(detail.chips||[]).map(chip=><Chip key={chip.text} tone={chip.tone}>{chip.text}</Chip>):undefined}>
       {error?<p role="alert" className="error">{error}</p>:!data||!detail?<p role="status">Reading…</p>:<>
         {saved&&<p className="dash-lic-done" role="status">{saved}</p>}
         {licenceBox}
         {detail.form&&<PersonForm page key={detail.form+':'+again} grant={grant} person={detail.form} draft={draft.current.person===detail.form?draft.current.values:undefined} onDraft={values=>{draft.current={person:detail.form||'',values};}}
-          onSaved={formSaved} onLicence={()=>{setSaved('');setLicence(detail.form||'');}} keeper={keeper}
+          onSaved={formSaved} onLicence={()=>{setSaved('');setLicence(detail.form||'');}} keeper={keeper} drafter={drafter}
           onCount={(filled,total,approved)=>setCounts(current=>{const had=current.get(detail.form||'');return had&&had[0]===filled&&had[1]===total&&had[2]===approved?current:new Map(current).set(detail.form||'',[filled,total,approved]);})}
           onKeptNext={message=>{const next=nextRef.current;if(!next)return formSaved(message);draft.current=nobody;carry.current=message+' The next employee is open.';setKeptAt(count=>count+1);move(next);}}/>}
         <details className="pf-more"><summary>More on record: the employee's card</summary><DetailView detail={detail} open={spec=>leave(()=>push(spec))}/></details></>}
     </PersonFormPage>
     {ask&&<div className="pf-ask-shade"><div className="pf-ask" role="alertdialog" aria-modal="true" aria-label="Boxes typed and not kept">
-      <p><b>{ask.boxes} box{ask.boxes===1?'':'es'} typed for {detail?.name||'this employee'} {ask.boxes===1?'is':'are'} not kept.</b> Return to the form to save a private draft. Keep in waiting list holds the change for the OTP; nothing goes into the Employee Master before the OTP.</p>
+      <p><b>{ask.boxes} box{ask.boxes===1?'':'es'} typed for {detail?.name||'this employee'} {ask.boxes===1?'is':'are'} not kept.</b> Save as draft keeps them, complete or not, for everyone at the site who can edit this employee. Keep in waiting list holds a complete change for the OTP. Nothing goes into the Employee Master before the OTP.</p>
       <div><button type="button" className="go" disabled={!keeper.current} onClick={()=>void keepAndLeave()}>Keep in waiting list</button>
+        <button type="button" className="go" disabled={!drafter.current} onClick={()=>void keepAndLeave(drafter)}>Save as draft</button>
         <button type="button" onClick={()=>{const then=ask.then;setAsk(null);draft.current=nobody;then();}}>Leave without keeping</button>
         <button type="button" onClick={()=>setAsk(null)}>Stay here</button></div></div></div>}</>;
   }
