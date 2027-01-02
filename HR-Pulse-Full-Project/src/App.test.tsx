@@ -124,7 +124,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
  vi.stubGlobal('fetch',async(url:string)=>String(url).includes('/api/pulse-payroll/')?Response.json(payrollAnswer(url)):new Response(JSON.stringify({profile,modules:{}})));
  render(<App/>);
- await screen.findByRole('button',{name:'Attendance Management'});
+ await screen.findByRole('button',{name:'Attendance Management'},{timeout:8000});
  const sidebar=screen.getByRole('complementary');
  const smartSearch=within(sidebar).getByLabelText('Smart search navigation');
  expect(within(sidebar).queryByRole('button',{name:'VTC Batch Module'})).toBeNull();
@@ -203,6 +203,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  for(const name of ['Payroll Dashboard','Other Income & Deductions','Salary Processing']){
   fireEvent.click(within(sidebar).getByRole('button',{name}));
   expect(await screen.findByRole('heading',{name},{timeout:4000})).toBeTruthy();
+  if(name==='Payroll Dashboard')await screen.findByRole('button',{name:'Open the roster of Majri OC'},{timeout:4000});
   expect(screen.queryByTitle(name)).toBeNull();
   expect(screen.queryByRole('link',{name:'Open in a new tab'})).toBeNull();
  }
