@@ -13,6 +13,7 @@ import {usePolicy} from './AttendancePolicy';
 import ManualBiometric from './ManualBiometric';
 import DatMachineMaster from './DatMachineMaster';
 import Rectification from './Rectification';
+import FinalAttendanceRoster from './FinalAttendanceRoster';
 import DatDeputation from './DatDeputation';
 import type {AttendancePolicy} from '../server/attendance-policy.mjs';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
@@ -81,7 +82,7 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
  const [policyState]=usePolicy(grant);
  const policy=policyState?.policy;
  const [shiftView,setShiftView]=useState<'duties'|'settings'>('duties');
- const [biometricTab,setBiometricTab]=useState<'machines'|'manual'|'staff'|'rectify'|'final'|'deputation'>('manual');
+ const [biometricTab,setBiometricTab]=useState<'machines'|'manual'|'staff'|'rectify'|'final'|'roster'|'deputation'>('manual');
  // Machine Master › Import .DAT (owner, 12 Dec 2026): opens Manual Biometric on that site with that machine chosen.
  const [datJump,setDatJump]=useState<{site:string;machineNo:number}|null>(null);
  const [picked,setPicked]=useState(view);
@@ -94,8 +95,8 @@ export default function AttendanceManagement({grant,view='Trip card and logbook'
    <div><h1>Attendance Management</h1><p className="attendance-crumb">{attendanceGroup(current)} › {current}</p></div>
   </div>
   {current==='Trip card and logbook'&&<MisAttendance grant={grant} policy={policy}/>}
-  {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. */}
-  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance">{([['machines','Machine Master'],['manual','Manual Biometric'],['staff','Other Staff'],['rectify','Rectification'],['final','Final Report'],['deputation','Working at another site']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={biometricTab===id} className={biometricTab===id?'selected':''} onClick={()=>{setDatJump(null);setBiometricTab(id);}}>{label}</button>)}</div>{biometricTab==='machines'?<DatMachineMaster grant={grant} onImport={(site,machineNo)=>{setDatJump({site,machineNo});setBiometricTab('manual');}}/>:biometricTab==='deputation'?<DatDeputation grant={grant}/>:biometricTab==='rectify'||biometricTab==='final'?<Rectification grant={grant} view={biometricTab}/>:<ManualBiometric key={biometricTab+(datJump?datJump.site+datJump.machineNo:'')} grant={grant} otherStaff={biometricTab==='staff'} jump={datJump} onMachineMaster={()=>{setDatJump(null);setBiometricTab('machines');}}/>}</>}
+  {/* Biometric Attendance (owner, 28 Nov 2026): Manual Biometric, imported from each machine's .DAT file. Final Attendance Roster (29 Nov 2026): drivers from Pulse-II's Roster 1 with other staff, read only. */}
+  {current==='Biometric Attendance'&&<><div className="module-tabs attendance-reg-tabs" role="tablist" aria-label="Biometric Attendance">{([['machines','Machine Master'],['manual','Manual Biometric'],['staff','Other Staff'],['rectify','Rectification'],['final','Final Report'],['roster','Final Attendance Roster'],['deputation','Working at another site']] as const).map(([id,label])=><button key={id} type="button" role="tab" aria-selected={biometricTab===id} className={biometricTab===id?'selected':''} onClick={()=>{setDatJump(null);setBiometricTab(id);}}>{label}</button>)}</div>{biometricTab==='machines'?<DatMachineMaster grant={grant} onImport={(site,machineNo)=>{setDatJump({site,machineNo});setBiometricTab('manual');}}/>:biometricTab==='roster'?<FinalAttendanceRoster grant={grant}/>:biometricTab==='deputation'?<DatDeputation grant={grant}/>:biometricTab==='rectify'||biometricTab==='final'?<Rectification grant={grant} view={biometricTab}/>:<ManualBiometric key={biometricTab+(datJump?datJump.site+datJump.machineNo:'')} grant={grant} otherStaff={biometricTab==='staff'} jump={datJump} onMachineMaster={()=>{setDatJump(null);setBiometricTab('machines');}}/>}</>}
   {current==='Shift roster'&&<>
    {shiftModule&&<div className="module-tabs" aria-label="Shift views">
     <button aria-pressed={shiftView==='duties'} className={shiftView==='duties'?'selected':''} onClick={()=>setShiftView('duties')}>Shift attendance</button>
