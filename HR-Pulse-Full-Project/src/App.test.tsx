@@ -6,6 +6,9 @@ import appSource from './App.tsx?raw';
 import workspaceSource from './Workspace.tsx?raw';
 import * as joiningDrafts from './joiningDrafts';
 import {DOCS,type Trial} from './trial-workflow-preview/records';
+import {sampleAnswer} from './pulse-payroll/sampleAnswers';
+/* The Payroll Dashboard opens by itself under Payroll Management: an answer with no sites breaks its page whenever it arrives before the test moves on. */
+const payrollAnswer=(url:string)=>{const at=new URL(String(url),'http://hr.test');return sampleAnswer(at.pathname.replace('/api/pulse-payroll',''),at.searchParams);};
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();sessionStorage.clear();localStorage.clear();setStartupRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));setApiRetryPause(ms=>new Promise(resolve=>setTimeout(resolve,ms)));});
 it('hides Administration even when assigned in the Pulse session',async()=>{
  const profile={name:'Test user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Dashboard','Administration']}};
@@ -119,7 +122,7 @@ it('shows employee and payroll submenus inside the sidebar',async()=>{
  const profile={name:'HR user',actor:'test',permissions:{application:'HR',hrDesktopAccess:['Employee Master','Attendance Management','Payroll Management','Asset Management','Calendar','Leave / OD / Gatepass']}};
  window.location.hash='Employee%20Master';
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
- vi.stubGlobal('fetch',async()=>new Response(JSON.stringify({profile,modules:{}})));
+ vi.stubGlobal('fetch',async(url:string)=>String(url).includes('/api/pulse-payroll/')?Response.json(payrollAnswer(url)):new Response(JSON.stringify({profile,modules:{}})));
  render(<App/>);
  await screen.findByRole('button',{name:'Attendance Management'});
  const sidebar=screen.getByRole('complementary');
