@@ -400,3 +400,32 @@ it('gives the Final Report Print/Export with each P* approval, the time taken an
  expect(out.rows[0]).toMatchObject({code:'E1002',['d'+D]:'P*',tpresent:'1',pStar:'1',lockedBy:'hr',lockedOn:'29-11-2026 10:30'});
  expect(out.rows[0].pStarDetail).toBe(`${shown} Out not pressed · asked by Damini on 29-11-2026 13:30 · OTP sent to Mohit Chadda, Rahul Chadda · OTP entered by damini on 29-11-2026 16:00 · took 2 h 30 m`);
 });
+
+/* Owner, 2 Jan 2027: "I need a loader option as it is in the final attendance roster". */
+it('shows how long the read is taking, then how long it took',async()=>{
+ localStorage.removeItem('hrPulse.loadTimes');server({startLocked:true});
+ const answer=globalThis.fetch;let open=()=>{};const gate=new Promise<void>(done=>{open=done;});
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(url.includes('dat/rectification?'))await gate;return answer(url,init);}));
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
+ expect(await screen.findByText(/Reading the rectification of Majri OB/)).toBeTruthy();
+ expect(screen.getByRole('timer',{name:'Time taken so far'}).textContent).toBe('0 s');
+ expect(screen.getByText('Machine punches')).toBeTruthy();
+ open();
+ expect(await screen.findByText(/^Loaded in /)).toBeTruthy();
+ expect(screen.queryByRole('timer')).toBeNull();
+ expect(Object.keys(JSON.parse(localStorage.getItem('hrPulse.loadTimes')||'{}'))[0]).toMatch(/^rectification:Majri OB:/);
+});
+
+it('stops in red with Try again when the read does not open',async()=>{
+ server({startLocked:true});
+ const answer=globalThis.fetch;let fail=true;
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>fail&&url.includes('dat/rectification?')?Response.json({error:'The site was not found.'},{status:400}):answer(url,init)));
+ render(<Rectification grant={grant} view="rectify"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
+ expect(await screen.findByText(/The rectification of Majri OB did not open/)).toBeTruthy();
+ expect(screen.getByRole('alert').textContent).toBe('The site was not found.');
+ fail=false;fireEvent.click(screen.getByRole('button',{name:'Try again'}));
+ expect(await screen.findByText(/^Loaded in /)).toBeTruthy();
+ expect(screen.queryByRole('alert')).toBeNull();
+});

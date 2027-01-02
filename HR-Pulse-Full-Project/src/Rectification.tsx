@@ -15,6 +15,7 @@ import {listKey} from './smartPrint/smartPrintModel';
 import {timeTaken} from './timeTaken';
 import {SortableHeader,useTableSort} from './sorting/SortableHeader';
 import {siteNameChoices} from './offeredSites';
+import LoadTimer,{noteLoad,secondsText} from './LoadTimer';
 
 /* Attendance Management › Biometric Attendance › Rectification and Final Report (owner, 29 Nov 2026).
    Rectification: the manual attendance Excel against Other Staff. MP, HD, DO, HM or A (A: 14 Dec 2026) in biometric with P in the
@@ -140,9 +141,15 @@ const IMPORT_COLUMNS=[['code','Employee ID'],['name','Name'],['designation','Des
 const errorText=(e:{row:number;id:string;error:string})=>`Row ${e.row}: ${e.id||'missing Employee ID'} — ${e.error}.`;
 type Props={grant:string;site:string;from:string;to:string;ready:boolean;filters:React.ReactNode;notes:React.ReactNode};
 
+/* The loading timer, as on Final Attendance Roster (owner, 2 Jan 2027). One ask waits 90 seconds and api() asks up to three
+   times for a read, so 270 seconds is the longest the page really waits. */
+const ASK_MS=90_000,LOAD_LIMIT=270;
+const LOAD_READS=['Machine punches','Manual attendance (Excel)','Approved leave, OD and holidays','Corrections and locked days'];
+
 function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<RectData|null>(null),[busy,setBusy]=useState(''),[problem,setProblem]=useState(''),[message,setMessage]=useState('');
  const [tab,setTab]=useState<Tab>('rectify'),[filter,setFilter]=useState('editable'),[search,setSearch]=useState(''),[shown,setShown]=useState(PAGE);
+ const [timer,setTimer]=useState<{startedAt:number;failed?:number}|null>(null),[took,setTook]=useState('');
  const [confirm,setConfirm]=useState(false),[saveAllSignal,setSaveAllSignal]=useState(0);
  const [imported,setImported]=useState<{id:number;rows:ImportedRectification[]}|undefined>(),[importErrors,setImportErrors]=useState<string[]>([]);
  /* Import with filter (owner, 1 Dec 2026: "add import with filter to Rectification too"): the valid lines of the Excel open in
@@ -150,10 +157,13 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [importing,setImporting]=useState<{file:string;valid:ImportedRectification[];shown:Record<string,string>[];errors:{row:number;id:string;error:string}[]}>();
  const input=useRef<HTMLInputElement>(null),rectificationInput=useRef<HTMLInputElement>(null),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+ const usualKey=`rectification:${site}:${Date.parse(to)-Date.parse(from)<7*86_400_000?'week':'month'}`;
  async function load(){
-  setBusy(b=>b||'load');
-  try{const read=await api<RectData>(grant,'attendance/dat/rectification?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000);if(live.current)setData(read);}
-  catch(e){if(live.current){setProblem((e as Error).message);setData(null);}}
+  // A month takes longer than a few days, so the usual time is remembered apart for each.
+  const startedAt=Date.now(),seconds=()=>(Date.now()-startedAt)/1000;
+  setBusy(b=>b||'load');setTimer({startedAt});setTook('');
+  try{const read=await api<RectData>(grant,'attendance/dat/rectification?'+new URLSearchParams({site,from,to}),'GET',undefined,ASK_MS);if(live.current){const s=seconds();noteLoad(usualKey,s);setTimer(null);setTook(`Loaded in ${secondsText(s)}`);setData(read);}}
+  catch(e){if(live.current){setProblem((e as Error).message);setData(null);setTimer({startedAt,failed:seconds()});}}
   finally{if(live.current)setBusy('');}
  }
  useEffect(()=>{if(ready)void load();},[]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -237,7 +247,10 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
   {notes}
   {problem&&<p className="error" role="alert">{problem}</p>}
   {message&&<p className="attendance-success" role="status">{message}</p>}
-  {ready&&!data&&<p className="roster-hint">{busy?'Reading…':''}</p>}
+  {ready&&timer&&<LoadTimer key={timer.startedAt} title={timer.failed!==undefined?`Waited ${secondsText(timer.failed)}. The rectification of ${site} did not open.`:`Reading the rectification of ${site}${data?' again':''} · ${show(from)} → ${show(to)}`}
+   startedAt={timer.startedAt} limit={LOAD_LIMIT} usualKey={usualKey} reading={LOAD_READS}
+   failed={timer.failed===undefined?undefined:{seconds:timer.failed,message:'Press Try again to read it once more.',onRetry:()=>{setProblem('');void load();}}}/>}
+  {took&&!timer&&<p className="rect-took" title="From the moment the page asked to the moment the attendance arrived.">{took}</p>}
   {data&&!data.manual&&<p className="roster-hint">Upload the manual attendance Excel of {site} for {show(from)} → {show(to)}. It is compared with Other Staff and the mismatches are shown here.</p>}
   {data?.manual&&<>
    <div className="rect-manual-file"><p className="roster-saved">Manual attendance: <b>{data.manual.fileName}</b> · uploaded by {data.manual.uploadedBy} · {when(data.manual.uploadedAt)} · {n(data.people.length)} employees (drivers and operators not included)</p>
