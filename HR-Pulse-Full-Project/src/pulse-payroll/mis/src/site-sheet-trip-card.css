@@ -1,0 +1,187 @@
+/* Site Sheet vs Trip Card (src/site-sheet-trip-card.jsx). The upload boxes reuse attendance-sheet-check.css. */
+/* The log book of the sheet is chosen first (owner, 24 Nov 2026): three tabs, each with its own file and result. */
+.ssc-books{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid #ddd1ea;border-radius:12px;background:var(--card,#fff)}
+.ssc-books h2{margin:0;font-size:16px}
+/* Four tabs since 24 Nov 2026 afternoon: VLB, ELB, LMV and All sheets (the three together). */
+.ssc-book-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+@media(max-width:1100px){.ssc-book-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ssc-book-tabs button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:12px 14px;border:2px solid #c7b5dd;border-radius:12px;background:var(--card,#fff);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ssc-book-tabs button b{font-size:18px}
+.ssc-book-tabs button span{font-size:13px;color:var(--muted,#665e75)}
+.ssc-book-tabs button em{max-width:100%;font-style:normal;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.ssc-book-tabs button small{margin-top:2px;padding:2px 10px;border-radius:999px;background:#efe7f8;color:#3d2a5c;font-size:12.5px;font-weight:700;overflow-wrap:anywhere}
+.ssc-book-tabs button small.ssc-book-ok{background:#dff5e7;color:#14532d}
+.ssc-book-tabs button small.ssc-book-bad{background:#ffe6d2;color:#7c2d12}
+.ssc-book-tabs button small.ssc-book-wait{background:#fff3c4;color:#5c4400}
+.ssc-book-tabs button[aria-selected="true"]{background:#5b2d91;border-color:#5b2d91;color:#fff;box-shadow:0 3px 0 #2a1d40}
+.ssc-book-tabs button[aria-selected="true"] span{color:#e8dcf7}
+@media(max-width:720px){.ssc-book-tabs{grid-template-columns:1fr}}
+.ssc-mixed-sheet{margin:0;padding:12px 14px;border:1px solid #9fd2c9;border-radius:10px;background:#eef9f6;color:#0f3d38}
+.ssc-wrong-tab{margin:0;padding:12px 14px;border:2px solid #d46a00;border-radius:10px;background:#fff4e6;color:#5a2b00;font-weight:600}
+.ssc-num.ssc-teal{background:#0f766e}
+.ssc-page tr.ssc-row-teal td{background:#e2f5f1;color:#0f3d38}
+.ssc-page .dsg-box.ssc-blue,.ssc-page .ssc-kinds button.ssc-blue[aria-pressed="true"]{background:#1d5fd1;color:#fff;border-color:#174ea8}
+.ssc-page .dsg-box.ssc-orange,.ssc-page .ssc-kinds button.ssc-orange[aria-pressed="true"]{background:#d46a00;color:#fff;border-color:#a85400}
+.ssc-page .dsg-box.ssc-purple,.ssc-page .ssc-kinds button.ssc-purple[aria-pressed="true"]{background:#6a3fa0;color:#fff;border-color:#4e2d78}
+.ssc-kinds{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.ssc-kinds button{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid #c7b5dd;border-radius:999px;background:#fff;color:#2a1d40;font:inherit;font-weight:600;cursor:pointer}
+.ssc-kinds button[aria-pressed="true"]{background:#3d2a5c;color:#fff;border-color:#3d2a5c}
+.ssc-kinds small{font-weight:700}
+.ssc-num{display:inline-flex;flex-direction:column;align-items:flex-end;padding:4px 10px;border:1px solid transparent;border-radius:8px;font:inherit;font-weight:700;cursor:pointer;color:#fff}
+.ssc-num small{font-weight:500;font-size:12px}
+.ssc-num.ssc-blue{background:#1d5fd1}.ssc-num.ssc-orange{background:#d46a00}.ssc-num.ssc-purple{background:#6a3fa0}.ssc-num.ssc-pink{background:#c2185b}
+.ssc-page .dsg-box.ssc-pink,.ssc-page .ssc-kinds button.ssc-pink[aria-pressed="true"]{background:#c2185b;color:#fff;border-color:#961247}
+.ssc-page tr.ssc-row-pink td{background:#fde7f0;color:#4a0f26}
+/* Brown: the sheet says V (VTC) and Pulse-II has no VTC Training entry (owner, 6 Dec 2026: "yes v is vtc"). */
+.ssc-num.ssc-brown{background:#7a4a21}
+.ssc-page .dsg-box.ssc-brown,.ssc-page .ssc-kinds button.ssc-brown[aria-pressed="true"]{background:#7a4a21;color:#fff;border-color:#5a3516}
+.ssc-page tr.ssc-row-brown td{background:#f1e6da;color:#3a2413}
+/* Teal-blue: double duty differs (owner, 15 Dec 2026: "OT means double duty"). */
+.ssc-num.ssc-cyan{background:#0e7490}
+.ssc-page .dsg-box.ssc-cyan,.ssc-page .ssc-kinds button.ssc-cyan[aria-pressed="true"]{background:#0e7490;color:#fff;border-color:#0b5a70}
+.ssc-page tr.ssc-row-cyan td{background:#dff3f7;color:#083344}
+.ssc-dual-cyan{background:#0e7490}
+.ssc-decision{min-width:180px;padding:4px 6px;border:1px solid #c7b5dd;border-radius:6px;font:inherit;font-weight:600;background:#fff;color:#2a1d40}
+.ssc-decide-set{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ssc-otp-people input.ssc-remark{min-width:160px;padding:3px 6px;border:1px solid #c7b5dd;border-radius:6px;font:inherit}
+.ssc-num:disabled{background:#eee;color:#555;cursor:default}
+.ssc-num[aria-pressed="true"]{outline:3px solid #2a1d40;outline-offset:1px}
+.ssc-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 8px;font-size:13px;color:#3d2a5c}
+.ssc-legend span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px;background:var(--ssc-tone)}
+.ssc-page tr.ssc-row-blue td{background:#e8f0ff;color:#1e293b}
+.ssc-page tr.ssc-row-orange td{background:#fff1e3;color:#3b2410}
+.ssc-page tr.ssc-row-purple td{background:#f1e9fb;color:#2a1d40}
+.ssc-page tr.ssc-row-grey td{background:#f3f3f3;color:#444}
+/* Owner, 24 Nov 2026: the three steps stand one under the other; Step 2 holds the site with the log book, batch and dates. */
+.ssc-steps{grid-template-columns:1fr}
+.ssc-steps .tcv-filters{align-self:stretch;padding:0;border:0;background:none}
+.ssc-run-row{display:flex;flex-wrap:wrap;gap:10px}
+.ssc-notice{margin:0;padding:10px 12px;border:1px dashed #c7b5dd;border-radius:10px;background:#faf7fe;color:#3d2a5c}
+/* Saved checks, the verdict line and the "sorted" ticks (owner, 5 Dec 2026; src/site-sheet-saved.jsx). */
+.ssc-saved{display:flex;flex-direction:column;gap:8px}
+/* Owner, 6 Dec 2026: two sub tabs above the page's text, Upload and Saved data site wise. */
+.ssc-panes{display:flex;flex-wrap:wrap;gap:8px}
+.ssc-panes button{padding:10px 22px;border:2px solid #5b2d91;border-radius:10px;background:var(--card,#fff);color:#5b2d91;font:inherit;font-size:17px;font-weight:800;cursor:pointer}
+.ssc-panes button[aria-selected="true"]{background:#5b2d91;color:#fff;box-shadow:0 3px 0 #2a1d40}
+/* The long Result and File wrap, so Open and Delete stay on screen without scrolling sideways. */
+.ssc-saved td:has(.ssc-saved-result){white-space:normal;min-width:320px;max-width:460px}
+.ssc-saved td:has(.ssc-saved-file){white-space:normal;min-width:190px;max-width:260px}
+.ssc-saved-file{overflow-wrap:anywhere}
+.ssc-saved-result{white-space:normal;overflow-wrap:anywhere}
+.ssc-delete-list{margin:0;padding-left:20px;max-height:180px;overflow:auto}
+.ssc-saved-toggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;font-weight:600;cursor:pointer}
+.ssc-saved-open,.ssc-saved-delete,.ssc-tick{padding:5px 12px;border:1px solid #5b2d91;border-radius:8px;background:#5b2d91;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-saved-delete{border-color:#b42318;background:#fff;color:#b42318}
+.ssc-saved-open[aria-pressed="true"]{background:#fff;color:#5b2d91}
+.ssc-saved-open:disabled,.ssc-saved-delete:disabled{opacity:.55;cursor:default}
+.ssc-saved-result{display:inline-block;padding:2px 8px;border-radius:6px;font-weight:600}
+.ssc-page tr.ssc-saved-gone td{color:#6b6475;text-decoration:line-through}
+.ssc-page tr.ssc-saved-gone td .ssc-saved-result{text-decoration:none}
+.ssc-verdict{display:flex;flex-direction:column;gap:4px;margin:0;padding:14px 16px;border:2px solid #8a8198;border-radius:12px;background:#f1eef5;color:#2a1d40;font-size:17px}
+.ssc-verdict span{font-size:13.5px;font-weight:500}
+.ssc-verdict.ssc-verdict-ok,.ssc-verdict.ssc-verdict-done{border-color:#15803d;background:#dff5e7;color:#14532d}
+.ssc-verdict.ssc-verdict-bad{border-color:#d46a00;background:#fff4e6;color:#5a2b00}
+.ssc-saved-result.ssc-verdict-ok,.ssc-saved-result.ssc-verdict-done{background:#dff5e7;color:#14532d}
+.ssc-saved-result.ssc-verdict-bad{background:#ffe6d2;color:#7c2d12}
+.ssc-saved-result.ssc-verdict-none,.ssc-saved-result.ssc-verdict-gone{background:#ececec;color:#444}
+.ssc-tick{background:#fff;color:#5b2d91}
+.ssc-tick.ssc-ticked{border-color:#15803d;background:#15803d;color:#fff}
+.ssc-page tr.ssc-row-sorted td{opacity:.62}
+.ssc-page tr.ssc-row-sorted td:last-child{opacity:1}
+/* The window that asks the reason of a Delete or the remark of a Sorted tick (ReasonDialog). */
+.ssc-ask-back{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(24,16,40,.45)}
+.ssc-ask{display:flex;flex-direction:column;gap:10px;width:min(520px,100%);max-height:90vh;overflow:auto;padding:20px;border:2px solid #5b2d91;border-radius:14px;background:#fff;color:#2a1d40;box-shadow:0 18px 50px rgba(24,16,40,.35)}
+.ssc-ask h3{margin:0;font-size:18px}
+.ssc-ask p{margin:0}
+.ssc-ask-field{display:flex;flex-direction:column;gap:6px;font-weight:700}
+.ssc-ask-field textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #8a8198;border-radius:8px;font:inherit;font-weight:400;resize:vertical}
+.ssc-ask-hint{font-size:13px;color:#5a4d70}
+.ssc-ask-buttons{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.ssc-ask-danger,.ssc-ask-cancel{padding:5px 12px;border:1px solid #b42318;border-radius:8px;background:#b42318;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-ask-cancel{border-color:#8a8198;background:#fff;color:#2a1d40}
+.ssc-ask-danger:disabled,.ssc-ask-cancel:disabled{opacity:.55;cursor:default}
+/* The two colours of a change made with the Director OTP (owner, 6 Dec 2026): the line's colour, then black or green. */
+.ssc-dual{display:inline-flex;align-items:center;white-space:nowrap}
+.ssc-dual i{display:inline-block;min-width:16px;height:20px;padding:0 4px;color:#fff;font-style:normal;font-weight:700;font-size:12px;line-height:20px;text-align:center}
+.ssc-dual i:first-child{border-radius:5px 0 0 5px}.ssc-dual i:nth-child(2){border-radius:0 5px 5px 0}
+.ssc-dual span{margin-left:7px;font-weight:600}
+.ssc-dual-orange{background:#d46a00}.ssc-dual-pink{background:#c2185b}.ssc-dual-purple{background:#6a3fa0}.ssc-dual-blue{background:#1d5fd1}.ssc-dual-black{background:#111111}.ssc-dual-green{background:#15803d}
+.ssc-dual-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 8px;font-size:13px;color:#3d2a5c}
+.ssc-dual i{flex:none}.ssc-dual-legend .ssc-dual{white-space:normal;max-width:100%}
+.ssc-money-done{border-color:#2a1d40}
+.ssc-change-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0;padding:10px 12px;border:2px solid #5b2d91;border-radius:10px;background:#faf7fe;color:#2a1d40}
+.ssc-change-p,.ssc-change-a{padding:6px 14px;border:1px solid #15803d;border-radius:8px;background:#15803d;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-change-a{border-color:#b42318;background:#b42318}
+.ssc-change-p:disabled,.ssc-change-a:disabled{opacity:.45;cursor:default}
+.ssc-change-bar .ssc-ask-hint{flex-basis:100%}
+.ssc-ask-field input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #8a8198;border-radius:8px;font:inherit;font-size:20px;letter-spacing:6px}
+.ssc-page input[type="checkbox"]{width:18px;height:18px;cursor:pointer}
+.ssc-changes{display:flex;flex-direction:column;gap:8px}
+.ssc-money{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:10px 12px;border:1px solid #c7b5dd;border-radius:10px;background:#fff;color:#2a1d40}
+.ssc-money-loss b{color:#b42318}.ssc-money-profit b{color:#15803d}
+.ssc-money small{flex-basis:100%;color:#5a4d70}
+.ssc-money-ticked{color:#3d2a5c}
+
+/* Owner, 6 Dec 2026: problems are passed or rejected with a description; with nothing left the verdict is green, bold
+   and double the size, and the result under it turns green. */
+.ssc-verdict.ssc-verdict-ok strong,.ssc-verdict.ssc-verdict-done strong{font-size:34px;font-weight:800;line-height:1.2}
+.ssc-decide{padding:5px 12px;border:1px solid #5b2d91;border-radius:8px;background:#fff;color:#5b2d91;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-decide.ssc-decide-pass{border-color:#15803d;background:#15803d;color:#fff}
+.ssc-decide.ssc-decide-reject{border-color:#b91c1c;background:#b91c1c;color:#fff}
+.ssc-ask-pass{padding:8px 18px;border:1px solid #15803d;border-radius:8px;background:#15803d;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-ask-pass:disabled{opacity:.5;cursor:not-allowed}
+.ssc-decide-set{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.ssc-undo{padding:5px 10px;border:1px solid #6b7280;border-radius:8px;background:#fff;color:#374151;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.ssc-undo:hover{background:#f3f4f6}
+.ssc-undo:disabled{opacity:.55;cursor:default}
+.ssc-decided{margin:0;padding:8px 10px;border-radius:8px;font-weight:600}
+.ssc-decided.ssc-decided-pass{background:#dff5e7;color:#14532d}
+.ssc-decided.ssc-decided-reject{background:#fde8e8;color:#7f1d1d}
+.ssc-page tr.tcv-row-passed td{background:#e9f8ef}
+.ssc-page tr.tcv-row-rejected td{background:#fde8e8}
+.ssc-all-green .tcv,.ssc-all-green .asc-result{border:2px solid #15803d;border-radius:12px;background:#f3fbf6}
+.ssc-all-green .tcv>h2,.ssc-all-green .asc-result>h2{color:#14532d}
+/* The summary with a Sr. No.: every figure opens its list (owner, 6 Dec 2026). */
+.asc-counts.ssc-sum thead th{font-weight:700;background:#f4eefb}
+.asc-counts.ssc-sum .ssc-sum-sr{width:64px;text-align:center;font-weight:700}
+.asc-counts.ssc-sum .ssc-sum-count{width:90px;text-align:right}
+.ssc-sum-num{min-width:58px;padding:4px 12px;border:1px solid #5b2d91;border-radius:8px;background:#fff;color:#5b2d91;font:inherit;font-weight:700;cursor:pointer}
+.ssc-sum-num:hover{background:#f4eefb}
+.ssc-sum-num:disabled{border-color:#d6d0de;background:#f4f3f6;color:#555;cursor:default}
+.ssc-sum-num[aria-pressed="true"]{background:#5b2d91;color:#fff}
+.ssc-sum-open th,.ssc-sum-open td{background:#f4eefb}
+.ssc-sum-sheet{padding:6px 14px;border:1px solid #1d5fd1;border-radius:8px;background:#1d5fd1;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.ssc-sum-sheet:disabled{opacity:.45;cursor:default}
+.ssc-sum-wait{color:#1d5fd1}
+.ssc-row-waiting td{background:#eef4ff}
+.ssc-id-people{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto;padding:8px;border:1px solid #d6d0de;border-radius:8px}
+.ssc-id-people label{font-weight:400}
+.ssc-ask-field input.ssc-id-input{font-size:16px;letter-spacing:1px}
+.ssc-id-fetch{display:flex;gap:10px;align-items:flex-end}
+.ssc-id-fetch .ssc-ask-field{flex:1}
+.ssc-id-facts{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid #d6d0de;border-left:5px solid #8a8198;border-radius:8px;background:#faf8fc;font-size:14px}
+.ssc-id-facts.ssc-id-ok{border-left-color:#1e8e4a;background:#f1faf4}
+.ssc-id-facts.ssc-id-warn{border-left-color:#d98200;background:#fff8ec}
+.ssc-id-facts.ssc-id-bad{border-left-color:#c62828;background:#fdf1f1}
+.ssc-id-refusal{color:#c62828;font-weight:700}
+
+.ssc-ask.ssc-ask-wide{width:min(980px,100%)}
+.ssc-otp-people{max-height:260px;overflow:auto;border:1px solid #d6d0de;border-radius:8px}
+.ssc-otp-people table{width:100%;border-collapse:collapse;font-size:13px}
+.ssc-otp-people caption{text-align:left;padding:6px 8px;font-weight:700}
+.ssc-otp-people th,.ssc-otp-people td{padding:4px 8px;border-top:1px solid #ece8f1;text-align:left;vertical-align:top}
+.ssc-otp-people thead th{position:sticky;top:0;background:#f3eff8}
+/* Ask Claude about the saved check (src/site-sheet-ask.jsx). */
+.ssc-askbox{display:flex;flex-direction:column;gap:10px;margin:0;padding:14px 16px;border:2px solid #5b2d91;border-radius:14px;background:#fff;color:#2a1d40}
+.ssc-askbox h2{margin:0;font-size:18px}
+.ssc-askbox p{margin:0}
+.ssc-askbox-row{display:flex;gap:10px;align-items:stretch}
+.ssc-askbox-row textarea{flex:1;min-width:0;box-sizing:border-box;padding:10px 12px;border:1px solid #8a8198;border-radius:10px;font:inherit;font-size:16px;resize:vertical}
+.ssc-askbox-row .ssc-saved-open{min-width:110px;font-size:16px}
+.ssc-askbox-examples{display:flex;flex-wrap:wrap;gap:6px}
+.ssc-askbox-examples button{padding:4px 10px;border:1px solid #c7b5dd;border-radius:999px;background:#faf7fe;color:#3d2a5c;font:inherit;font-size:13px;cursor:pointer}
+.ssc-askbox-examples button:disabled{opacity:.55;cursor:default}
+.ssc-askbox-answer{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid #c7b5dd;border-radius:10px;background:#faf7fe;font-size:16px;line-height:1.45}
+.ssc-askbox-names{flex-basis:100%;border-collapse:collapse;font-size:14px}
+.ssc-askbox-names th,.ssc-askbox-names td{padding:4px 10px;border:1px solid #d9cdea;text-align:left}
+@media (max-width:640px){.ssc-askbox-row{flex-direction:column}}

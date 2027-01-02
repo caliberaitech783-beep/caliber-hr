@@ -1,0 +1,33 @@
+/* Payroll Dashboard (src/payroll-dashboard.jsx): the Sr No strip, the reading line and the state boxes. The tables are the shared report steps. */
+.payroll-dashboard .pd-sr-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;padding:8px;border:1px solid var(--line,#e5e9f1);border-radius:16px;background:var(--surface,#fff)}
+.payroll-dashboard .pd-sr-tabs button{display:inline-flex;align-items:center;gap:8px;min-height:40px;border:1px solid #d9cce8;border-radius:999px;background:transparent;color:inherit;font-size:12.5px;font-weight:650;padding:5px 14px 5px 5px;white-space:nowrap;cursor:pointer}
+.payroll-dashboard .pd-sr-tabs button b{display:inline-grid;place-items:center;min-width:46px;height:28px;padding:0 9px;border-radius:999px;background:#efe7fa;color:#56309a;font-size:12px;font-weight:750}
+.payroll-dashboard .pd-sr-tabs button[aria-selected=true]{background:#56309a;border-color:#56309a;color:#fff}
+.payroll-dashboard .pd-sr-tabs button[aria-selected=true] b{background:#fff;color:#56309a}
+.payroll-dashboard .pd-sr-tabs button:focus-visible{outline:2px solid #56309a;outline-offset:2px}
+.payroll-dashboard .pd-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin:0 0 8px}
+.payroll-dashboard .pd-asof{margin:0;color:var(--muted,#71809d);font-size:13px}
+.payroll-dashboard .pd-bar button{min-height:36px;padding:6px 14px;border:1px solid #d9cce8;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.payroll-dashboard .pd-bar button:disabled{opacity:.6;cursor:default}
+.payroll-dashboard .cr-head select{min-height:36px;margin-left:8px;padding:4px 8px;border:1px solid #d9cce8;border-radius:8px;background:var(--surface,#fff);color:inherit;font:inherit}
+/* A figure or wording of Step 1 that opens Step 2 under it. */
+.payroll-dashboard .pd-open{padding:2px 6px;margin-left:-6px;border:2px solid transparent;border-radius:7px;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:inherit;text-decoration:underline;text-decoration-color:#c7b5dd;text-underline-offset:3px;cursor:pointer}
+.payroll-dashboard .pd-open:hover{border-color:#c7b5dd}
+.payroll-dashboard .pd-open[aria-pressed=true]{border-color:#59338b}
+.payroll-dashboard .pd-state{display:inline-block;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:600}
+.payroll-dashboard :is(.pd-done,.pd-day-locked){background:#dcf5e4;color:#14532d}
+.payroll-dashboard :is(.pd-wait,.pd-day-waiting){background:#fff0c2;color:#6b4e00}
+.payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch,.pd-day-reopened){background:#ffe0e3;color:#8f1220}
+.payroll-dashboard .pd-day-not_ready{background:#ffe6cf;color:#7a3d00}
+.payroll-dashboard :is(.pd-day-none,.pd-day-outside){background:#eef0f4;color:#4b5567}
+:root[data-theme="dark"] .payroll-dashboard .pd-sr-tabs button b{background:#3a2a4d;color:#d8c2fb}
+:root[data-theme="dark"] .payroll-dashboard .pd-sr-tabs button[aria-selected=true] b{background:#fff;color:#56309a}
+:root[data-theme="dark"] .payroll-dashboard :is(.pd-done,.pd-day-locked){background:#123d24;color:#c9f2d6}
+:root[data-theme="dark"] .payroll-dashboard :is(.pd-wait,.pd-day-waiting){background:#4a3a08;color:#fde9a8}
+:root[data-theme="dark"] .payroll-dashboard :is(.pd-day-sent_back,.pd-day-no_batch,.pd-day-reopened){background:#4d1620;color:#ffd0d5}
+:root[data-theme="dark"] .payroll-dashboard .pd-day-not_ready{background:#4a2a08;color:#ffd9b0}
+:root[data-theme="dark"] .payroll-dashboard :is(.pd-day-none,.pd-day-outside){background:#2b3140;color:#c5cbd8}
+/* People on duty (src/payroll-day-steps.jsx): a card the attendance register did not count. */
+.payroll-dashboard tr.pd-left>td{color:#8f1220}
+:root[data-theme="dark"] .payroll-dashboard tr.pd-left>td{color:#ffd0d5}
+@media(max-width:540px){.payroll-dashboard .pd-sr-tabs{gap:6px;padding:6px}}

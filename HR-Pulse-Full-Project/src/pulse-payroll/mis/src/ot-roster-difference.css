@@ -1,0 +1,4 @@
+/* Trip Card OT vs Final Roster (src/ot-roster-difference.jsx): month, site and Check on one row, wrapping on a phone. */
+.otd-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:16px;border:1px solid #ddd1ea;border-radius:12px;background:var(--card,#fff);margin:12px 0}
+.otd-filters label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;min-width:180px}
+.otd-filters select{min-height:36px;padding:4px 8px;border:1px solid #cfc3e0;border-radius:8px;font:inherit;font-weight:500}

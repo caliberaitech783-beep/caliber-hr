@@ -1,0 +1,30 @@
+/* Payroll Management › Payroll Dashboard: the screen copied from Pulse-II (./mis, its own class names) in the look of
+   HR Pulse's own Salary Processing (../pulse-salary/pulse-salary.css, whose .pps rules draw the report tables). */
+.main>.content:has(>.ppd){max-width:none;padding:10px 14px 24px}
+.ppd .payroll-dashboard{--line:var(--pps-line);--muted:var(--pps-muted);--ink:var(--pps-ink);--surface:#fff;--card:#fff;padding:0;color:var(--pps-ink)}
+/* The page title bar: the name in white with the month beside it. The tracker's own head (Sr 2) is only its Refresh line. */
+.main .ppd .payroll-dashboard>.cr-head{display:flex;flex-wrap:wrap;gap:12px 16px;justify-content:space-between;align-items:center;margin:0 0 12px;padding:12px 18px;border-radius:14px;background:var(--pulse-gradient,linear-gradient(90deg,#3b1f6e,#8a2a86 60%,#d63a6a));color:#fff}
+.main .ppd .payroll-dashboard>.cr-head h1{margin:0;font-size:22px;color:#fff}
+.main .ppd .payroll-dashboard>.cr-head p{display:none}
+.main .ppd .payroll-dashboard>.cr-head label{display:flex;flex-direction:row;align-items:center;gap:8px;color:#fff;font-size:12px;font-weight:600}
+.main .ppd .payroll-dashboard>.cr-head select{margin:0;color:var(--pps-ink);background:#fff}
+.main .ppd .salary-tracker .cr-head{background:none;padding:0;color:inherit}
+.ppd :is(select,input){padding:8px 10px;border:1px solid #d9d1e6;border-radius:8px;font:inherit;color:var(--pps-ink);background:#fff}
+.ppd .payroll-dashboard .pd-sr-tabs{margin-bottom:12px}
+.ppd .payroll-dashboard [hidden]{display:none}
+.ppd .am-legend{margin:0 0 10px}
+/* Names, reasons and the tracker's sentences wrap; figures, dates and codes stay on one line. */
+.ppd .pps-scroll td{white-space:normal;min-width:64px}
+.ppd .pps-scroll td.is-num{white-space:nowrap}
+.ppd .pps-scroll td .cr-sub{white-space:normal;max-width:240px}
+.ppd .pps-scroll th{white-space:normal;vertical-align:bottom}
+.ppd .pps-scroll tr.pd-left>td{color:#8f1220}
+.ppd .pps-scroll tr.st-row-stands>td{background:#fff8e1}
+.ppd .pps-scroll tr.is-click:focus-visible{outline:2px solid var(--pps-pur);outline-offset:-2px}
+.ppd .asc-page{display:block}
+.ppd .asc-intro{margin:0 0 10px}
+@media(max-width:700px){.ppd .payroll-dashboard .pd-sr-tabs button{white-space:normal;text-align:left;max-width:100%}.main>.content:has(>.ppd){padding:8px}}
+/* A name is never cut in the middle of a word. */
+.ppd .pps-scroll :is(th,td){overflow-wrap:normal;word-break:normal}
+/* What stops a step stays red (the small lines of a table are grey otherwise). */
+.ppd .pps-scroll td .st-stop-text{color:#b42318;font-weight:600}

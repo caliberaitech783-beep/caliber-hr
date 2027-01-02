@@ -1,3 +1,19 @@
+# Payroll Management › Payroll Dashboard: HR Pulse's own page (2 January 2027)
+
+Owner, 2 January 2027, with the framed Payroll Dashboard (Pulse-II's side menu inside HR Pulse's page) on his screen: "BRING THIS PAYROLL DASHBOARD INTO HR PULSE AS YOU HAVE DONE FOR FINAL ATTENDENCE ROSTER, SALARY PROCESSING". Built without a preview. This replaces "It shows the same Pulse-II page in the same frame" and "The framed page stays under Payroll Management › Payroll Dashboard" below.
+
+- **The page** (`src/pulse-payroll/PayrollDashboardPage.tsx`): Sr 1 Salary status, Sr 2 Salary Tracker, Sr 3 Exceptions, Sr 4 Trip card OT vs Final Roster, every step to the end, as on Pulse-II. No frame and no Pulse-II menu. Only inside Pulse-II (`/hr/`) is it still a link.
+- **The screen is a copy** (`src/pulse-payroll/mis`, by `scripts/sync-pulse-payroll-dashboard.mjs <caliber-mis>`), as Salary Processing's is: never edit it by hand; change it in caliber-mis and run the script. A Sr No added in Pulse-II comes here only after that. It is apart from Salary Processing's copy, so refreshing one never moves the other.
+- **The figures stay Pulse-II's**, read live and kept nowhere here: `GET /api/pulse-payroll/…` (`server/pulse-payroll.mjs`) passes each read to the read-only connection Pulse-II already had for HR Analytics (`payroll-dashboard-hr.mjs`), as the person's own Pulse-II sign-in, so each login sees the sites it sees there. Reads only. **Nothing changed in Pulse-II.**
+- A login with no live Pulse-II sign-in gets a note with **Open Pulse-II** (the frame used to sign the person in by itself).
+- **Open** in the tracker goes to HR Pulse's own Final Attendance Roster or Salary Processing when the login has that page, else to Pulse-II in a new tab (Attendance approval is only there).
+- User Access: the line Payroll Management › Payroll Dashboard decides (`routeNeed`).
+- `PulseReportSection` (shared with Salary Processing): a button or link inside a line no longer presses the line too, as in Pulse-II; Enter on a line opens it.
+- Site names are as Pulse-II writes them (Majri OC), as on Salary Processing.
+- Sr 3 stays on "Reading…" in the development server only (React StrictMode mounts twice); check it on a built page.
+- Checked by tests and on a built local page with made-up answers; not opened on the live data, not released.
+- `server/pulse-payroll.test.mjs` (in the API deploy list), `src/pulse-payroll/PayrollDashboardPage.test.tsx` and `src/App.test.tsx` check it.
+
 # HR Analytics: the two OTP waiting lists frozen inside Serial No. 1 (31 December 2026)
 
 Owner, 31 December 2026, with Waiting for OTP, the drafts and the bank line under Step 1 on his screen: "bank updation OTP visible properly like the updation form as above, and make this both freezed means it should be not be hidden anytime ... so that the HRs can see it clearly". Shown `HR-Pulse-Full-Project/docs/Waiting-OTP-Frozen-Preview.html` (sample figures) with five suggestions, he said "Yes, build it. Builds it with all five suggestions". They are the rules below; change them only on his word. **This replaces "Waiting for OTP stands right under Step 1" and "Waiting for OTP is a block of its own" (29 Dec 2026) and the bank line under Serial No. 1 (31 Dec 2026, `BankWaitingLine`).**

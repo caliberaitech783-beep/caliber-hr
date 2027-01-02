@@ -43,6 +43,7 @@ import {createLoanImport} from './loans-import.mjs';
 import {createSalaryHold} from './salary-hold.mjs';
 import {createFinalRosterView} from './final-roster-view.mjs';
 import {createPulseSalary} from './pulse-salary.mjs';
+import {createPulsePayroll} from './pulse-payroll.mjs';
 import {createSalaryIncrements} from './salary-increments.mjs';
 import {createWorkingNow} from './working-now.mjs';
 import {createBiometricLive} from './biometric-live.mjs';
@@ -530,7 +531,7 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
   const employeeScans=createEmployeeScans(pool,{
     line:async(profile,id)=>{const view=await masterRegister.employeeMasterRegisterDetails(profile,id);return {employeeId:view.fields?.employeeId||'',name:view.name||'',source:view.source||''};},
     formOf:async id=>(await joinedMatches(pool,[id])).get(String(id))?.id||((await pool.query("SELECT 1 FROM hr_records WHERE kind='employees' AND id::text=$1",[String(id)])).rowCount?String(id):'')});
-  return {...telegramBase,biometricLive:bioLive.biometricLive,biometricLiveMachine:bioLive.biometricLiveMachine,biometricLiveFeed:bioLive.biometricLiveFeed,esslPunchFeed:esslPunches.esslPunchFeed,biometricLiveTick:bioLive.biometricLiveTick,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
+  return {...telegramBase,biometricLive:bioLive.biometricLive,biometricLiveMachine:bioLive.biometricLiveMachine,biometricLiveFeed:bioLive.biometricLiveFeed,esslPunchFeed:esslPunches.esslPunchFeed,biometricLiveTick:bioLive.biometricLiveTick,userAccessApply:userAccess.apply,userAccessGate:userAccess.gate,userAccess:userAccess.read,userAccessAction:userAccess.act,auditTrail:auditTrail.read,auditTrailAction:auditTrail.act,auditTrailJob:auditTrail.job,salaryHoldApi:salaryHold.salaryHoldApi,finalRosterApi:createFinalRosterView().finalRosterApi,pulseSalaryApi:createPulseSalary().pulseSalaryApi,pulsePayrollApi:createPulsePayroll().pulsePayrollApi,pollSalaryHold:salaryHold.pollSalaryHold,workingNow:working.workingNow,noteWorking:profile=>{working.noteWorking(profile);taskService.noteTaskPerson(profile);},tasks:taskService.tasks,taskAction:taskService.taskAction,taskReminders:taskService.taskReminders,...createAssets(pool),...createAttendance(pool),...employeeDocuments,
     payroll:(profile,method,params,input)=>method==='GET'&&params.has('sheet')?sheetPayslips(profile,params):transaction(db=>payroll(db,profile,method,params,input)),
     /* Payroll Management › LPC Salary (lpc-salary.mjs): read only. */
     lpcSalary:(profile,params)=>params.get('convert')?lpcConvert(profile,params):transaction(db=>lpcSalary(db,profile,params)),

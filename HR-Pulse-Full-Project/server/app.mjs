@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import {PULSE_SALARY_ROUTE,PULSE_SALARY_METHODS} from './pulse-salary.mjs';
+import {PULSE_PAYROLL_ROUTE} from './pulse-payroll.mjs';
 import { problem } from './service.mjs';
 import {sendMail} from './mail.mjs';
 import {createAadhaarReader} from './aadhaar-ocr.mjs';
@@ -266,6 +267,8 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       const finalRosterRoute=path.match(/^\/api\/final-roster\/(sites|site|final|lock|unlock|unlock\/verify)$/);
       // Payroll Management › Salary Processing and Other Income & Deductions (pulse-salary.mjs): Pulse-II's own salary routes, as the person.
       const pulseSalaryRoute=path.match(PULSE_SALARY_ROUTE);
+      // Payroll Management › Payroll Dashboard (pulse-payroll.mjs): Pulse-II's own reads, as the person.
+      const pulsePayrollRoute=path.match(PULSE_PAYROLL_ROUTE);
       const loanAction=path.match(/^\/api\/loans\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
       const paidTrainingCancel=path.match(/^\/api\/paid-trainings\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/cancel$/i);
       // Remove a line of Employee Master (a POST: the browser is not allowed to send DELETE to this API).
@@ -282,7 +285,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       // One Directors' OTP for all ticked new employees (owner, 14 Dec 2026).
       const groupOtp=path.match(/^\/api\/approvals\/employees\/(otp|otp-verify)$/);
       const simple={'/api/holiday-groups':'holidayGroups','/api/hierarchies':'hierarchies','/api/transfer-flows':'transferFlows','/api/loan-flows':'loanFlows','/api/config':'config','/api/lookups':'lookups','/api/summary':'summary','/api/audit':'audit','/api/approvals':'approvals','/api/approvals/employees':'employeeApprovals','/api/approvals/completed-employees':'completedEmployees','/api/reporting-managers':'reportingManagers','/api/request-preview':'requestPreview','/api/transfer-options':'transferOptions','/api/working-now':'workingNow'};
-      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!registerScans&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!separationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!leaveHandover&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/candidate-block'&&path!=='/api/person-form'&&path!=='/api/person-scans'&&path!=='/api/bank-accounts'&&!simple[path]&&!['/api/salary-reconciliation','/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/documents/read','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
+      if(path!=='/api/payroll'&&!recruitment&&path!=='/api/lpc-salary'&&!telegramRoute&&!attendanceRoute&&!assetRoute&&!documents&&!employeeDocuments&&!employeeMasterRegister&&!registerScans&&!employeeBankDetails&&!employeeBankDetailsDeleteAll&&!employeeWorkingHours&&!employeeMasterUpdate&&!biometricExceptions&&!compOff&&!biometricExceptionRemove&&!messMaster&&!salaryHeads&&!paidTrainings&&!paidTrainingCancel&&!complianceRoute&&!complianceLicence&&!talentPool&&!tasksRoute&&!loans&&!salaryIncrements&&!gratuityRoute&&!probationRoute&&!separationRoute&&!loanAction&&!salaryHoldRoute&&!bioLive&&!finalRosterRoute&&!pulseSalaryRoute&&!pulsePayrollRoute&&!loanImport&&!registerRemove&&!deletion&&!masterImport&&!record&&!decision&&!leaveHandover&&!completedEmployeeDelete&&!leaveOtp&&!resubmit&&!groupOtp&&path!=='/api/dashboard'&&path!=='/api/dashboard/list'&&path!=='/api/hr-analytics'&&path!=='/api/licence-updates'&&path!=='/api/employee-delete'&&path!=='/api/candidate-block'&&path!=='/api/person-form'&&path!=='/api/person-scans'&&path!=='/api/bank-accounts'&&!simple[path]&&!['/api/salary-reconciliation','/api/user-access','/api/audit-trail','/api/od-import','/api/leave-import','/api/leave-cancel','/api/import/employees','/api/import/trial-employee','/api/aadhaar/scan','/api/documents/read','/api/letters/email','/api/employee-code/next'].includes(path))return send(404,{error:'Not found'});
       const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const signedIn=token&&await authenticate(token);
       if(!signedIn)return send(401,{error:'Sign in with your Caliber Pulse account to continue'});
@@ -369,6 +372,7 @@ export function createApi({ query, service, authenticate=async()=>null, allowedO
       else if(salaryHoldRoute&&['GET','POST'].includes(req.method))result=await service.salaryHoldApi(profile,salaryHoldRoute[1],req.method,url.searchParams,req.method==='POST'?await body(req,16_000):{});
       else if(finalRosterRoute&&['GET','POST'].includes(req.method))result=await service.finalRosterApi(profile,finalRosterRoute[1],url.searchParams,req.method,req.method==='POST'?await body(req,8_000):{});
       else if(pulseSalaryRoute&&PULSE_SALARY_METHODS.includes(req.method))result=await service.pulseSalaryApi(profile,pulseSalaryRoute[1],req.method,url.searchParams,req.method==='GET'?undefined:await body(req,4_000_000));
+      else if(pulsePayrollRoute&&req.method==='GET')result=await service.pulsePayrollApi(profile,pulsePayrollRoute[1],url.searchParams);
       else if(loanAction&&req.method==='POST')result=await service.loanAction(profile,loanAction[1],await body(req,8_000));
       else if(employeeWorkingHours&&req.method==='POST')result=await service.importEmployeeWorkingHours(profile,await body(req,6_000_000));
       else if(employeeMasterUpdate&&req.method==='POST')result=await service.updateEmployeeMasterFromExcel(profile,await body(req,40_000_000));

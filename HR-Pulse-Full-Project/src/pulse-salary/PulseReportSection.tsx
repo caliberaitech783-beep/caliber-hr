@@ -9,6 +9,8 @@ import type {PulseReportProps} from './mis/src/salary-processing';
    Print, a coloured Sr. No. (1 to 5 red, 6 to 10 orange, then green, by the line's place as sorted) and the total line
    kept last. The screen copied from Pulse-II (./mis) is given this in place of Pulse-II's own ReportSection. */
 type Row=Record<string,unknown>;
+// A figure or link inside a line that opens something of its own does not press the line too (as in Pulse-II).
+const plainClick=(target:EventTarget)=>!(target as Element).closest?.('button,a,input,select,textarea,label');
 const tone=(n:number)=>n<=5?'red':n<=10?'orange':'green';
 const plain=(value:unknown)=>value===null||value===undefined?'':typeof value==='number'?value:String(value);
 const compare=(a:unknown,b:unknown)=>typeof a==='number'&&typeof b==='number'?a-b:String(a??'').localeCompare(String(b??''),'en',{numeric:true});
@@ -56,7 +58,7 @@ export default function PulseReportSection({title,category,description,rows=[],c
    <table>
     <thead><tr><th className="pps-sr">Sr.<br/>No.</th>{columns.map(column=><th key={column.key} className={right.has(column.key)?'is-num':''} onClick={()=>order(column.key)}>{column.label}</th>)}</tr></thead>
     <tbody>
-     {shown.map((row,i)=><tr key={rowKey?rowKey(row):i} className={(rowClassName?.(row)||'')+(onRowClick?' is-click':'')} onClick={onRowClick?()=>onRowClick(row):undefined}>
+     {shown.map((row,i)=><tr key={rowKey?rowKey(row):i} className={(rowClassName?.(row)||'')+(onRowClick?' is-click':'')} tabIndex={onRowClick?0:undefined} onClick={onRowClick?event=>{if(plainClick(event.target))onRowClick(row);}:undefined} onKeyDown={onRowClick?event=>{if(event.key==='Enter'&&event.target===event.currentTarget)onRowClick(row);}:undefined}>
       <td className="pps-sr"><span className={'pps-serial pps-'+tone(i+1)}>{i+1}</span></td>
       {columns.map(column=><td key={column.key} data-label={column.label} className={right.has(column.key)?'is-num':''}>{cell(column,row)}</td>)}</tr>)}
      {shown.length>0&&totals.map((row,i)=><tr key={'total'+i} className={'is-total '+(rowClassName?.(row)||'')}><td className="pps-sr"/>{columns.map(column=><td key={column.key} className={right.has(column.key)?'is-num':''}>{cell(column,row)}</td>)}</tr>)}

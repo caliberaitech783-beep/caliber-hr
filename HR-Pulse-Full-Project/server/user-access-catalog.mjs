@@ -216,6 +216,7 @@ export function routeNeed(method, path, kindMenus = {}) {
   if (p === 'loans/import') return of(PAY('Loan and Advances'), 'imp');
   if (/^loans(\/|$)/.test(p)) return of(PAY('Loan and Advances'));
   if (/^final-roster\//.test(p)) return of(PAY('Final Attendance Roster'));
+  if (/^pulse-payroll\//.test(p)) return of(PAY('Payroll Dashboard'));
   if (/^pulse-salary(\/|$)/.test(p)) return of([...PAY('Salary Processing'), ...PAY('Other Income & Deductions')]);
   if (p === 'mess-master') return read ? null : of([k('Other Masters', 'Mess Master'), k('Other Masters', 'Import / Export')]);
   if (p === 'salary-heads') return of([k('Other Masters', 'Salary Head Master')]);
