@@ -1,3 +1,13 @@
+# Rectification: the loading timer of Final Attendance Roster (2 January 2027)
+
+Owner, 2 January 2027, with Rectification of Dhoptala OB 2nd (1 to 31 December) showing only "Reading…": "I need a loader option as it is in the final attendance roster, so that how much time is it is taking to load. Please discuss and implement this change and make it live". Built without a preview: it is the same loader with the rules of 22 Dec 2026 ("Loading timer on Final Attendance Roster and Salary Processing"); the choices below are the build's.
+
+- `LoadTimer` in `src/Rectification.tsx` (`Rectify`) in place of "Reading…": real seconds, the colours, "usually about N s here", what is read, then a green "Loaded in N s". No answer: red, with **Try again**. It also runs on the read after an upload, delete, OTP, lock or unlock.
+- **The longest wait shown is 270 s**: one ask waits 90 seconds and `api()` asks up to three times for a read. Change `LOAD_LIMIT` with either of them.
+- The usual time is remembered apart for up to 7 days and for more (`rectification:<site>:week|month`).
+- Nothing changes in what is read or how fast. Final Report and the other tabs keep their own waiting line (not asked).
+- Checked by tests only; not opened on the live data. `src/Rectification.test.tsx` checks it.
+
 # Official Correspondence: bulk letters, employee history and register (2 January 2027)
 
 Owner, 2 January 2027, with Employee Master › Official Correspondence: "i want the bulk import option so that I can give the notices or letter to the bulk employees at a time ... I want to see the history of that employee, also that what all notices and how many time the notice has been given to him". Shown `HR-Pulse-Full-Project/docs/Official-Correspondence-Bulk-And-History-Preview.html` (sample people) with twelve points and a suggested answer each, he said "Yes, build it ... with all 12 suggested answers": the suggestions are the rules below. Change them only on his word. This replaces "drafts and issued letters are kept in this browser only".
