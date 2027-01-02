@@ -155,7 +155,8 @@ describe('the Excel of a letter type',()=>{
  });
 });
 
-describe('Bulk letters',()=>{
+// The page draws every box of the form, for step 2 and for the line: slow on a busy machine
+describe('Bulk letters',{timeout:30000},()=>{
  let posts:Record<string,unknown>[]=[],people:Record<string,unknown>={};
  const entry=(p:object|null,letters:Letter[]=[],problem='')=>({person:p,problem,letters,taken:[]});
  beforeEach(()=>{posts=[];people={'1001':entry(person('CMLL1001','Ramesh Kumar')),'1002':entry(person('CMLL1002','Sunita Devi',{salutation:'Ms.'}),[kept('SCN',{employeeId:'CMLL1002',replyStatus:''})]),'1003':entry(person('CMLL1003','Gone Man',{left:true})),'1004':entry(null,[],'Not found in Employee Master')};

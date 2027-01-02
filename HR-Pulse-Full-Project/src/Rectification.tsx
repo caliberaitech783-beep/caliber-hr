@@ -144,6 +144,7 @@ type Props={grant:string;site:string;from:string;to:string;ready:boolean;filters
 /* The loading timer, as on Final Attendance Roster (owner, 2 Jan 2027). One ask waits 90 seconds and api() asks up to three
    times for a read, so 270 seconds is the longest the page really waits. */
 const ASK_MS=90_000,LOAD_LIMIT=270;
+const usualSpan=(from:string,to:string)=>Date.parse(to)-Date.parse(from)<7*86_400_000?'week':'month';
 const LOAD_READS=['Machine punches','Manual attendance (Excel)','Approved leave, OD and holidays','Corrections and locked days'];
 
 function Rectify({grant,site,from,to,ready,filters,notes}:Props){
@@ -157,7 +158,7 @@ function Rectify({grant,site,from,to,ready,filters,notes}:Props){
  const [importing,setImporting]=useState<{file:string;valid:ImportedRectification[];shown:Record<string,string>[];errors:{row:number;id:string;error:string}[]}>();
  const input=useRef<HTMLInputElement>(null),rectificationInput=useRef<HTMLInputElement>(null),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
- const usualKey=`rectification:${site}:${Date.parse(to)-Date.parse(from)<7*86_400_000?'week':'month'}`;
+ const usualKey=`rectification:${site}:${usualSpan(from,to)}`;
  async function load(){
   // A month takes longer than a few days, so the usual time is remembered apart for each.
   const startedAt=Date.now(),seconds=()=>(Date.now()-startedAt)/1000;
@@ -325,8 +326,12 @@ function LockConflicts({site,from,to,conflicts}:{site:string;from:string;to:stri
 function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
  const [data,setData]=useState<FinalData|null>(null),[problem,setProblem]=useState(''),[search,setSearch]=useState('');
  const [reload,setReload]=useState(0),[refreshing,setRefreshing]=useState(false),[refreshed,setRefreshed]=useState('');
+ const [timer,setTimer]=useState<{startedAt:number;failed?:number}|null>(null),[took,setTook]=useState('');
+ const usualKey=`final-report:${site}:${usualSpan(from,to)}`;
  useEffect(()=>{if(!ready)return;let live=true;
-  api<FinalData>(grant,'attendance/dat/final?'+new URLSearchParams({site,from,to}),'GET',undefined,90_000).then(r=>{if(live)setData(r);}).catch(e=>{if(live)setProblem((e as Error).message);});
+  const startedAt=Date.now(),seconds=()=>(Date.now()-startedAt)/1000;setTimer({startedAt});setTook('');
+  api<FinalData>(grant,'attendance/dat/final?'+new URLSearchParams({site,from,to}),'GET',undefined,ASK_MS).then(r=>{if(live){const s=seconds();noteLoad(usualKey,s);setTimer(null);setTook(`Loaded in ${secondsText(s)}`);setData(r);}})
+   .catch(e=>{if(live){setProblem((e as Error).message);setTimer({startedAt,failed:seconds()});}});
   return()=>{live=false;};},[reload]); // eslint-disable-line react-hooks/exhaustive-deps
  // Refresh locked days: a locked A takes the approved leave / OD / holiday / weekly off the HR calendar now gives,
  // and an OUT-only biometric day becomes P under the all-site single-punch rule. From 1 Nov 2026 a locked A, MP or HD
@@ -361,7 +366,10 @@ function FinalReport({grant,site,from,to,ready,filters,notes}:Props){
   {notes}
   {refreshed&&<p className="attendance-success" role="status">{refreshed}</p>}
   {problem&&<p className="error" role="alert">{problem}</p>}
-  {ready&&!data&&!problem&&<p className="roster-hint">Reading the final report…</p>}
+  {ready&&timer&&<LoadTimer key={timer.startedAt} title={timer.failed!==undefined?`Waited ${secondsText(timer.failed)}. The final report of ${site} did not open.`:`Reading the final report of ${site}${data?' again':''} · ${show(from)} → ${show(to)}`}
+   startedAt={timer.startedAt} limit={LOAD_LIMIT} usualKey={usualKey} reading={LOAD_READS}
+   failed={timer.failed===undefined?undefined:{seconds:timer.failed,message:'Press Try again to read it once more.',onRetry:()=>{setProblem('');setReload(x=>x+1);}}}/>}
+  {took&&!timer&&<p className="rect-took" title="From the moment the page asked to the moment the report arrived.">{took}</p>}
   {data&&<>
    {data.manualMissing?.length>0&&<p className="roster-warn" role="status"><TriangleAlert/>{n(data.manualMissing.length)} selected day{data.manualMissing.length===1?' is':'s are'} not in the uploaded manual attendance and {data.manualMissing.length===1?'is':'are'} excluded from this Final Report and its totals: {data.manualMissing.slice(0,8).map(show).join(', ')}{data.manualMissing.length>8?` and ${n(data.manualMissing.length-8)} more`:''}.</p>}
    {data.dates.length===0?<p className="roster-warn" role="status"><TriangleAlert/>No selected date is covered by the uploaded manual attendance yet.</p>
