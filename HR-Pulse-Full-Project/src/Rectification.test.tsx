@@ -429,3 +429,24 @@ it('stops in red with Try again when the read does not open',async()=>{
  expect(await screen.findByText(/^Loaded in /)).toBeTruthy();
  expect(screen.queryByRole('alert')).toBeNull();
 });
+
+/* Owner, 2 Jan 2027: the same timer on Final Report. */
+it('Final Report shows the timer, stops in red when it does not open, and opens on Try again',async()=>{
+ localStorage.removeItem('hrPulse.loadTimes');server({startLocked:true});
+ const answer=globalThis.fetch;let open=()=>{},fail=true;const gate=new Promise<void>(done=>{open=done;});
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(!url.includes('dat/final?'))return answer(url,init);await gate;
+  return fail?Response.json({error:'The site was not found.'},{status:400}):answer(url,init);}));
+ render(<Rectification grant={grant} view="final"/>);
+ fireEvent.change(await screen.findByLabelText('Site'),{target:{value:'Majri OB'}});
+ expect(await screen.findByText(/Reading the final report of Majri OB/)).toBeTruthy();
+ expect(screen.getByRole('timer',{name:'Time taken so far'}).textContent).toBe('0 s');
+ open();
+ expect(await screen.findByText(/The final report of Majri OB did not open/)).toBeTruthy();
+ expect(screen.getByRole('alert').textContent).toBe('The site was not found.');
+ expect(localStorage.getItem('hrPulse.loadTimes')).toBeNull();
+ fail=false;fireEvent.click(screen.getByRole('button',{name:'Try again'}));
+ expect(await screen.findByRole('table',{name:'Final report'})).toBeTruthy();
+ expect(screen.getByText(/^Loaded in /)).toBeTruthy();
+ expect(screen.queryByRole('timer')).toBeNull();expect(screen.queryByRole('alert')).toBeNull();
+ expect(Object.keys(JSON.parse(localStorage.getItem('hrPulse.loadTimes')||'{}'))[0]).toMatch(/^final-report:Majri OB:/);
+});
