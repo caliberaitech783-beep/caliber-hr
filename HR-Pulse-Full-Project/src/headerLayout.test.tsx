@@ -13,12 +13,16 @@ const profile={name:'Majri HR',username:'majri.hr',actor:'majrihr',assignedRole:
 it('keeps the top bar in one measured row: page name and Sign out, clock, then the buttons',async()=>{
  window.location.hash='Attendance%20Management';
  sessionStorage.setItem('hrPulseSession',JSON.stringify({grant:'a'.repeat(43),profile}));
- vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/config')||url.endsWith('validate')?{profile,modules:{}}:url.includes('approvals')||url.includes('trial-scope')?[]:{roles:[]}));
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.endsWith('/trial-joining-pending')?{rows:[{formNo:'TF-1',name:'Sample',site:'Majri OB'}]}:url.endsWith('/config')||url.endsWith('validate')?{profile,modules:{}}:url.includes('approvals')||url.includes('trial-scope')?[]:{roles:[]}));
  render(<App/>);
  await screen.findByRole('navigation',{},{timeout:5000});
  const row=document.querySelector('.workspace-header>.header-row');
  expect(row).toBeTruthy();
  expect([...row!.children].map(child=>child.className)).toEqual(['header-left','header-clock','header-utilities']);
+ fireEvent.click(await screen.findByRole('button',{name:'Later'}));
+ const reminder=screen.getByRole('button',{name:'1 trial joining to complete'});
+ expect(reminder.parentElement).toBe(row!.querySelector('.header-utilities'));
+ expect(reminder.nextElementSibling?.getAttribute('aria-label')).toBe('Notifications');
  const left=row!.querySelector('.header-left')!;
  // Owner, 5 Dec 2026: no Hide menu and no Show menu button in the top bar, with the side menu open or closed.
  expect([...left.children].map(child=>child.className)).toEqual(['header-back','header-breadcrumbs','header-dashboard','header-account']);

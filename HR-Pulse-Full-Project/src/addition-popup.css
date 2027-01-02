@@ -1,2 +1,2 @@
-/* The button that stays on screen when the approvals or the trial-joining pop-up is put off until later. The approvals pop-up itself: approval-popup.css */
+/* The button that stays on screen when the approvals pop-up is put off until later. The approvals pop-up itself: approval-popup.css */
 .addition-popup-chip{position:fixed;right:18px;bottom:18px;z-index:40;background:#522e90;color:#fff;border:0;border-radius:999px;padding:10px 16px;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer}

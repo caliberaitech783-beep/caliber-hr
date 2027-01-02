@@ -88,6 +88,27 @@
 .workspace-header .header-clock{font-size:clamp(17px,2.3cqw,25px);gap:.44em}
 .workspace-header .header-clock strong,.workspace-header .header-clock span{font-size:1em}
 .workspace-header .header-clock svg{width:.84em;height:.84em}
+/* Keep the joining reminder in the header flow. The dialog is portalled outside this size container. */
+.header-utilities>button.trial-joining-header{display:inline-flex;align-items:center;gap:6px;padding:0 10px!important;color:#542c90;background:#f1eafb!important;font-size:13px;font-weight:600}
+.trial-joining-header b{border-radius:14px;background:#602f99;color:white;padding:3px 8px;font-size:12px;line-height:16px}
+.night-mode .header-utilities>button.trial-joining-header,.night-mode .header-utilities>button.trial-joining-header:hover{color:#ebdaff;background:#39294d!important}
+@container hr-header (max-width:1130px){
+ .header-utilities>button.trial-joining-header span{display:none!important}
+ .header-utilities>button.trial-joining-header{padding:0 6px!important;gap:3px}
+}
+@container hr-header (max-width:1260px){
+ .header-row:has(.trial-joining-header) .header-dashboard span,.header-row:has(.trial-joining-header) .header-signout span{display:none}
+ .header-row:has(.trial-joining-header) .header-breadcrumbs>span,.header-row:has(.trial-joining-header) .header-breadcrumbs>svg{display:none}
+}
+@container hr-header (max-width:899px){
+ .header-row:has(.trial-joining-header){flex-wrap:wrap;row-gap:3px;padding-block:4px}
+ .header-row:has(.trial-joining-header) .header-clock{order:3;flex:0 0 100%;justify-content:center;font-size:18px}
+ .header-row:has(.trial-joining-header) .header-left{min-width:min(100%,210px)}
+}
+@container hr-header (max-width:370px){
+ .header-utilities:has(.trial-joining-header){gap:2px;flex-wrap:wrap;max-width:100%}
+ .header-row:has(.trial-joining-header) .header-clock{font-size:14px}
+}
 @container hr-header (max-width:1164px){.header-breadcrumbs>span,.header-breadcrumbs>svg{display:none}}
 @container hr-header (max-width:919px){.header-menu span{display:none}.header-menu{width:38px;padding:0!important}}
 @container hr-header (max-width:939px){.header-dashboard span,.header-signout span{display:none}.header-dashboard,.header-signout{width:38px;padding:0!important}}
@@ -95,7 +116,7 @@
 @container hr-header (max-width:524px){.header-utilities .day-toggle{min-width:0}.day-toggle>span:last-child{display:none}}
 }
 /* Phones: the menu is a drawer over the page, so the bar is as wide as the screen; the page name steps aside. */
-@media(max-width:760px){.workspace-header{padding:6px 10px!important}.header-row{flex-wrap:wrap;gap:6px 8px}.header-left,.header-utilities{flex:0 0 auto}.header-breadcrumbs{display:none}.header-menu span,.header-dashboard span,.header-signout span,.day-toggle>span:last-child{display:none}.header-menu,.header-dashboard,.header-signout{width:38px;padding:0!important}.header-utilities{gap:2px}.header-utilities>button{min-width:32px}.header-utilities .day-toggle{min-width:0}.workspace-header .header-clock{margin-inline:auto;gap:5px}.workspace-header .header-clock strong,.workspace-header .header-clock span{display:inline;font-size:14px}.sidebar-tools{padding-top:8px}}
+@media(max-width:760px){.header-utilities>button.trial-joining-header span{display:none!important}.workspace-header{padding:6px 10px!important}.header-row{flex-wrap:wrap;gap:6px 8px}.header-left,.header-utilities{flex:0 0 auto}.header-breadcrumbs{display:none}.header-menu span,.header-dashboard span,.header-signout span,.day-toggle>span:last-child{display:none}.header-menu,.header-dashboard,.header-signout{width:38px;padding:0!important}.header-utilities{gap:2px}.header-utilities>button{min-width:32px}.header-utilities .day-toggle{min-width:0}.workspace-header .header-clock{margin-inline:auto;gap:5px}.workspace-header .header-clock strong,.workspace-header .header-clock span{display:inline;font-size:14px}.sidebar-tools{padding-top:8px}}
 @media(max-width:1050px){.header-clock{position:static;transform:none;margin-left:auto;margin-right:14px}.header-clock strong,.header-clock span{font-size:12px}.header-clock svg{width:14px}}
 @media(max-width:760px){.header-clock{gap:5px;margin-right:5px}.header-clock strong{display:none}.employee-master .candidate-fill{min-width:0}.employee-master .joining-card{padding:12px}.toast{top:10px;width:max-content;max-width:calc(100vw - 24px)}}
 

@@ -12,7 +12,14 @@ test('Site HR is asked to complete the joining of a cleared candidate',async()=>
  expect(await screen.findByText('Sample Driver')).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Open Trial Form'}));
  expect(onOpen).toHaveBeenCalled();
- expect(screen.getByRole('button',{name:/1 trial joining to complete/})).toBeTruthy();
+ const button=screen.getByRole('button',{name:/1 trial joining to complete/});
+ expect(button.classList.contains('addition-popup-chip')).toBe(false);
+ expect(button.textContent).toBe('Trial Joining1');
+ fireEvent.click(button);
+ expect(screen.getByRole('dialog')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Later'}));
+ expect(screen.queryByRole('dialog')).toBeNull();
+ expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
 test('nothing shows when nobody is waiting',async()=>{
