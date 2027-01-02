@@ -225,6 +225,22 @@ test('Probation Evaluation answers through the API: sign-in first, then the regi
  });
 });
 
+// Employee Master › Official Correspondence (letters.mjs, 2 Jan 2027).
+test('Official Correspondence answers through the API: sign-in first, then the history, the check and a save',async()=>{
+ await withApi(()=>{throw Error('must not query');},async url=>{
+  assert.equal((await fetch(url+'/api/hr-letters')).status,401);
+  assert.equal((await fetch(url+'/api/hr-letters/check',{method:'POST'})).status,401);
+ });
+ const seen=[];
+ await withSignedInApi({letters:async(_p,params)=>{seen.push(params.get('view'));return {letters:[]};},letterCheck:async(_p,input)=>{seen.push(input.ids.length);return {people:{}};},letterAction:async(_p,input)=>{seen.push(input.action);return {saved:true};}},async url=>{
+  const post=(path,body)=>fetch(url+path,{method:'POST',headers:{...grant,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await fetch(url+'/api/hr-letters?view=person',{headers:grant})).status,200);
+  assert.equal((await post('/api/hr-letters/check',{ids:['1']})).status,200);
+  assert.equal((await post('/api/hr-letters',{action:'reply'})).status,200);
+  assert.deepEqual(seen,['person',1,'reply']);
+ });
+});
+
 test('Employee Master refuses direct edit and the former bank upload even for an old client',async()=>{
   await withSignedInApi({},async url=>{
     for (const [path,method] of [['employee-master-register/10000000-0000-4000-8000-000000000001','PATCH'],['employee-master-bank-details','POST']]) {

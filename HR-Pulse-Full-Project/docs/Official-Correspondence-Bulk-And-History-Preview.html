@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Official Correspondence: bulk letters and employee notice history</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"DM Sans","Segoe UI",system-ui,Arial,sans-serif;font-size:14px;line-height:1.45;color:#1f1535;background:#f4f1fa}
+.banner{background:#fff4d6;border-bottom:1px solid #e6c56a;color:#5c4300;padding:8px 18px;font-size:13px}
+.pick{display:flex;gap:8px;padding:10px 18px;background:#fff;border-bottom:1px solid #e3dcf2;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+button{font:inherit;font-weight:600;border:1px solid #5b3fa0;background:#fff;color:#5b3fa0;border-radius:9px;padding:7px 12px;cursor:pointer}
+button.go,.pick button.on{background:#5b3fa0;color:#fff}
+button.link{border:0;background:none;padding:0;text-decoration:underline;text-align:left}
+button:disabled{border-color:#c9c3d6;color:#77718a;background:#f3f1f7;cursor:not-allowed}
+:focus-visible{outline:3px solid #f0a530;outline-offset:2px}
+.wrap{padding:18px;max-width:1440px;margin:0 auto}
+.hide{display:none!important}
+.box{background:#fff;border:1px solid #e3dcf2;border-radius:14px;overflow:hidden;margin-bottom:18px}
+.head{padding:14px 20px;color:#fff;background:linear-gradient(100deg,#522e90,#a82c82 60%,#d93a50)}
+.head h1{margin:0;font-size:19px}.head p{margin:2px 0 0;font-size:13px;color:#fff}
+.body{padding:16px 20px 20px}
+h2{font-size:16px;margin:0 0 8px}h3{font-size:14px;margin:16px 0 6px}
+p{margin:8px 0}
+.quiet{color:#5f5875;font-size:13px}
+.scroll{overflow-x:auto;border:1px solid #e3dcf2;border-radius:10px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;color:#5a5470;text-align:left;padding:8px 10px;background:#faf8fe;border-bottom:2px solid #e3dcf2;vertical-align:bottom}
+td{padding:8px 10px;border-bottom:1px solid #eee9f6;vertical-align:top}
+tr:last-child td{border-bottom:0}
+tr.sel td{background:#f3eefc}
+tr.gone td{color:#77718a}
+td small{display:block;color:#5f5875;font-size:12px}
+.nw{white-space:nowrap}.c{text-align:center}
+.pill{display:inline-block;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.good{background:#e3f6e8;color:#17663a}.wait{background:#fff1d6;color:#7a4b00}.bad{background:#fde4e1;color:#8a1c12}.off{background:#eceaf1;color:#55506a}
+.types{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.types button{font-weight:600;text-align:left;color:#1f1535;border-color:#d5cfe3;padding:9px 11px}
+.types small{display:block;font-weight:400;color:#5f5875;font-size:12px}
+.types button[aria-pressed=true]{border-color:#5b3fa0;background:#f3eefc;box-shadow:inset 0 0 0 1px #5b3fa0}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px}
+label.f{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+label.w{grid-column:span 2}
+input[type=text],input[type=date],select,textarea{font:inherit;font-weight:400;padding:8px 10px;border-radius:9px;border:1px solid #cfc8df;background:#fff;color:#1f1535;min-width:0;width:100%}
+textarea{min-height:62px;resize:vertical}
+input[type=checkbox]{width:17px;height:17px;accent-color:#5b3fa0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.row .sp{flex:1}.row input[type=text],.row select{width:auto}
+.note{background:#f6f3fb;border:1px solid #e3dcf2;border-radius:10px;padding:9px 12px;margin:10px 0}
+.note.ok{background:#f1fbf5;border-color:#a9dcc0;color:#17663a}
+.note.no{background:#fdf1f0;border-color:#f1c4bf;color:#8a1c12}
+.tiles{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.tiles button{font-weight:500;color:#1f1535;border-color:#d5cfe3;text-align:left}
+.tiles b{font-size:18px;margin-right:6px}
+.tiles button[aria-pressed=true]{border-color:#5b3fa0;box-shadow:inset 0 0 0 1px #5b3fa0;background:#f6f3fb}
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ways>div{border:1px solid #e3dcf2;border-radius:10px;padding:12px 14px}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
+.cols{display:flex;gap:6px;flex-wrap:wrap}.cols span{border:1px solid #d5cfe3;border-radius:6px;padding:2px 8px;font-size:12.5px}.cols .must{border-color:#5b3fa0;background:#f3eefc;font-weight:600}
+.paper{background:#fff;border:1px solid #cfc8df;padding:24px 28px;font-family:Georgia,"Times New Roman",serif;font-size:13.5px;line-height:1.5;color:#111}
+.paper .co{font-family:"DM Sans","Segoe UI",Arial,sans-serif;font-weight:700;color:#522e90;border-bottom:2px solid #a82c82;padding-bottom:6px;margin-bottom:10px;display:flex;justify-content:space-between;gap:10px}
+.paper .co span{font-weight:600;color:#8a1c12;font-size:11px}
+.paper .rd{display:flex;justify-content:space-between;gap:10px}
+.paper ol{padding-left:22px;margin:8px 0}.paper li{margin-bottom:8px}
+.paper .office{border-top:1px dashed #777;margin-top:16px;padding-top:8px}
+.steps{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.pts td:first-child{font-weight:700;width:34px}.pts td:nth-child(2){width:32%;font-weight:600}
+#print{display:none}
+@media print{body>*:not(#print){display:none!important}#print{display:block}body{background:#fff}.paper{border:0;page-break-after:always}}
+@media(max-width:1100px){.types{grid-template-columns:repeat(3,1fr)}.two{grid-template-columns:1fr}}
+@media(max-width:760px){.grid,.types,.ways{grid-template-columns:1fr 1fr}.ways{grid-template-columns:1fr}.wrap{padding:10px}}
+@media(max-width:480px){.grid,.types{grid-template-columns:1fr}label.w{grid-column:auto}}
+</style>
+</head>
+<body>
+<div class="banner"><b>Preview only.</b> All employees and letters here are samples. Nothing is saved or sent. Today is taken as 02-01-2027.</div>
+<div class="pick" id="pick">
+  <button data-s="one">Single letter (as today)</button>
+  <button data-s="bulk">Bulk letters</button>
+  <button data-s="hist">Employee history</button>
+  <button data-s="reg">Letter register</button>
+  <button data-s="points">Points to approve</button>
+  <button id="reset" style="margin-left:auto">Start again</button>
+</div>
+<div class="wrap">
+
+<section id="s-one"><div class="box"><div class="head"><h1>Single letter</h1><p>The form you use now</p></div><div class="body">
+  <p>This form stays as it is: language, speaking, the 12 letter types, letter preview, print, PDF and email.</p>
+  <p>Two things change in it: <b>3. Disciplinary history</b> shows the letters given from <b>every PC</b>, not only this one, and <b>Issue letter</b> saves the letter in HR Pulse.</p>
+  <div class="row"><button class="go" data-go="bulk">See bulk letters</button><button data-go="hist">See employee history</button></div>
+</div></div></section>
+
+<section id="s-bulk">
+ <div class="box"><div class="head"><h1>Bulk letters</h1><p>One letter type, many employees, one Excel file</p></div><div class="body" id="bulkBody"></div></div>
+</section>
+
+<section id="s-hist"><div class="box"><div class="head"><h1>Employee history</h1><p>Every letter and notice given to one employee, and how many times</p></div><div class="body">
+  <div class="row" style="margin-top:0"><label for="hid"><b>Employee ID or name</b></label><input type="text" id="hid" list="people" style="width:300px" autocomplete="off"><datalist id="people"></datalist><button class="go" id="hgo">Show history</button></div>
+  <div id="histBody"></div>
+</div></div></section>
+
+<section id="s-reg"><div class="box"><div class="head"><h1>Letter register</h1><p>How many letters each employee has received, by type</p></div><div class="body" id="regBody"></div></div></section>
+
+<section id="s-points"><div class="box"><div class="head"><h1>Points to approve</h1><p>Each has a suggested answer. Say "Yes, build it" to accept them all, or tell me the number to change.</p></div><div class="body"><div class="scroll"><table class="pts"><thead><tr><th>No.</th><th>Question</th><th>Suggested answer</th></tr></thead><tbody id="pts"></tbody></table></div></div></div></section>
+</div>
+<div id="print"></div>
+
+<script>
+const $=id=>document.getElementById(id),TODAY='2027-01-02',MAX=200;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dmy=s=>s?s.split('-').reverse().join('-'):'';
+const D=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(Date.UTC(y,m-1,d))},iso=d=>d.toISOString().slice(0,10);
+const addDays=(s,n)=>{const d=D(s);d.setUTCDate(d.getUTCDate()+n);return iso(d)};
+const addMonths=(s,n)=>{const d=D(s),day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+n);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));return iso(d)};
+const long=s=>s?D(s).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}):'';
+const work=s=>{while(D(s).getUTCDay()===0||s==='2027-01-26')s=addDays(s,1);return s};
+const num=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,'');
+
+const TYPES={
+ ABS:['Absence notice','Report back to duty'],WRN:['Warning letter','Warning or final warning'],SCN:['Show cause notice','Ask for explanation'],
+ CHS:['Charge sheet','Formal charges'],ENQ:['Enquiry notice','Date, time and place'],SSC:['Second show cause','Proposed punishment'],
+ SUS:['Suspension order','Needs approval'],REV:['Revocation of suspension','Back to duty'],CLO:['Closure letter','Close the case'],
+ TER:['Termination letter','Needs approval'],CNF:['Confirmation letter','Probation completed'],EXT:['Extension letter','Probation extended']};
+const MIS=['Unauthorised absence','Habitual late coming','Negligence of duty','Violation of safety rules','Accident due to negligence','Insubordination / refusal to follow instructions','Misbehaviour / fighting at the workplace','Under the influence of alcohol or drugs at work','Damage to company property','Theft / fraud / dishonesty','Other'];
+const DAYS={1:'24 hours',2:'48 hours',3:'3 days',7:'7 days'};
+const WHY={'Performance below standard':'Your performance has not yet reached the required standard.','Attendance / punctuality':'Your attendance and punctuality have not been satisfactory.','Conduct / discipline':'Your conduct and discipline have not been fully satisfactory.','Training not completed':'You have not yet completed the required training.','Needs more time to assess':'The Management requires more time to assess your suitability for the role.'};
+// key, heading, kind, must, options
+const CHARGE=[['mis','Misconduct','list',1,MIS],['on','Incident date','date',1],['place','Place','text',0],['what','What happened','long',1]];
+const REPLY=['within','Reply within','days',1];
+const COLS={
+ ABS:[['since','Absent since','date',1],['within','Report within','days',1],['to','Report to','text',0],['tried','Attempts to contact','text',0]],
+ WRN:[['level','Warning level','list',1,['Warning','Final warning']],...CHARGE],
+ SCN:[...CHARGE,REPLY],
+ CNF:[['due','Probation due date','date',1],['from','Confirmed from','date',0]],
+ EXT:[['due','Probation due date','date',1],['months','Extended by (months)','list',1,['3','6']],['why','Reason','list',1,Object.keys(WHY)],['improve','Areas to improve','text',0]]};
+const OTHER={
+ CHS:[['Misconduct','Incident date','Place','What happened','Reply within','Employee’s reply','Reply date'],'The show cause notice is taken from the employee’s history, with its charges.'],
+ ENQ:[['Enquiry date','Time','Venue','Enquiry officer','Presenting officer'],'The charge sheet is taken from the employee’s history. An employee with no charge sheet is held.'],
+ SSC:[['Enquiry report date','Findings','Charges proved','Proposed punishment','Suspension days','Reply within'],'The charge sheet is taken from the employee’s history. An employee with no charge sheet is held.'],
+ SUS:[['Suspension type','Suspended from','Period','Misconduct','Incident date','What happened','Enquiry report date'],'Bulk prepares these as drafts. Each one is approved and issued from the single form, as today.'],
+ REV:[['Suspended from','Revoked from','Reason','Penalty imposed','Suspension period','Report to'],'The suspension order is taken from the employee’s history. An employee with no suspension order is held.'],
+ CLO:[['Outcome','Employee’s reply date','Enquiry report date'],'The notice being closed is taken from the employee’s history. An employee with no open notice is held.'],
+ TER:[['Termination type','Last working date','Notice','Notice period','Enquiry report date','Performance issues'],'Bulk prepares these as drafts. Each one is approved and issued from the single form, as today.']};
+
+const PEOPLE=[
+ ['CMLL90001','Sample Ramesh Yadav','Tipper Driver','Driver','Dhoptala OB 2nd','2024-03-11'],
+ ['CMLL90002','Sample Suresh Verma','Dumper Operator','Operator','Dhoptala OB 2nd','2023-07-02'],
+ ['CMLL90003','Sample Anil Patel','Tipper Driver','Driver','Dhoptala OB 2nd','2025-01-20'],
+ ['CMLL90004','Sample Mohan Singh','Excavator Operator','Operator','Jayant OB','2022-11-15'],
+ ['CMLL90005','Sample Dinesh Kumar','Helper','Maintenance','Jayant OB','2026-07-01'],
+ ['CMLL90006','Sample Vijay Rawat','Tipper Driver','Driver','Jayant OB','2026-07-04'],
+ ['CMLL90007','Sample Kishor Meshram','Electrician','Electrical','Majri OB','2026-06-29'],
+ ['CMLL90008','Sample Prakash Tiwari','Dozer Operator','Operator','Majri OB','2021-05-09'],
+ ['CMLL90009','Sample Ganesh Wankhede','Tipper Driver','Driver','Majri OB','2024-09-17','LEFT'],
+ ['CMLL90010','Sample Rakesh Sahu','Store Assistant','Store','Majri OB','2026-07-02']
+].map(([id,name,desig,dept,site,doj,status])=>({id,name,desig,dept,site,doj,left:status==='LEFT'}));
+const person=t=>PEOPLE.find(p=>num(p.id)===num(t))||null;
+
+const L0=[
+ ['CMLL90001','WRN','2026-04-14','Habitual late coming'],['CMLL90001','WRN','2026-08-22','Violation of safety rules'],['CMLL90001','SCN','2026-11-18','Violation of safety rules',2,'Reply received – not satisfactory','2026-11-20'],['CMLL90001','CHS','2026-11-27','Violation of safety rules',3],['CMLL90001','WRN','2025-06-03','Habitual late coming'],
+ ['CMLL90002','ABS','2026-09-07','Absent since 01-09-2026',3,'Reply received – satisfactory','2026-09-09'],['CMLL90002','CLO','2026-09-12','Case closed, no action'],
+ ['CMLL90004','ABS','2026-12-31','Absent since 24-12-2026',3],
+ ['CMLL90006','WRN','2026-10-05','Negligence of duty','','','','Issued to the wrong employee'],
+ ['CMLL90008','ABS','2026-03-04','Absent since 25-02-2026',3,'Reply received – satisfactory','2026-03-06'],['CMLL90008','ABS','2026-07-19','Absent since 12-07-2026',3,'Reply received – not satisfactory','2026-07-23'],['CMLL90008','WRN','2026-07-27','Unauthorised absence'],['CMLL90008','ABS','2026-12-15','Absent since 08-12-2026',3],
+ ['CMLL90010','SCN','2026-12-10','Negligence of duty',2]];
+const fy=s=>{const y=+s.slice(0,4)-(+s.slice(5,7)<4?1:0);return y+'-'+String(y+1).slice(2)};
+let letters,bulk,hist,reg;
+const refFor=(id,t,date)=>`CML/HR/${t}/${fy(date)}/${num(id)}-${letters.filter(l=>l.id===id&&l.t===t).length+1}`;
+function start(){
+ letters=[];for(const[id,t,date,what,within,reply,replyOn,wd]of [...L0].sort((a,b)=>a[2].localeCompare(b[2])))letters.push({id,t,date,what,within:within||0,reply:reply||'',replyOn:replyOn||'',wd:wd||'',by:'Sample HR',batch:'',ref:refFor(id,t,date)});
+ bulk={t:'',d:{date:TODAY,mode:'By hand',lang:'English',sign:'',desig:''},rows:null,source:'',show:'all',open:-1,copy:'employee',done:null};
+ hist={id:'',t:'',reply:-1,wd:-1,open:-1};reg={site:'',t:'',only:'all'};
+}
+const NEEDS=['ABS','SCN','CHS','SSC'],due=l=>l.within?work(addDays(l.date,+l.within)):'';
+const late=l=>!l.wd&&NEEDS.includes(l.t)&&!l.reply&&due(l)&&due(l)<TODAY,waiting=l=>!l.wd&&NEEDS.includes(l.t)&&!l.reply;
+const mine=id=>letters.filter(l=>l.id===id),year=l=>!l.wd&&l.date>=addMonths(TODAY,-12);
+const tally=list=>Object.entries(list.reduce((a,l)=>(a[l.t]=(a[l.t]||0)+1,a),{})).map(([t,n])=>`${n} × ${TYPES[t][0]}`).join(', ');
+
+/* ---------- bulk ---------- */
+const SAMPLE={
+ ABS:[['90002',{since:'2026-12-28',within:3}],['90003',{since:'2026-12-29',within:3,tried:'We tried to contact you by phone on 30 and 31 December 2026, without success'}],['90004',{since:'2026-12-24',within:3}],['CMPL90008',{since:'2026-12-27',within:2}],['90009',{since:'2026-12-20',within:3}],['90007',{since:'',within:3}],['90099',{since:'2026-12-26',within:3}],['90003',{since:'2026-12-29',within:3}]],
+ WRN:[['90001',{level:'Warning',mis:'Habitual late coming',on:'2026-12-30',place:'Dhoptala OB 2nd',what:'you reported for the A shift 1 hour 20 minutes late without informing your shift in-charge'}],['90002',{level:'Warning',mis:'Violation of safety rules',on:'2026-12-30',place:'Dhoptala OB 2nd',what:'you were found in the working area without a safety helmet'}],['90006',{level:'Warning',mis:'Violation of safety rules',on:'2026-12-29',place:'Jayant OB',what:'you drove the tipper without wearing a seat belt'}],['90005',{level:'Warning',mis:'Negligence of duty',on:'2026-12-29',place:'Jayant OB',what:''}],['90009',{level:'Final warning',mis:'Negligence of duty',on:'2026-12-20',place:'Majri OB',what:'you left the machine unattended with the engine running'}]],
+ SCN:[['90003',{mis:'Violation of safety rules',on:'2026-12-31',place:'Haul road, Dhoptala OB 2nd',what:'you drove the tipper above the speed limit',within:2}],['90006',{mis:'Negligence of duty',on:'2026-12-31',place:'Jayant OB',what:'you did not report a brake fault noticed at the start of your shift',within:2}],['90010',{mis:'Negligence of duty',on:'2026-12-30',place:'Store, Majri OB',what:'you issued material without an indent',within:2}],['90001',{mis:'Insubordination / refusal to follow instructions',on:'2026-12-31',place:'Dhoptala OB 2nd',what:'you refused to take the vehicle allotted to you',within:''}]],
+ CNF:[['90005',{due:'2026-12-31'}],['90006',{due:'2027-01-03'}],['90007',{due:'2026-12-28'}],['90010',{due:''}]],
+ EXT:[['90005',{due:'2026-12-31',months:'3',why:'Attendance / punctuality',improve:'reporting on time for shifts'}],['90010',{due:'2027-01-01',months:'3',why:'Needs more time to assess'}],['90007',{due:'2026-12-28',months:'',why:'Training not completed'}]]};
+const val=(r,k)=>r.v[k]||bulk.d['x_'+k]||'';
+function look(r,i){
+ const p=person(r.id),t=bulk.t,stop=[],ask=[];
+ if(!num(r.id))return{p:null,stop:['Employee ID is blank'],ask};
+ if(!p)return{p,stop:['Not found in Employee Master'],ask};
+ if(p.left)stop.push('This employee has left');
+ if(bulk.rows.findIndex(x=>num(x.id)===num(r.id))<i)stop.push('Same employee is twice in the file');
+ for(const[k,h,,must]of COLS[t])if(must&&!val(r,k))stop.push(h+' is blank');
+ for(const k of['since','on'])if(val(r,k)>bulk.d.date)stop.push('Date is after the letter date');
+ if(!bulk.d.date||bulk.d.date>TODAY||bulk.d.date<addDays(TODAY,-7))stop.push('Letter date must be today or within the last 7 days');
+ else if(bulk.d.date<TODAY&&!bulk.d.back)stop.push('Reason for backdating is blank');
+ const h=mine(p.id).filter(year),open=h.filter(l=>l.t===t&&waiting(l));
+ if(open.length)ask.push(`${TYPES[t][0]} of ${dmy(open[open.length-1].date)} still has no reply`);
+ if(t==='WRN'){const n=h.filter(l=>l.t==='WRN').length;if(n>=2&&val(r,'level')==='Warning')ask.push(`Already ${n} warnings in 12 months. Should this be a final warning?`)}
+ if(t==='EXT'&&mine(p.id).some(l=>l.t==='CNF'&&!l.wd))ask.push('Already has a confirmation letter');
+ if(t==='CNF'&&h.some(l=>!['CLO','REV','CNF','EXT'].includes(l.t)))ask.push('Has disciplinary letters in 12 months');
+ if(mine(p.id).some(l=>l.t===t&&!l.wd&&l.date===bulk.d.date))ask.push('This letter was already issued with this date');
+ return{p,stop,ask}}
+function load(rows,source){bulk.rows=rows.map(([id,v])=>({id,v:{...v},on:false}));bulk.source=source;bulk.open=-1;bulk.show='all';bulk.done=null;
+ bulk.rows.forEach((r,i)=>{const c=look(r,i);r.on=!c.stop.length&&!c.ask.length});bulk.open=bulk.rows.findIndex(r=>r.on);drawBulk()}
+function control(k,kind,opts,v,attr){
+ if(kind==='days')return`<select ${attr}><option value="">Select</option>${Object.entries(DAYS).filter(([n])=>bulk.t!=='ABS'||n!=='1').map(([n,x])=>`<option value="${n}"${String(v)===n?' selected':''}>${x}</option>`).join('')}</select>`;
+ if(kind==='list')return`<select ${attr}><option value="">Select</option>${opts.map(o=>`<option${o===String(v)?' selected':''}>${esc(o)}</option>`).join('')}</select>`;
+ if(kind==='long')return`<textarea ${attr} placeholder="Start with “you…”">${esc(v)}</textarea>`;
+ return`<input type="${kind}" ${attr} value="${esc(v)}">`}
+function drawBulk(){
+ const b=$('bulkBody'),t=bulk.t;let h='';
+ if(bulk.done){const d=bulk.done;
+  h=`<div class="note ok"><b>${d.length} letters issued.</b> ${esc(TYPES[t][0])}, batch ${d[0].batch}, by Sample HR on 02-01-2027. They are now in each employee’s history.</div>
+  <div class="row"><button class="go" id="pAll">Print all ${d.length} (employee and office copies)</button><button id="pdf">Download one PDF</button><button id="zip">Download PDFs in a ZIP</button><button id="more">Make another batch</button></div><div id="doneMsg"></div>
+  <h3>Letters in this batch</h3><div class="scroll"><table><thead><tr><th>Sr.</th><th>Ref. no.</th><th>Employee</th><th>Site</th><th>Reply due</th><th>Total letters to this employee</th></tr></thead><tbody>${d.map((l,i)=>{const p=person(l.id);return`<tr><td>${i+1}</td><td class="nw">${l.ref}</td><td>${esc(p.name)}<small>${p.id}</small></td><td>${esc(p.site)}</td><td>${dmy(due(l))||'Not needed'}</td><td><button class="link" data-h="${l.id}">${mine(l.id).filter(x=>!x.wd).length}</button></td></tr>`}).join('')}</tbody></table></div>`;
+  b.innerHTML=h;
+  $('pAll').onclick=()=>{$('print').innerHTML=d.map(l=>paper(l.row,l.ref,'employee')+paper(l.row,l.ref,'office')).join('');window.print()};
+  $('pdf').onclick=()=>$('doneMsg').innerHTML='<div class="note">In HR Pulse this downloads one PDF with every letter on the company letterhead.</div>';
+  $('zip').onclick=()=>$('doneMsg').innerHTML='<div class="note">In HR Pulse this downloads one PDF for each employee, named by Employee ID and ref. no.</div>';
+  $('more').onclick=()=>{bulk={...bulk,t:'',rows:null,done:null,d:{date:TODAY,mode:'By hand',lang:'English',sign:'',desig:''}};drawBulk()};return}
+ h=`<h2>1. Choose the letter</h2><div class="types">${Object.entries(TYPES).map(([k,[n,s]])=>`<button data-t="${k}" aria-pressed="${t===k}">${n}<small>${s}</small></button>`).join('')}</div>`;
+ if(!t){b.innerHTML=h;return}
+ if(!COLS[t]){const[c,rule]=OTHER[t];b.innerHTML=h+`<h3>Excel columns for ${esc(TYPES[t][0].toLowerCase())}</h3><div class="cols"><span class="must">Employee ID</span>${c.map(x=>`<span>${x}</span>`).join('')}</div><div class="note">${rule}</div><p class="quiet">To try the full steps in this preview, choose Absence notice, Warning letter, Show cause notice, Confirmation letter or Extension letter.</p>`;return}
+ const d=bulk.d;
+ h+=`<h2 style="margin-top:22px">2. Details that are the same for everyone</h2><div class="grid">
+  <label class="f"><span>Letter date</span><input type="date" data-d="date" value="${d.date}" min="${addDays(TODAY,-7)}" max="${TODAY}"></label>
+  <label class="f"><span>Mode of delivery</span>${control('mode','list',['By hand','Registered post','Speed post'],d.mode,'data-d="mode"')}</label>
+  <label class="f"><span>Employee copy language</span>${control('lang','list',['English','Hindi','Marathi','Odia','Tamil','Telugu','Bengali'],d.lang,'data-d="lang"')}</label>
+  <label class="f"><span>Signed by (optional)</span><input type="text" data-d="sign" value="${esc(d.sign)}" placeholder="Name"></label>${d.date<TODAY?`<label class="f w"><span>Reason for backdating</span><input type="text" data-d="back" value="${esc(d.back||'')}"></label>`:''}</div>
+  <details${Object.keys(d).some(k=>k.startsWith('x_')&&d[k])?' open':''} style="margin-top:12px"><summary><b>Same incident or dates for everyone?</b> Fill them once here. They are used where the Excel cell is blank.</summary><div class="grid" style="margin-top:10px">${COLS[t].map(([k,n,kind,,o])=>`<label class="f${kind==='long'?' w':''}"><span>${n}</span>${control(k,kind,o,d['x_'+k]||'',`data-d="x_${k}"`)}</label>`).join('')}</div></details>
+  <h2 style="margin-top:22px">3. Add the employees</h2><div class="ways">
+  <div><b>Import Excel</b><p class="quiet">Columns for this letter (shaded ones are needed). Name, designation, department, site and joining date come from Employee Master.</p><div class="cols"><span class="must">Employee ID</span>${COLS[t].map(c=>`<span class="${c[3]?'must':''}">${c[1]}</span>`).join('')}<span>Language</span></div><div class="row"><button id="tpl">Download blank Excel</button><button class="go" id="imp">Import sample Excel</button></div><div id="tplMsg"></div></div>
+  <div><b>Or type / paste Employee IDs</b><p class="quiet">For a letter that is the same for everyone. Up to ${MAX} at a time.</p><textarea id="ids" aria-label="Employee IDs" placeholder="90002, 90003, 90006"></textarea><div class="row"><button id="addIds">Check these IDs</button></div></div></div>`;
+ if(bulk.rows){
+  const cs=bulk.rows.map(look),st=c=>c.stop.length?'stop':c.ask.length?'ask':'ok',n=k=>cs.filter(c=>st(c)===k).length,on=bulk.rows.filter((r,i)=>r.on&&st(cs[i])!=='stop').length;
+  const open=bulk.rows[bulk.open],oc=open&&cs[bulk.open];
+  h+=`<h2 style="margin-top:22px" id="chk">4. Check, then issue</h2><p class="quiet">${esc(bulk.source)}. Nothing is issued until you press Issue.</p>
+  <div class="tiles">${[['all','In the file',cs.length],['ok','Ready',n('ok')],['ask','Please check',n('ask')],['stop','Cannot issue',n('stop')]].map(([k,x,c])=>`<button data-show="${k}" aria-pressed="${bulk.show===k}"><b>${c}</b>${x}</button>`).join('')}</div>
+  <div class="two"><div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Tick all ready lines"></th><th>Employee</th><th>Earlier letters, 12 months</th><th>Result</th><th></th></tr></thead><tbody>${bulk.rows.map((r,i)=>{const c=cs[i],s=st(c);if(bulk.show!=='all'&&bulk.show!==s)return'';const e=c.p?mine(c.p.id).filter(year):[];
+   return`<tr class="${i===bulk.open?'sel':''}"><td><input type="checkbox" data-on="${i}" aria-label="Issue to ${esc(c.p?c.p.name:r.id)}"${r.on&&s!=='stop'?' checked':''}${s==='stop'?' disabled':''}></td><td>${esc(c.p?c.p.name:'—')}<small>${esc(c.p?c.p.id+' · '+c.p.desig+' · '+c.p.site:'ID in file: '+r.id)}</small></td><td>${e.length?`<button class="link" data-h="${c.p.id}"><b>${e.length}</b></button><small>${tally(e)}</small>`:'None'}</td><td><span class="pill ${s==='ok'?'good':s==='ask'?'wait':'bad'}">${s==='ok'?'Ready':s==='ask'?'Please check':'Cannot issue'}</span>${[...c.stop,...c.ask].map(x=>`<small>${esc(x)}</small>`).join('')}</td><td><button data-open="${i}">View / edit</button></td></tr>`}).join('')||'<tr><td colspan="5">No line here.</td></tr>'}</tbody></table></div>
+  <div>${open?`<div class="row" style="margin:0 0 8px"><b>${esc(oc.p?oc.p.name:open.id)}</b><span class="sp"></span><button data-copy="employee"${bulk.copy==='employee'?' class="go"':''}>Employee copy</button><button data-copy="office"${bulk.copy==='office'?' class="go"':''}>Office copy</button></div>
+   <details${oc.stop.length?' open':''}><summary><b>Change this employee’s details</b></summary><div class="grid" style="grid-template-columns:1fr 1fr;margin:10px 0">${COLS[t].map(([k,x,kind,,o])=>`<label class="f${kind==='long'?' w':''}"><span>${x}</span>${control(k,kind,o,open.v[k]||'',`data-v="${k}"`)}</label>`).join('')}</div></details>
+   <div style="margin-top:8px">${oc.p?paper(open,refFor(oc.p.id,t,d.date),bulk.copy):'<div class="note no">No letter: this Employee ID is not in Employee Master.</div>'}</div>${d.lang!=='English'?`<p class="quiet">The ${esc(d.lang)} copy uses the ${esc(d.lang)} wording already in the form. This preview shows English.</p>`:''}`:'<div class="note">Press View / edit on a line to read its letter.</div>'}</div></div>
+  <div class="row"><button class="go" id="issue"${on?'':' disabled'}>Issue ${on} letter${on===1?'':'s'}</button><span class="quiet">Lines not ticked and “Cannot issue” lines are left out.</span><button id="held">Download the left-out lines</button></div><div id="issMsg"></div>`}
+ const y=window.scrollY;b.innerHTML=h;window.scrollTo(0,y);
+ b.querySelectorAll('[data-d]').forEach(e=>e.onchange=()=>{const was=(bulk.rows||[]).map((x,i)=>look(x,i).stop.length);bulk.d[e.dataset.d]=e.value;(bulk.rows||[]).forEach((x,i)=>{const c=look(x,i);if(was[i]&&!c.stop.length&&!c.ask.length)x.on=true});drawBulk()});
+ b.querySelectorAll('[data-v]').forEach(e=>e.onchange=()=>{const r=bulk.rows[bulk.open],was=look(r,bulk.open);r.v[e.dataset.v]=e.value;const c=look(r,bulk.open);if(was.stop.length&&!c.stop.length&&!c.ask.length)r.on=true;drawBulk()});
+ b.querySelectorAll('[data-on]').forEach(e=>e.onchange=()=>{bulk.rows[+e.dataset.on].on=e.checked;drawBulk()});
+ b.querySelectorAll('[data-open]').forEach(e=>e.onclick=()=>{bulk.open=+e.dataset.open;drawBulk()});
+ b.querySelectorAll('[data-show]').forEach(e=>e.onclick=()=>{bulk.show=e.dataset.show;drawBulk()});
+ b.querySelectorAll('[data-copy]').forEach(e=>e.onclick=()=>{bulk.copy=e.dataset.copy;drawBulk()});
+ $('tpl').onclick=()=>$('tplMsg').innerHTML='<div class="note">In HR Pulse this downloads an Excel file with the columns above and drop-down lists in it.</div>';
+ $('imp').onclick=()=>{load(SAMPLE[t],'Sample file: '+TYPES[t][0]+'.xlsx, '+SAMPLE[t].length+' lines');$('chk').scrollIntoView()};
+ $('addIds').onclick=()=>{const ids=$('ids').value.split(/[\s,;]+/).filter(Boolean).slice(0,MAX);if(!ids.length){$('ids').focus();return}load(ids.map(x=>[x,{}]),ids.length+' typed IDs');$('chk').scrollIntoView()};
+ if(bulk.rows){const ready=bulk.rows.map((r,i)=>[r,look(r,i)]).filter(([,c])=>!c.stop.length&&!c.ask.length);
+  $('all').checked=ready.length>0&&ready.every(([r])=>r.on);$('all').onchange=e=>{ready.forEach(([r])=>r.on=e.target.checked);drawBulk()};
+  $('held').onclick=()=>$('issMsg').innerHTML='<div class="note">In HR Pulse this downloads an Excel file of the left-out lines with the reason, to correct and import again.</div>';
+  $('issue').onclick=()=>{const batch='LB/26-27/'+String(new Set(letters.map(l=>l.batch).filter(Boolean)).size+1).padStart(4,'0'),made=[];
+   bulk.rows.map((r,i)=>[r,look(r,i)]).filter(([r,c])=>r.on&&!c.stop.length).forEach(([r,c])=>{const what=t==='ABS'?'Absent since '+dmy(val(r,'since')):t==='CNF'?'Confirmed from '+dmy(val(r,'from')||addDays(val(r,'due'),1)):t==='EXT'?`Extended ${val(r,'months')} months, up to ${dmy(addMonths(val(r,'due'),+val(r,'months')))}`:(t==='WRN'&&val(r,'level')==='Final warning'?'Final warning: ':'')+val(r,'mis');
+    const l={id:c.p.id,t,date:d.date,what,within:+val(r,'within')||0,reply:'',replyOn:'',wd:'',by:'Sample HR',batch,ref:refFor(c.p.id,t,d.date),row:JSON.parse(JSON.stringify(r))};l.common={...d};letters.push(l);made.push(l)});
+   bulk.done=made;drawBulk();window.scrollTo(0,0)}}
+}
+const MODE={'By hand':'By Hand','Registered post':'By Registered Post A.D.','Speed post':'By Speed Post'};
+const B=x=>x||'<mark>[blank]</mark>';
+function paper(r,ref,copy){
+ const p=person(r.id),t=bulk.t,v=k=>esc(val(r,k)),dt=k=>val(r,k)?long(val(r,k)):'',d=bulk.d,an=/^[aeiou]/i.test(p.desig)?'an':'a',R='the Company’s Service Rules and Standing Orders';
+ const end=val(r,'within')?long(work(addDays(d.date,+val(r,'within')))):'',on=`on ${B(dt('on'))}${v('place')?', at '+v('place'):''}, ${B(v('what').replace(/\.\s*$/,''))}.`;let s='',q=[];
+ if(t==='ABS'){s='Unauthorised Absence from Duty – Notice to Report for Duty';q=[`It is observed from the attendance records that you have remained absent from duty with effect from <b>${B(dt('since'))}</b>, without sanction of leave and without any intimation to the Company.`,v('tried')?v('tried')+'.':'',`You are hereby directed to report for duty${v('to')?' to '+v('to'):''}, and to submit your written explanation for the absence, on or before <b>${B(end)}</b>. If your absence is on account of illness, you are required to submit a medical certificate together with your explanation.`,`Please note that, should you fail to report for duty by the above date, the Management will initiate disciplinary action against you for unauthorised absence, in accordance with ${R}, without any further notice to you.`]}
+ if(t==='WRN'){const f=val(r,'level')==='Final warning',earlier=mine(p.id).some(l=>l.t==='WRN'&&!l.wd&&l.ref!==ref);s=(f?'Final Warning':'Warning Letter')+' – '+B(v('mis'));q=['It has been reported that '+on,`The above conduct constitutes misconduct under ${R}, and is not acceptable.`,f?`${earlier?'You have been warned on an earlier occasion. ':''}This letter is issued to you as a <b>FINAL WARNING</b>. Please note that any recurrence will render you liable to strict disciplinary action, which may include termination of your services.`:'You are hereby warned to exercise due care and to correct your conduct with immediate effect. Please note that any recurrence will render you liable to stricter disciplinary action.','A copy of this letter is being placed in your personal file.']}
+ if(t==='SCN'){s='Show Cause Notice – '+B(v('mis'));q=['It has been reported that '+on,`The above act amounts to misconduct under ${R}.`,`You are hereby called upon to show cause, in writing, why disciplinary action should not be taken against you. Your written explanation must reach the undersigned within <b>${B(DAYS[val(r,'within')])}</b> of receipt of this Notice, that is, on or before <b>${B(end)}</b>. You may, if you so wish, also request to be heard in person before any decision is taken.`,'Should no explanation be received by the above date, it will be presumed that you have no explanation to offer, and the Management will take appropriate action without any further reference to you.']}
+ if(t==='EXT'){const due=val(r,'due'),m=val(r,'months');s='Extension of Probation Period';q=[`You joined the services of the Company on ${long(p.doj)} as ${esc(p.desig)} in the ${esc(p.dept)} Department, and were placed on probation. Your probation was due to end on ${B(dt('due'))}.`,`Your performance and conduct during the period of probation have been reviewed. ${B(WHY[val(r,'why')])}`,`Accordingly, your period of probation is hereby extended by <b>${B(m&&m+' months')}</b>, from ${B(due&&long(addDays(due,1)))} to <b>${B(due&&m&&long(addMonths(due,+m)))}</b>.`,v('improve')?`During the extended period, you are expected to improve in the following areas: ${v('improve')}.`:'','Your performance will be reviewed again at the end of the extended period. Should it not be found satisfactory, your services are liable to be terminated. All other terms and conditions of your appointment remain unchanged.']}
+ const office=copy==='office'?(d.mode==='By hand'?'<div class="office"><b>Received by the employee</b><br><br>Signature: ________________ &nbsp; Name: ________________ &nbsp; Date: __________</div>':`<div class="office"><b>Delivery record</b><br>${esc(MODE[d.mode]||'')}</div>`):'';
+ const top=`<div class="co">Caliber Mining and Logistics Limited<span>PREVIEW SAMPLE · ${copy==='office'?'OFFICE COPY':'EMPLOYEE COPY'}</span></div>`;
+ if(t==='CNF'){const due=val(r,'due'),from=val(r,'from')||(due?addDays(due,1):'');return`<div class="paper">${top}<p class="c"><b>CONFIRMATION LETTER</b></p><p>Ref. No: ${ref}<br>Date: ${long(d.date)}</p><p>To,<br><b>${esc(p.name)}</b><br>${esc(p.desig)}-${esc(p.dept)}<br>Location- ${esc(p.site)}</p><p><b>Subject: Confirmation of your service as ${an} ${esc(p.desig)} – ${esc(p.dept)}</b></p><p>Dear ${esc(p.name)},</p><p>With reference to your appointment letter dated ${long(p.doj)} and satisfactory completion of your probation, we are pleased to inform you that your service with the company has been confirmed as ${an} ${esc(p.desig)} – ${esc(p.dept)} with effect from <b>${B(from&&long(from))}</b>.</p><p>All the terms and conditions of your appointment remain the same.</p><p>With best wishes,<br><br><br><b>${esc(d.sign)||'______________________'}</b><br>HR-Head<br>Caliber Mining and Logistics Limited</p>${office}</div>`}
+ return`<div class="paper">${top}<div class="rd"><span>Ref. No.: ${ref}</span><span>Date: ${long(d.date)}</span></div><p><b>PRIVATE &amp; CONFIDENTIAL</b><br>${esc(MODE[d.mode]||'')}</p><p>To,<br><b>${esc(p.name)}</b><br>Employee ID: ${p.id}<br>${esc(p.desig)}, ${esc(p.dept)} Department<br>${esc(p.site)}</p><p><b>Subject: <u>${s}</u></b></p><p>Dear ${esc(p.name)},</p><ol>${q.filter(Boolean).map(x=>`<li>${x}</li>`).join('')}</ol><p>Yours sincerely,<br>For Caliber Mining and Logistics Limited<br><br><br><b>${esc(d.sign)||'______________________'}</b><br>Authorised Signatory</p>${office}</div>`}
+
+/* ---------- history ---------- */
+function drawHist(){
+ const b=$('histBody'),p=person(hist.id);if(!hist.id){b.innerHTML='<p class="quiet">Try CMLL90001 or CMLL90008.</p>';return}
+ if(!p){b.innerHTML='<div class="note no">No such employee in this preview. The sample IDs are CMLL90001 to CMLL90010.</div>';return}
+ $('hid').value=p.id+' · '+p.name;
+ const all=mine(p.id),live=all.filter(l=>!l.wd),yr=live.filter(year),od=live.filter(late),done=new Set(live.map(l=>l.t)),list=all.filter(l=>!hist.t||l.t===hist.t).sort((a,c)=>c.date.localeCompare(a.date));
+ b.innerHTML=`<h2 style="margin-top:16px">${esc(p.name)}</h2><p class="quiet">${p.id} · ${esc(p.desig)}, ${esc(p.dept)} · ${esc(p.site)} · joined ${dmy(p.doj)}${p.left?' · has left':''}</p>
+ <div class="note${yr.length>=3||od.length?' no':''}"><b>${live.length} letter${live.length===1?'':'s'} in all, ${yr.length} in the last 12 months.</b> ${yr.length?tally(yr)+'.':''} ${od.length?`<b>${od.length} reply overdue.</b>`:''}</div>
+ <h3>How many times each notice was given</h3><div class="tiles"><button data-ht="" aria-pressed="${!hist.t}"><b>${live.length}</b>All</button>${Object.keys(TYPES).filter(t=>all.some(l=>l.t===t)).map(t=>`<button data-ht="${t}" aria-pressed="${hist.t===t}"><b>${live.filter(l=>l.t===t).length}</b>${TYPES[t][0]}</button>`).join('')}</div>
+ <div class="steps"><b>Disciplinary stage:</b>${['SCN','CHS','ENQ','SSC','TER'].map((t,i)=>`${i?'→ ':''}<span class="pill ${done.has(t)?'good':'off'}">${done.has(t)?'✓ ':''}${TYPES[t][0]}</span>`).join(' ')}</div>
+ ${list.length?`<div class="scroll"><table><thead><tr><th>No.</th><th>Date</th><th>Letter</th><th>Ref. no.</th><th>Details</th><th>Employee’s reply</th><th>Issued by</th><th></th></tr></thead><tbody>${list.map((l,i)=>{const k=letters.indexOf(l),nth=live.filter(x=>x.t===l.t).sort((a,c)=>a.date.localeCompare(c.date)).indexOf(l)+1;
+ return`<tr class="${l.wd?'gone':''}"><td>${list.length-i}</td><td class="nw">${dmy(l.date)}</td><td><b>${TYPES[l.t][0]}</b><small>${l.wd?'Withdrawn, not counted':'Time '+nth+' for this notice'}</small></td><td class="nw">${l.ref}</td><td>${esc(l.what)}${l.wd?`<small>Withdrawn: ${esc(l.wd)}</small>`:''}</td><td>${l.wd||!NEEDS.includes(l.t)?'Not needed':l.reply?esc(l.reply)+(l.replyOn?`<small>${dmy(l.replyOn)}</small>`:''):`<span class="pill ${late(l)?'bad':'wait'}">${late(l)?'Overdue':'Waiting'}</span><small>due ${dmy(due(l))}</small>`}</td><td>${l.by}${l.batch?`<small>${l.batch}</small>`:''}</td><td>${l.wd?'':`<button class="link" data-see="${k}">Open letter</button>${waiting(l)?`<br><button class="link" data-rep="${k}">Record reply</button>`:''}<br><button class="link" data-wd="${k}">Withdraw</button>`}</td></tr>
+ ${hist.open===k?`<tr><td colspan="8">${seen(l)}</td></tr>`:''}${hist.reply===k?`<tr><td colspan="8"><div class="row" style="margin:0"><b>Reply</b><select id="rs" aria-label="Reply"><option>Reply received – satisfactory</option><option>Reply received – not satisfactory</option><option>No reply received</option></select><input type="date" id="rd" aria-label="Reply date" value="${TODAY}" style="width:auto"><button class="go" id="rsave">Save reply</button></div></td></tr>`:''}${hist.wd===k?`<tr><td colspan="8"><div class="row" style="margin:0"><b>Why is it withdrawn?</b><input type="text" id="wr" aria-label="Reason" style="width:320px"><button class="go" id="wsave">Withdraw this letter</button></div><p class="quiet">It stays in the history with the reason and is no longer counted.</p></td></tr>`:''}`}).join('')}</tbody></table></div>
+ <div class="row"><button id="hprint">Print / Export history</button><button data-go="bulk">Bulk letters</button></div><div id="hmsg"></div>`:'<div class="note ok">No letters have been given to this employee.</div>'}`;
+ b.querySelectorAll('[data-ht]').forEach(e=>e.onclick=()=>{hist.t=e.dataset.ht;drawHist()});
+ const flip=(a,k)=>e=>{const v=+e.currentTarget.dataset[a];const was=hist[k];hist.open=hist.reply=hist.wd=-1;hist[k]=was===v?-1:v;drawHist()};
+ b.querySelectorAll('[data-see]').forEach(e=>e.onclick=flip('see','open'));b.querySelectorAll('[data-rep]').forEach(e=>e.onclick=flip('rep','reply'));b.querySelectorAll('[data-wd]').forEach(e=>e.onclick=flip('wd','wd'));
+ if($('rsave'))$('rsave').onclick=()=>{const l=letters[hist.reply];l.reply=$('rs').value;l.replyOn=l.reply==='No reply received'?'':$('rd').value;hist.reply=-1;drawHist()};
+ if($('wsave'))$('wsave').onclick=()=>{const w=$('wr').value.trim();if(w.length<5){$('wr').focus();return}letters[hist.wd].wd=w;hist.wd=-1;drawHist()};
+ if($('hprint'))$('hprint').onclick=()=>$('hmsg').innerHTML='<div class="note">In HR Pulse this is the usual Print/Export menu: PDF, Excel and Smart Print.</div>';
+ wire(b)}
+function seen(l){if(!l.row)return'<div class="note">In HR Pulse the letter opens here exactly as it was issued. In this preview, letters you issue from Bulk letters open in full.</div>';
+ const keep=bulk;bulk={t:l.t,d:l.common,rows:[]};const h=paper(l.row,l.ref,'office');bulk=keep;return`<div style="max-width:760px">${h}</div>`}
+
+/* ---------- register ---------- */
+function drawReg(){
+ const b=$('regBody'),ts=Object.keys(TYPES),base=PEOPLE.filter(p=>!reg.site||p.site===reg.site),cnt=(p,t)=>mine(p.id).filter(l=>!l.wd&&(!t||l.t===t)).length;
+ const tests={all:p=>mine(p.id).length,three:p=>mine(p.id).filter(year).length>=3,late:p=>mine(p.id).some(late),none:p=>!mine(p.id).length};
+ const rows=base.filter(tests[reg.only]).filter(p=>!reg.t||cnt(p,reg.t)).sort((a,c)=>cnt(c)-cnt(a));
+ b.innerHTML=`<div class="row" style="margin-top:0"><select id="rsite" aria-label="Site"><option value="">All sites</option>${[...new Set(PEOPLE.map(p=>p.site))].map(s=>`<option${s===reg.site?' selected':''}>${s}</option>`).join('')}</select><select id="rtype" aria-label="Letter type"><option value="">All letter types</option>${ts.map(t=>`<option value="${t}"${t===reg.t?' selected':''}>${TYPES[t][0]}</option>`).join('')}</select><span class="sp"></span><button id="rprint">Print / Export</button></div><div id="rmsg"></div>
+ <div class="tiles">${[['all','With letters'],['three','3 or more in 12 months'],['late','Reply overdue'],['none','No letters']].map(([k,n])=>`<button data-ro="${k}" aria-pressed="${reg.only===k}"><b>${base.filter(tests[k]).length}</b>${n}</button>`).join('')}</div>
+ <div class="scroll"><table style="min-width:1120px"><thead><tr><th>Employee</th><th>Site</th>${ts.map(t=>`<th class="c">${TYPES[t][0]}</th>`).join('')}<th class="c">Total</th><th>Last letter</th></tr></thead><tbody>${rows.map(p=>{const last=mine(p.id).filter(l=>!l.wd).map(l=>l.date).sort().pop();return`<tr><td><button class="link" data-h="${p.id}">${esc(p.name)}</button><small>${p.id}</small></td><td>${esc(p.site)}</td>${ts.map(t=>{const n=cnt(p,t);return`<td class="c">${n?`<button class="link" data-h="${p.id}" data-k="${t}" aria-label="${n} ${TYPES[t][0]}"><b>${n}</b></button>`:'<span class="quiet">0</span>'}</td>`}).join('')}<td class="c"><b>${cnt(p)}</b></td><td class="nw">${dmy(last)||'None'}</td></tr>`}).join('')||`<tr><td colspan="16">Nobody here.</td></tr>`}</tbody></table></div><p class="quiet">Press a number to see those letters. Withdrawn letters are not counted.</p>`;
+ $('rsite').onchange=e=>{reg.site=e.target.value;drawReg()};$('rtype').onchange=e=>{reg.t=e.target.value;drawReg()};
+ b.querySelectorAll('[data-ro]').forEach(e=>e.onclick=()=>{reg.only=e.dataset.ro;drawReg()});
+ $('rprint').onclick=()=>$('rmsg').innerHTML='<div class="note">In HR Pulse this is the usual Print/Export menu: PDF, Excel and Smart Print.</div>';
+}
+const POINTS=[
+ ['Where are letters and history kept?','In HR Pulse, on the server. Today they are kept only in the browser of the PC that made them, so another PC cannot see them.'],
+ ['Letters already issued from your PCs','A one-time button, “Send this PC’s letters to HR Pulse”, is pressed once on each PC that has issued letters. Nothing already issued is lost.'],
+ ['What can one bulk file hold?','One letter type and up to 200 employees. Each letter type has its own Excel format.'],
+ ['Blank cells in the Excel','The detail filled once under “same for everyone” is used. If that is blank too, the line is held.'],
+ ['Charge sheet, enquiry, second show cause, revocation and closure in bulk','The earlier letter is taken from each employee’s own history. An employee without that earlier letter is held.'],
+ ['Suspension and termination in bulk','Bulk only prepares them as drafts. Each is approved and issued from the single form, as today.'],
+ ['Who cannot get a bulk letter?','An employee who has left, is not in Employee Master, is twice in the file, whose ID belongs to two people, or whose needed details are blank.'],
+ ['When does the system ask HR to check?','The same notice still has no reply; 2 or more warnings in 12 months and another ordinary warning; a confirmation for someone with disciplinary letters. These lines are not ticked until HR ticks them.'],
+ ['Reference number','The full employee number is used, for example CML/HR/WRN/2026-27/90001-3. Today only its last 4 figures are used, so CMLL12345 and CMLL22345 get the same number. Letters already issued keep theirs.'],
+ ['Can a letter be deleted?','No. It can be withdrawn with a reason. It stays in the history and is not counted.'],
+ ['Who sees the history?','Whoever has Official Correspondence today, for the employees of their own sites. Every issue, reply and withdrawal goes to the Audit Trail.'],
+ ['How are bulk letters given out?','Print all together, one PDF, or a ZIP with one PDF for each employee. Bulk email and Telegram are not in this build. A letter put on the notice board needs two witnesses, so it stays in the single form.']];
+function wire(root){root.querySelectorAll('[data-go]').forEach(e=>e.onclick=()=>go(e.dataset.go))}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-t]');if(t){bulk={...bulk,t:t.dataset.t,rows:null,open:-1,done:null,d:Object.fromEntries(Object.entries(bulk.d).filter(([k])=>!k.startsWith('x_')))};drawBulk();return}
+ const h=e.target.closest('[data-h]');if(h){hist={id:h.dataset.h,t:h.dataset.k||'',reply:-1,wd:-1,open:-1};go('hist')}});
+function go(s){document.querySelectorAll('section').forEach(x=>x.classList.toggle('hide',x.id!=='s-'+s));document.querySelectorAll('#pick [data-s]').forEach(x=>{x.classList.toggle('on',x.dataset.s===s);x.setAttribute('aria-pressed',x.dataset.s===s)});if(s==='bulk')drawBulk();if(s==='hist')drawHist();if(s==='reg')drawReg();window.scrollTo(0,0)}
+document.querySelectorAll('#pick [data-s]').forEach(x=>x.onclick=()=>go(x.dataset.s));
+$('people').innerHTML=PEOPLE.map(p=>`<option value="${p.id} · ${p.name}">`).join('');
+const find=()=>{const q=$('hid').value.trim(),p=person(q.split('·')[0])||PEOPLE.find(x=>q&&x.name.toLowerCase().includes(q.toLowerCase()));hist={id:p?p.id:q,t:'',reply:-1,wd:-1,open:-1};drawHist()};
+$('hgo').onclick=find;$('hid').onkeydown=e=>{if(e.key==='Enter')find()};
+$('reset').onclick=()=>{start();$('hid').value='';go('bulk')};
+$('pts').innerHTML=POINTS.map(([q,a],i)=>`<tr><td>${i+1}</td><td>${q}</td><td>${a}</td></tr>`).join('');
+wire(document);start();go('bulk');
+</script>
+</body>
+</html>

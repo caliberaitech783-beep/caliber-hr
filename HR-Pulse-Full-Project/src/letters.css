@@ -1,0 +1,45 @@
+/* Official Correspondence: bulk letters, employee history and register (2 Jan 2027). */
+.lt-page .mp-bar{margin-bottom:12px}
+.lt-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.lt-row label{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13px}
+.lt-row select,.lt-row input{width:auto;max-width:100%;padding:8px 11px}
+.lt-row input[type=search]{min-width:240px}
+.lt-row .mp-grow{flex:1}
+.lt-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px}
+.lt-types button,.lt-tiles button{border:1px solid #ded4e9;border-radius:10px;background:#fff;color:#2b1b45;font:inherit;text-align:left;padding:9px 12px;cursor:pointer}
+.lt-types b,.lt-types small{display:block}.lt-types small{color:#6d6079;font-size:12px}
+.lt-types button[aria-pressed=true],.lt-tiles button[aria-pressed=true]{border-color:#553285;background:#f4edf9;box-shadow:inset 0 0 0 1px #553285}
+.lt-tiles{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.lt-tiles b{font-size:18px;margin-right:6px}
+.lt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px 14px;margin:10px 0}
+.lt-grid2{grid-template-columns:1fr 1fr}
+.lt-grid label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px;min-width:0}
+.lt-grid input,.lt-grid select,.lt-grid textarea{width:100%;font-weight:400}
+.lt-grid textarea{min-height:64px;resize:vertical}.lt-wide{grid-column:1/-1}
+.lt-bulk details summary{cursor:pointer;padding:4px 0}
+.lt-ways{display:grid;grid-template-columns:1fr 1fr;gap:12px}.lt-ways>div{border:1px solid #e4daee;border-radius:10px;padding:12px 14px;min-width:0}
+.lt-ways textarea{width:100%;min-height:80px;resize:vertical}
+.lt-cols{display:flex;gap:6px;flex-wrap:wrap}.lt-cols span{border:1px solid #d6c8e6;border-radius:6px;padding:2px 8px;font-size:12.5px}.lt-cols .must{background:#553285;border-color:#553285;color:#fff}
+.lt-rule{margin:10px 0 0;padding:8px 11px;border-radius:8px;background:#f4edf9;font-size:13px}
+.lt-two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+.lt-side{min-width:0;position:sticky;top:84px;scroll-margin-top:84px}
+.lt-page .table-scroll{max-width:100%;overflow-x:auto}
+.lt-history .mp-table{min-width:1040px}.lt-history .mp-table td:first-child,.lt-matrix td:nth-child(5){white-space:nowrap}
+.lt-two .table-scroll{max-height:780px;overflow:auto}
+.lt-two td .mp-small{white-space:nowrap}
+.lt-paper{width:100%;height:640px;border:1px solid #ded4e9;border-radius:6px;background:#fff;display:block}
+.lt-sel td{background:#f4edf9}
+.lt-link{border:0;background:none;padding:0;color:#553285;font:inherit;text-decoration:underline;cursor:pointer;text-align:left}
+.lt-busy,.lt-ok,.lt-sum{padding:9px 12px;border-radius:9px;background:#f4edf9;margin:10px 0}
+.lt-ok{background:#e5f5ec;color:#1e7650}.lt-sum.bad{background:#fdeeee;color:#9c2331}
+.lt-history h3{margin:16px 0 4px;font-size:15px}
+.lt-found{list-style:none;margin:10px 0;padding:0;display:grid;gap:6px}
+.lt-acts{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.lt-edit{display:flex;flex-direction:column;gap:6px;margin-top:8px;min-width:210px}
+.lt-matrix th{white-space:normal;vertical-align:bottom;min-width:74px}.lt-matrix .lt-n{text-align:center}
+.lt-pc{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:10px;background:#fff3d6;color:#5c3d00;margin-bottom:12px}
+.lt-veil{position:fixed;inset:0;z-index:70;background:#25143780;display:flex;align-items:center;justify-content:center;padding:20px}
+.lt-window{background:#fff;border-radius:14px;padding:18px 20px;width:min(900px,100%);max-height:100%;overflow:auto}
+.lt-window .lt-paper{height:calc(100dvh - 230px)}
+.lt-window-head{display:flex;justify-content:space-between;gap:12px}.lt-window-head h2{margin:0;font-size:18px}.lt-window-head p{margin:2px 0 0}
+@media(max-width:1100px){.lt-two,.lt-ways{grid-template-columns:1fr}.lt-side{position:static}.lt-two .table-scroll{max-height:460px}}
+@media(max-width:560px){.lt-grid2{grid-template-columns:1fr}.lt-veil{padding:0}}

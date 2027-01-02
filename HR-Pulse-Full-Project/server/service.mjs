@@ -36,6 +36,7 @@ import {createSalaryHeads} from './salary-heads.mjs';
 import {createCompOff} from './comp-off.mjs';
 import {createLoans} from './loans.mjs';
 import {createGratuity} from './gratuity.mjs';
+import {createLetters} from './letters.mjs';
 import {createProbation} from './probation.mjs';
 import {createSeparations} from './separation.mjs';
 import {createLoanFlows} from './loan-flow.mjs';
@@ -563,6 +564,8 @@ export function createService(pool,{telegram=createTelegramNotifier(),closeMessa
     ...createLoanFlows(pool),
     /* Payroll Management › Salary Increment (salary-increments.mjs, owner 9 Dec 2026). */
     ...createSalaryIncrements(pool),...gratuity,
+    /* Employee Master › Official Correspondence (letters.mjs, owner 2 Jan 2027). */
+    ...createLetters(pool),
     ...createLoanImport(pool),
     ...createMisEmployeeSync(pool),
     ...createMisSiteMove(pool),

@@ -223,7 +223,7 @@ function employeeSourceColumns(labels) {
 
 /** employeeSourceFields as Employee Master shows it: the merged columns, how many values a line holds for one
     (sourceMulti), and `fallback` for the line's own Contact and Email where they are blank. */
-function shownSourceFields(data={}, joiningPay={}) {
+export function shownSourceFields(data={}, joiningPay={}) {
   const shown=employeeSourceFields(data,joiningPay);
   const {values,multi,fallback}=mergeSourceValues(shown.sourceValues,data?.sourceOverrides,joiningDateText);
   return {...shown,sourceValues:values,...(Object.keys(multi).length?{sourceMulti:multi}:{}),fallback};

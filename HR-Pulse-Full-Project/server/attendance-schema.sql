@@ -742,3 +742,19 @@ CREATE TABLE IF NOT EXISTS hr_separations(
 CREATE UNIQUE INDEX IF NOT EXISTS hr_separations_open ON hr_separations(employee_number) WHERE status IN ('DRAFT','PENDING','RETURNED','APPROVED');
 CREATE INDEX IF NOT EXISTS hr_separations_person ON hr_separations(employee_number,added_at);
 CREATE INDEX IF NOT EXISTS hr_separations_site ON hr_separations(site_id,saved_at);
+-- Employee Master › Official Correspondence (letters.mjs, owner 2 Jan 2027): every letter issued, one by one or in bulk, and the drafts
+-- bulk prepares. summary: the facts of the letter; details: the form as filled; html: both copies as printed. Never deleted, never in a purge.
+CREATE SEQUENCE IF NOT EXISTS hr_letter_batch_no;
+CREATE TABLE IF NOT EXISTS hr_letters(
+ id uuid PRIMARY KEY, ref text NOT NULL DEFAULT '', batch text NOT NULL DEFAULT '', employee_number text NOT NULL, employee_id text NOT NULL,
+ name text NOT NULL DEFAULT '', site_id uuid, site text NOT NULL DEFAULT '', designation text NOT NULL DEFAULT '', department text NOT NULL DEFAULT '',
+ type text NOT NULL, letter_date date NOT NULL, status text NOT NULL CHECK(status IN ('DRAFT','ISSUED','WITHDRAWN','DISCARDED')),
+ summary jsonb NOT NULL DEFAULT '{}', details jsonb NOT NULL DEFAULT '{}', html jsonb NOT NULL DEFAULT '{}',
+ reply_status text NOT NULL DEFAULT '', reply_date date, reply_by text NOT NULL DEFAULT '',
+ withdrawn_by text NOT NULL DEFAULT '', withdrawn_on date, withdraw_reason text NOT NULL DEFAULT '', emails jsonb NOT NULL DEFAULT '[]',
+ import_key text, issued_by text NOT NULL, issued_at timestamptz NOT NULL DEFAULT now(), added_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS hr_letters_ref ON hr_letters(ref) WHERE import_key IS NULL AND status IN ('ISSUED','WITHDRAWN');
+CREATE UNIQUE INDEX IF NOT EXISTS hr_letters_import ON hr_letters(import_key) WHERE import_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS hr_letters_person ON hr_letters(employee_number,letter_date);
+CREATE INDEX IF NOT EXISTS hr_letters_batch ON hr_letters(batch) WHERE batch<>'';

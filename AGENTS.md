@@ -1,3 +1,24 @@
+# Official Correspondence: bulk letters, employee history and register (2 January 2027)
+
+Owner, 2 January 2027, with Employee Master › Official Correspondence: "i want the bulk import option so that I can give the notices or letter to the bulk employees at a time ... I want to see the history of that employee, also that what all notices and how many time the notice has been given to him". Shown `HR-Pulse-Full-Project/docs/Official-Correspondence-Bulk-And-History-Preview.html` (sample people) with twelve points and a suggested answer each, he said "Yes, build it ... with all 12 suggested answers": the suggestions are the rules below. Change them only on his word. This replaces "drafts and issued letters are kept in this browser only".
+
+- **The wording has one home**: `public/official-correspondence.html`. Bulk opens that form a second time, out of sight, and fills it once for each employee (`hrLetterForm.makeLetter`), so a bulk letter and a single letter never differ. Never word or validate a letter anywhere else.
+- **Four tabs** (`src/OfficialCorrespondence.tsx`): Single letter (the form as before), Bulk letters (`LetterBulk.tsx`), Employee history (`LetterHistory.tsx`), Letter register (`LetterRegister.tsx`).
+- **1. Kept in HR Pulse** (`server/letters.mjs`, rules in `letter-rules.mjs`, table `hr_letters`, never in a purge): `GET` / `POST /api/hr-letters`, `POST /api/hr-letters/check`. The form's own "Save as draft" stays in the browser.
+- **2. Send this PC's letters to HR Pulse**: shown on a PC that holds letters issued before; each is taken once (`import_key`), with its reply, withdrawal and e-mails; the PC's copy is not removed.
+- **3. One file = one letter type, 200 employees at most** (`src/letterColumns.ts`: columns and drop-downs of each type). Dates are never guessed. Employee IDs can be typed or pasted instead.
+- **4.** A blank cell takes what is filled once under "Same incident or dates for everyone"; blank there too = the line is held.
+- **5. The earlier letter comes from the employee's own history** (`earlierLetter` in the form): enquiry and second show cause need a charge sheet, revocation a suspension order, closure an open notice, a dismissal or discharge a second show cause; without it the line is held. **A charge sheet with no show cause notice is "Please check"** (the build's choice; told to the owner).
+- **6. Suspension and termination are only drafts in bulk** (status DRAFT, Letter register › Drafts to approve). Approve and issue opens the draft in the single form; the server refuses to issue one that is not approved.
+- **7. Cannot issue**: left, not in Employee Master, twice in the file, an ID of two people, another site, a detail missing. **8. Please check, not ticked**: the same notice has no reply yet, a third ordinary warning in 12 months, a confirmation for a person with disciplinary letters or already confirmed, an extension after confirmation, the same letter on the same date.
+- **9. Ref. no. with the full employee number** (CML/HR/WRN/2026-27/90001-3), single and bulk; before, the last 4 figures, which two employees could share. Issued letters keep theirs. A number is used once; batch LB/26-27/0001.
+- **10. No delete**: withdrawn with a reason, stays in the history, not counted.
+- **11.** Whoever has Official Correspondence, for employees at the login's sites (the site now or the site of the letter). Audit kind `letters`. Letters are at most 7 days backdated, with a reason.
+- **12.** Print all, or a ZIP with one PDF for each employee; one PDF of all = Print all › Save as PDF. No bulk e-mail or Telegram. A letter for the notice board needs two witnesses, so it is made in the single form.
+- **A stored letter is shown to other logins**: the server takes only plain letter tags (`safeHtml`) and the screen shows it in a frame where no script runs (`LetterPaper.tsx`). Keep both.
+- Checked by tests, the server also on a local PostgreSQL 17, and on a local page with sample people (print and PDF read, Hindi too); not opened on the live data.
+- `server/letters.test.mjs`, `server/letters-postgres.test.mjs` (both in the API deploy lists), `server/app.test.mjs`, `src/Letters.test.tsx` and `src/OfficialCorrespondence.test.tsx` check it.
+
 # Payroll Management › Payroll Dashboard: HR Pulse's own page (2 January 2027)
 
 Owner, 2 January 2027, with the framed Payroll Dashboard (Pulse-II's side menu inside HR Pulse's page) on his screen: "BRING THIS PAYROLL DASHBOARD INTO HR PULSE AS YOU HAVE DONE FOR FINAL ATTENDENCE ROSTER, SALARY PROCESSING". Built without a preview. This replaces "It shows the same Pulse-II page in the same frame" and "The framed page stays under Payroll Management › Payroll Dashboard" below.

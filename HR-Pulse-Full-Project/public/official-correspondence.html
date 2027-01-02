@@ -293,6 +293,7 @@
   .note.small { font-size: .8rem; margin-top: 4px; padding: 0; background: none; }
   /* PDF download uses the same compact type as the printout */
   .pdf-mode .lt { font-size: 13.5px; line-height: 1.42; }
+  .pdf-mode .lt:not(.lang-en) * { letter-spacing: 0 !important; }   /* the PDF tool splits Indian letters that are spaced */
   .pdf-mode .lt p { margin-bottom: 8px; }
   .pdf-mode .lt .refdate, .pdf-mode .lt .to { margin-bottom: 10px; }
   .pdf-mode .lt .subj { margin-bottom: 8px; }
@@ -832,7 +833,16 @@ async function fetchEmployee(id) {
   if (typeof ask !== "function") return null;
   try { return await ask(id); } catch { return null; }
 }
-async function fetchHistory() { return []; }
+/* Letters are kept in HR Pulse (owner, 2 Jan 2027; server/letters.mjs) through the workspace: window.hrLetters. Opened by itself,
+   outside HR Pulse, this page keeps them in the browser as before. */
+function letterStore() { try { return window.parent !== window && window.parent.hrLetters || null; } catch { return null; } }
+let takenRefs = [], serverDraft = null, historyProblem = "";
+async function fetchHistory(id) {
+  takenRefs = []; historyProblem = "";
+  const store = letterStore(); if (!store) return [];
+  try { const r = await store.history(id); takenRefs = r.taken || []; return r.letters || []; }
+  catch (err) { historyProblem = err && err.message || "The earlier letters could not be read."; return []; }
+}
 
 /* Letters issued and replies recorded from this page.
    Integration point: save these to the HR system instead of the browser. */
@@ -981,13 +991,14 @@ $("searchId").addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.p
    ===================================================================== */
 async function loadHistory(id) {
   const fromHr = await fetchHistory(id);
-  const issued = load(ISSUED_KEY).filter(x => x.employeeId.toUpperCase() === id.toUpperCase());
+  const sent = new Set(load("caliber-letters-sent").keys || []);   // letters of this PC already in HR Pulse
+  const issued = load(ISSUED_KEY).filter(x => x.employeeId.toUpperCase() === id.toUpperCase() && !(letterStore() && sent.has(`${x.ref}|${x.issuedAt}`)));
   // Evaluations submitted from probation_evaluation_v5.html (same browser for now; HR system later)
   let evals = []; try { evals = (JSON.parse(localStorage.getItem("caliber-probation-evaluations")) || []).filter(x => (x.employeeId || "").toUpperCase() === id.toUpperCase()); } catch {}
   issued.push(...evals.map(x => ({ ...x, type: "PEV", ref: x.ref || x.formNo || "", date: x.date || x.formDate || "",
     dueDate: x.dueDate || x.dueDateOfConfirmation || "", remarks: x.remarks || "" })));
   const replies = load(REPLY_KEY), wd = load(WITHDRAW_KEY), mails = load(EMAIL_KEY);
-  empHistory = [...fromHr, ...issued].map(x => ({ ...x, ...(replies[x.ref] || {}), ...(wd[x.ref] || {}), emails: mails[x.ref] || [] }))
+  empHistory = [...fromHr, ...issued.map(x => ({ ...x, ...(replies[x.ref] || {}), ...(wd[x.ref] || {}), emails: mails[x.ref] || [] }))]
     .sort((a, b) => b.date.localeCompare(a.date));
   renderHistory();
 }
@@ -1014,13 +1025,14 @@ function renderHistory() {
   const counts = {}; recent.forEach(x => counts[x.type] = (counts[x.type] || 0) + 1);
   const parts = Object.entries(counts).map(([t, n]) => `${n} ${TYPE_NAME[t].toLowerCase()}${n > 1 ? "s" : ""}`);
   sum.className = "summary" + (recent.length ? " warn" : "");
+  if (historyProblem) { sum.className = "summary warn"; sum.textContent = `The earlier letters could not be read: ${historyProblem}`; $("histWrap").classList.add("hidden"); fillPicker(); renderSteps(); return; }
   sum.textContent = recent.length ? `In the last 12 months: ${list(parts)}.` : "No letters in the last 12 months.";
   $("histWrap").classList.toggle("hidden", !empHistory.length);
   body.innerHTML = empHistory.map((x, i) => `
     <tr class="${x.withdrawn ? "withdrawn" : ""}"><td>${show(x.date)}</td><td>${TYPE_NAME[x.type] || x.type}</td><td>${esc(x.ref)}</td>
       <td>${x.withdrawn ? `<b>Withdrawn</b> on ${show(x.withdrawnOn)} – ${esc(x.withdrawReason)}` : histDetails(x)}
         ${(x.emails || []).length ? `<br><small>Emailed to ${esc(x.emails[x.emails.length - 1].to)} on ${stamp(Date.parse(x.emails[x.emails.length - 1].on))}</small>` : ""}
-        ${x.details ? `<br><button type="button" class="linkbtn" data-open="${i}">Open letter</button>` : ""}
+        ${x.details || x.id ? `<br><button type="button" class="linkbtn" data-open="${i}">Open letter</button>` : ""}
         ${!x.withdrawn && x.type !== "PEV" ? ` <button type="button" class="linkbtn" data-withdraw="${i}">Withdraw</button>` : ""}</td>
       <td>${x.withdrawn ? "—" : replyText(x)}${NEEDS_REPLY.includes(x.type) && !x.withdrawn ? `<br><button type="button" class="linkbtn" data-reply="${i}">Record reply</button>` : ""}
         <div class="reply-edit hidden" id="re${i}">
@@ -1030,8 +1042,13 @@ function renderHistory() {
   body.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openIssued(empHistory[+b.dataset.open])));
   body.querySelectorAll("[data-withdraw]").forEach(b => b.addEventListener("click", () => withdrawLetter(empHistory[+b.dataset.withdraw])));
   body.querySelectorAll("[data-reply]").forEach(b => b.addEventListener("click", () => $("re" + b.dataset.reply).classList.toggle("hidden")));
-  body.querySelectorAll("[data-save]").forEach(b => b.addEventListener("click", () => {
+  body.querySelectorAll("[data-save]").forEach(b => b.addEventListener("click", async () => {
     const i = +b.dataset.save, box = $("re" + i), x = empHistory[i];
+    if (x.id) {   // kept in HR Pulse
+      const replyStatus = box.querySelector("select").value, replyDate = replyStatus === "No reply received" ? "" : box.querySelector("input").value;
+      try { await letterStore().reply({ id: x.id, replyStatus, replyDate }); } catch (err) { alert(err.message); return; }
+      await loadHistory(val("employeeId")); refresh(); return;
+    }
     x.replyDate = box.querySelector("input").value; x.replyStatus = box.querySelector("select").value;
     if (x.replyStatus === "No reply received") x.replyDate = "";
     // Integration point: send the reply to the HR system
@@ -1138,10 +1155,12 @@ el("confirmFrom").addEventListener("input", () => { confirmEdited = !!val("confi
 function autoRef() {
   if (refEdited || locked) return;
   const t = val("letterType"); if (!t) { el("refNo").value = ""; return; }
-  const num = (val("employeeId").replace(/\D/g, "") || "0").slice(-4).padStart(4, "0");
-  const seq = empHistory.filter(x => x.type === t).length + 1;   // withdrawn letters keep their number
-  // The HR system should replace this with its own running number
-  el("refNo").value = `${COMPANY.shortCode}/HR/${t}/${fy(val("letterDate") ? parse(val("letterDate")) : today)}/${num}-${seq}`;
+  // The full employee number (owner, 2 Jan 2027): with the last 4 figures two employees were given the same number
+  const num = val("employeeId").replace(/\D/g, "").replace(/^0+/, "").padStart(4, "0");
+  let seq = empHistory.filter(x => x.type === t).length + 1;   // withdrawn letters keep their number
+  const used = new Set([...takenRefs, ...empHistory.map(x => x.ref)]), refOf = n => `${COMPANY.shortCode}/HR/${t}/${fy(val("letterDate") ? parse(val("letterDate")) : today)}/${num}-${n}`;
+  while (used.has(refOf(seq))) seq++;
+  el("refNo").value = refOf(seq);
 }
 
 function refresh() {
@@ -2671,10 +2690,37 @@ form.addEventListener("submit", async ev => {
   if (locked) return;
   if (editing) stopEditing();
   const errs = validate(true);
-  if (load(ISSUED_KEY).some(x => x.ref === val("refNo") && !load(WITHDRAW_KEY)[x.ref])) errs.push(`A letter with ref. no. ${val("refNo")} has already been issued. Use a new ref. no.`);
+  if (!letterStore() && load(ISSUED_KEY).some(x => x.ref === val("refNo") && !load(WITHDRAW_KEY)[x.ref])) errs.push(`A letter with ref. no. ${val("refNo")} has already been issued. Use a new ref. no.`);
   if (!showErrors(errs)) return;
   const t = val("letterType");
-  const record = {
+  const store = letterStore();
+  if (store) {
+    const button = $("issueBtn"); button.disabled = true; draftMsg("Saving the letter in HR Pulse…");
+    let saved; const made = letterRecord();
+    try { saved = (await store.issue({ letter: made, draftId: serverDraft || "" })).letter; }
+    catch (err) {
+      button.disabled = false; draftMsg(""); await loadHistory(val("employeeId")); refresh();
+      showErrors([`The letter was not issued. ${esc(err.message)}`]); return;
+    }
+    button.disabled = false; serverDraft = null;
+    const mine = readDrafts(); if (mine[draftKey()]) { delete mine[draftKey()]; writeDrafts(mine); renderDraftList(); }
+    await loadHistory(val("employeeId"));
+    draftMsg(`${TYPE_NAME[t]} ${saved.ref} issued to ${saved.employeeName}. It is saved in HR Pulse and appears in the history.`, "ok");
+    lockForm({ ...saved, details: made.details });
+    return;
+  }
+  const record = letterRecord();
+  const issued = load(ISSUED_KEY); issued.push(record); save(ISSUED_KEY, issued);
+  const all = readDrafts(); if (all[draftKey()]) { delete all[draftKey()]; writeDrafts(all); renderDraftList(); }
+  await loadHistory(val("employeeId"));
+  draftMsg(`${TYPE_NAME[t]} ${record.ref} issued to ${record.employeeName}. It now appears in the history.`, "ok");
+  lockForm(record);
+});
+/* The letter as it is kept: its facts, the form as filled and both copies as printed */
+function letterRecord() {
+  const t = val("letterType");
+  return {
+    designation: val("designation"), department: val("department"),
     employeeId: val("employeeId"), employeeName: val("employeeName"), type: t, ref: val("refNo"), date: val("letterDate"),
     charges: misconductCase() ? getCharges() : [], replyWithin: ["SCN", "CHS", "SSC"].includes(t) ? +val("replyWithin") : t === "ABS" ? +val("reportWithin") : null,
     enquiryReportDate: val("enquiryReportDate") || null, enquiryBy: val("enquiryBy") || null,
@@ -2683,16 +2729,9 @@ form.addEventListener("submit", async ev => {
     absentSince: t === "ABS" ? val("absentSince") : null,
     suspendFrom: t === "SUS" ? val("suspendFrom") : null, revokeFrom: t === "REV" ? val("revokeFrom") : null,
     closureOutcome: t === "CLO" ? val("closureOutcome") : null,
-    details: serialize(), letterHtml: letterContent("office"), issuedAt: new Date().toISOString()
+    details: serialize(), html: { employee: letterContent("employee"), office: letterContent("office") }, letterHtml: letterContent("office"), issuedAt: new Date().toISOString()
   };
-  // Integration point: save the issued letter to the HR system, e.g.
-  // await fetch("/api/hr-letters", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(record) });
-  const issued = load(ISSUED_KEY); issued.push(record); save(ISSUED_KEY, issued);
-  const all = readDrafts(); if (all[draftKey()]) { delete all[draftKey()]; writeDrafts(all); renderDraftList(); }
-  await loadHistory(val("employeeId"));
-  draftMsg(`${TYPE_NAME[t]} ${record.ref} issued to ${record.employeeName}. It now appears in the history.`, "ok");
-  lockForm(record);
-});
+}
 
 /* ---------- Locking issued letters ---------- */
 const KEEP_ENABLED = ["printBtn", "pdfBtn", "emailBtn", "newLetterBtn", "withdrawBtn", "searchId", "fetchBtn"];
@@ -2705,15 +2744,19 @@ function setLocked(on) {
 }
 function lockForm(rec) {
   locked = rec; setLocked(true);
-  const w = load(WITHDRAW_KEY)[rec.ref];
+  const w = rec.id ? (rec.withdrawn ? rec : null) : load(WITHDRAW_KEY)[rec.ref];
   $("lockBar").classList.remove("hidden"); $("lockBar").classList.toggle("withdrawn", !!w);
   $("lockText").textContent = w ? `${TYPE_NAME[rec.type]} ${rec.ref} was withdrawn on ${show(w.withdrawnOn)}: ${w.withdrawReason}`
     : `${TYPE_NAME[rec.type]} ${rec.ref} was issued on ${stamp(Date.parse(rec.issuedAt))} and is locked. You can still print it, download the PDF or send it by email.`;
   $("withdrawBtn").classList.toggle("hidden", !!w);
   refresh();
 }
-function unlockForm() { locked = null; setLocked(false); $("lockBar").classList.add("hidden"); }
+function unlockForm() { locked = null; serverDraft = null; setLocked(false); $("lockBar").classList.add("hidden"); }
 async function openIssued(rec) {
+  if (rec && rec.id && !rec.details) {
+    draftMsg("Opening the letter…");
+    try { rec = await letterStore().letter(rec.id); draftMsg(""); } catch (err) { draftMsg(err.message, "bad"); return; }
+  }
   if (!rec || !rec.details) return;
   unlockForm(); restore(rec.details);
   if (val("employeeId")) await loadHistory(val("employeeId"));
@@ -2724,7 +2767,14 @@ function withdrawLetter(rec) {
   const reason = prompt(`Reason for withdrawing ${TYPE_NAME[rec.type]} ${rec.ref}:`);
   if (reason === null) return;
   if (!reason.trim()) { alert("A reason is needed to withdraw a letter."); return; }
-  // Integration point: record the withdrawal in the HR system (who, when, why)
+  if (rec.id) {   // kept in HR Pulse: who, when and why are recorded there
+    letterStore().withdraw({ id: rec.id, reason: reason.trim() }).then(async () => {
+      await loadHistory(rec.employeeId || val("employeeId"));
+      if (locked && locked.id === rec.id) lockForm({ ...locked, withdrawn: true, withdrawnOn: todayIso, withdrawReason: reason.trim() });
+      draftMsg(`${rec.ref} withdrawn. It stays in the history, marked as withdrawn.`, "ok");
+    }).catch(err => alert(err.message));
+    return;
+  }
   const w = load(WITHDRAW_KEY); w[rec.ref] = { withdrawn: true, withdrawReason: reason.trim(), withdrawnOn: todayIso }; save(WITHDRAW_KEY, w);
   loadHistory(rec.employeeId || val("employeeId")).then(() => { if (locked && locked.ref === rec.ref) lockForm(locked); });
   draftMsg(`${rec.ref} withdrawn. It stays in the history, marked as withdrawn.`, "ok");
@@ -2833,6 +2883,7 @@ const mailCopies = () => (document.querySelector('[name="mailCopy"]:checked') ||
 
 function recordEmail(to, how) {
   // Integration point: the HR system should record this against the letter
+  if (locked && locked.id) { letterStore().emailed({ id: locked.id, to, how }).catch(() => {}).then(() => loadHistory(val("employeeId"))); return; }
   const m = load(EMAIL_KEY); (m[val("refNo")] = m[val("refNo")] || []).push({ to, on: new Date().toISOString(), how }); save(EMAIL_KEY, m);
   loadHistory(val("employeeId"));
 }
@@ -3113,6 +3164,103 @@ async function applyVoice() {
   voiceOut(done.length ? `Filled: ${done.join(", ")}. Check the form and the letter below, then edit anything that needs changing.` : "Nothing new was understood. Try saying the letter type and employee ID.", done.length ? "ok" : "bad");
   $("paperWrap").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+/* =====================================================================
+   HR PULSE: BULK LETTERS, PRINTING AND PDF OF LETTERS ALREADY MADE (owner, 2 Jan 2027)
+   src/LetterBulk.tsx opens this page a second time, out of sight, and makes every letter of the file with the form itself,
+   so a bulk letter and a single letter can never read differently.
+   ===================================================================== */
+const openOf = list => list.find(x => NEEDS_REPLY.includes(x.type) && !list.some(c => c.type === "CLO" && !c.withdrawn && (c.prevRef === x.ref || (!c.prevRef && c.date >= x.date))));
+/* The earlier letter a letter stands on, from the employee's own history (newest first) */
+function earlierLetter(t, list) {
+  const live = list.filter(x => !x.withdrawn), last = type => live.find(x => x.type === type);
+  if (t === "CHS") return last("SCN");
+  if (t === "ENQ" || t === "SSC") return last("CHS");
+  if (t === "SUS") return last("CHS") || last("SCN");
+  if (t === "TER") return last("SSC");
+  if (t === "CLO") return openOf(live);
+  if (t === "REV") { const s = last("SUS"), r = last("REV"); return s && !(r && r.date >= s.date) ? s : undefined; }
+  return undefined;
+}
+/* fields: box name → value ("name:value" → true / false for a tick box). Nothing of the single form is read or kept. */
+function makeLetter({ type, fields, charges, history, taken, draft }) {
+  unlockForm(); editing = false; form.reset(); setCharges([]);
+  refEdited = false; confirmEdited = false; evalScoreEdited = false; probFilledFor = ""; approvalNotice = ""; lastLoc = null;
+  ["signatureImg", "sealImg", "editedCore", "editedCoreOffice", "approvedAt", "approvedHash"].forEach(n => el(n).value = "");
+  takenRefs = taken || []; empHistory = [...(history || [])].sort((a, b) => b.date.localeCompare(a.date));
+  form.querySelector(`[name="letterType"][value="${type}"]`).checked = true;
+  const problems = [], put = entries => entries.forEach(([k, v]) => {
+    if (v == null || v === "") return;
+    if (typeof v === "boolean") { const at = k.lastIndexOf(":"), name = k.slice(0, at), x = [...form.querySelectorAll(`[name="${name}"]`)].find(f => f.value === k.slice(at + 1)); if (x) x.checked = v; return; }
+    const f = el(k); if (!f) return;
+    f.value = v; if (String(f.value) !== String(v)) problems.push(`“${v}” is not accepted.`);
+  });
+  const all = Object.entries(fields || {});
+  put(all.filter(([k]) => ["employeeId", "letterDate", "location", "terminationType"].includes(k)));
+  refresh();
+  const before = earlierLetter(type, empHistory), wanted = type !== "TER" || ["DIS", "DSC"].includes(val("terminationType"));
+  if (before && wanted) {
+    $("prevPick").value = before.ref; $("prevPick").dispatchEvent(new Event("change"));
+    if (before.type === "ABS" && !getCharges().length) setCharges([{ misconduct: "Unauthorised absence", date: before.absentSince || "" }]);
+  }
+  put(all);
+  if (charges && charges.length) setCharges(charges);
+  if (val("confirmFrom")) confirmEdited = true;
+  refresh();
+  const errors = [...problems, ...validate(!draft)];
+  const record = letterRecord();
+  return { errors, record, earlier: before && wanted ? { ref: before.ref, type: before.type, date: before.date } : null, replyBy: replyDue() || reportBy() };
+}
+/* Letters as printed, one after the other: list = [{ ref, html: { employee, office }, letterLang, officeLang }] */
+function lettersDocument(list, copies, title) {
+  const style = [...document.querySelectorAll("style")].map(s => s.textContent).join("\n"), lang = (x, c) => (c === "office" ? x.officeLang : x.letterLang) || "en";
+  const pages = list.flatMap(x => copies.filter(c => x.html[c]).map(c => `<table class="pr-page"><thead><tr><td><div class="pr-hs"></div><div class="pr-ref">${UI[lang(x, c)].ref} ${esc(x.ref)} · ${c === "office" ? UI[lang(x, c)].offCopy : UI[lang(x, c)].empCopy}</div></td></tr></thead>
+    <tfoot><tr><td><div class="pr-fs"></div></td></tr></tfoot><tbody><tr><td><div class="lt lang-${lang(x, c)}">${x.html[c]}</div></td></tr></tbody></table>`));
+  return `<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><title>${esc(title || "Letters")}</title><style>${style}
+    #printArea { display: block; } @media screen { body { background: #fff; } .pr-head, .pr-foot, .pr-wm, .pr-hs, .pr-fs { display: none; } .pr-page { width: 100%; max-width: 820px; margin: 0 auto 24px; } .pr-page td { padding: 0 18px; } .pr-ref { text-align: right; font-size: 11px; color: #666; } }</style></head>
+    <body><div id="printArea"><div class="pr-wm">${lhWm()}</div><div class="pr-head">${lhHead()}</div><div class="pr-foot">${footOf()}</div>${pages.join("")}</div></body></html>`;
+}
+// The footer without a site address: letters of several sites are printed together
+function footOf() { const keep = val("siteAddress"); el("siteAddress").value = ""; const html = lhFoot(); el("siteAddress").value = keep; return html; }
+/* A letter longer than one page: no line is cut by the page edge, the signature stays in one piece, and every page is whole */
+function fitPages(page) {
+  const H = 1121, top = page.getBoundingClientRect().top, walk = node => {
+    for (const part of [...node.children]) {
+      const r = part.getBoundingClientRect(), at = r.top - top, end = r.bottom - top, edge = (Math.floor(at / H) + 1) * H;
+      if (!r.height || end <= edge - 45) continue;
+      if (r.height > H - 120 && part.children.length) { walk(part); continue; }
+      if (r.height > H - 120) continue;
+      const gap = document.createElement("div"); gap.style.height = `${edge - at + 50}px`; part.before(gap);
+    }
+  };
+  if (page.scrollHeight > H + 4) { walk(page.querySelector(".lt")); page.querySelector(".lp-wm").style.cssText += `bottom:auto;height:${H}px;`; }
+  page.style.height = `${Math.max(1, Math.ceil((page.scrollHeight - 4) / H)) * H}px`;
+}
+/* A PDF of each letter. each(blob, letter, index) is called as it is ready; a letter longer than one page goes on to the next. */
+async function lettersPdf(list, copies, each) {
+  await loadPdfLib();
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i], box = document.createElement("div");
+    box.className = "pdf-mode"; box.style.cssText = "width:793px;background:#fff;";
+    box.innerHTML = copies.filter(c => x.html[c]).map(c => `<div class="letter pdf-page" style="box-shadow:none;width:793px;min-height:1121px;margin:0;overflow:hidden;"><div class="lp-wm">${lhWm()}</div>${lhHead()}<div class="lp-body"><div class="lt lang-${(c === "office" ? x.officeLang : x.letterLang) || "en"}">${x.html[c]}</div></div>${footOf()}</div>`).join("");
+    document.body.appendChild(box);
+    for (const page of box.children) fitPages(page);
+    box.remove();
+    await each(await html2pdf().set({ margin: 0, image: { type: "jpeg", quality: 0.92 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0 },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }, pagebreak: { mode: "css", after: ".pdf-page" } }).from(box).outputPdf("blob"), x, i);
+  }
+}
+/* A draft bulk prepared (suspension, termination), opened here to be approved and issued */
+async function openPrepared(draft) {
+  unlockForm(); restore(draft.details); await loadHistory(val("employeeId")); refEdited = false; refresh();
+  serverDraft = draft.id; $("errors").classList.add("hidden");
+  draftMsg("Draft prepared in bulk. Fill in the approval, then press Issue letter.", "ok"); window.scrollTo({ top: 0 });
+}
+async function openEmployee(id) { $("searchId").value = id; $("employeeId").value = id; await lookup($("employeeId")); window.scrollTo({ top: 0 }); }
+window.hrLetterForm = { makeLetter, lettersDocument, lettersPdf, openPrepared, openEmployee, localLetters: () => {
+  const sent = new Set(load("caliber-letters-sent").keys || []), replies = load(REPLY_KEY), wd = load(WITHDRAW_KEY), mails = load(EMAIL_KEY);
+  return load(ISSUED_KEY).map(x => ({ key: `${x.ref}|${x.issuedAt}`, record: { ...x, html: { office: x.letterHtml || "" }, letterHtml: undefined }, reply: replies[x.ref], withdrawal: wd[x.ref], emails: mails[x.ref] || [] })).filter(x => !sent.has(x.key));
+}, markSent: keys => save("caliber-letters-sent", { keys: [...new Set([...(load("caliber-letters-sent").keys || []), ...keys])] }) };
 
 /* =====================================================================
    OPENED FROM THE PROBATION FORM
