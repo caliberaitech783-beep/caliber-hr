@@ -116,3 +116,26 @@ it('says how long it waited when the roster did not open, with Try again',async(
  fireEvent.click(screen.getByRole('button',{name:'Try again'}));
  expect(await screen.findByText(/^Loaded in/)).toBeInTheDocument();
 },15000);
+
+it('marks only dated OT on each employee, retains holidays and shows the daily OT amount',async()=>{
+ const days=['2026-12-01','2026-12-02','2026-12-03','2026-12-04'];
+ const driver={...person,otDays:3,days:{
+  [days[0]]:{mark:'P',ot:2,note:'Trip card'},[days[1]]:{mark:'P',ot:0,cardOt:1},
+  [days[2]]:{mark:'PH-W',ot:1},[days[3]]:{mark:'?',provisional:{mark:'P',ot:1},ot:0}
+ }};
+ const other={...person,number:'2102',employeeId:'CMPL2102',name:'Second Driver',otDays:1};
+ const sample={...roster,days,people:[driver,other],marks:[...roster.marks,{mark:'PH-W',label:'Public holiday worked'}]};
+ vi.stubGlobal('fetch',async(url:string)=>Response.json(url.includes('final-roster/sites')?sites:sample));
+ render(<FinalRosterView grant={'a'.repeat(43)}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'Majri OC'}));
+ const grid=within(await screen.findByRole('region',{name:'Person by date'}));
+ const row=within(grid.getByRole('row',{name:/Sample Driver/}));
+ expect(row.getByText('P-OT')).toHaveAttribute('title','Present · 2 OT days · Trip card');
+ expect(row.getByText('PH-W-OT')).toBeVisible();
+ expect(row.getAllByText('P')).toHaveLength(2);
+ expect(within(grid.getByRole('row',{name:/Second Driver/})).queryByText('P-OT')).toBeNull();
+ fireEvent.click(row.getByRole('button',{name:'Sample Driver'}));
+ const details=within(screen.getByRole('region',{name:'Days of the person'}));
+ expect(details.getByText('Present · 2 OT days')).toBeVisible();
+ expect(details.getByText('Public holiday worked · 1 OT day')).toBeVisible();
+});

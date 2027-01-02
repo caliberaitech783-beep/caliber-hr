@@ -1,3 +1,4 @@
+import {Fragment} from 'react';
 import {ExternalLink,RefreshCw} from 'lucide-react';
 import {matchesSmartSearch} from '../server/smart-search.mjs';
 import {useEffect,useRef,useState} from 'react';
@@ -91,10 +92,15 @@ export default function FinalRosterView({grant}:{grant:string}){
  // A day the Directors have not locked yet ('?') that Pulse-II sends with what its trip cards give (provisional): the
  // mark is shown in a dashed outline. It is not counted anywhere until the day is locked.
  const early=(day?:Day)=>day?.mark==='?'?day.provisional?.mark||'':'';
+ // Pulse-II has already applied OT corrections. Never distribute a monthly total over dates.
+ const hasOT=(day?:Day)=>Boolean(day&&(day.mark==='P'||day.mark==='PH-W')&&Number(day.ot)>0);
+ const cellText=(day?:Day)=>early(day)?show(early(day))+' (not locked)':show(day?.mark)+(hasOT(day)?'-OT':'');
+ const dayMeaning=(day:Day)=>early(day)?meaning(early(day))+' (from the trip cards: day not locked yet, not counted)':
+  meaning(day.mark)+(hasOT(day)?' · '+day.ot+' OT '+(Number(day.ot)===1?'day':'days'):'');
  const Cell=({day}:{day?:Day})=>!day?.mark?null:early(day)
   ?<span className={markClass(early(day))+' is-provisional'} title={day.note||'From the trip cards. The Directors have not locked this day yet: not counted.'}>{show(early(day))}</span>
-  :<span className={markClass(day.mark)} title={day.note||meaning(day.mark)}>{show(day.mark)}</span>;
- const cellText=(day?:Day)=>early(day)?show(early(day))+' (not locked)':show(day?.mark);
+  :<span className={markClass(day.mark)+(hasOT(day)?' hfr-ot':'')}
+    title={hasOT(day)?[dayMeaning(day),day.note].filter(Boolean).join(' · '):day.note||meaning(day.mark)}>{cellText(day)}</span>;
 
  const siteColumns:Column<Site>[]=[{key:'site',label:'Site',value:s=>s.site,render:s=><button type="button" className="hfr-link">{s.site}</button>},
   {key:'r1',label:'Roster 1 · driver / operator',value:s=>finalText(s.roster1)},{key:'r2',label:'Roster 2 · other staff',value:s=>finalText(s.roster2)},
@@ -168,14 +174,18 @@ export default function FinalRosterView({grant}:{grant:string}){
     <div className="hfr-tools">
      <label>Search<input type="search" data-smart-search value={query} onChange={e=>setQuery(e.target.value)} placeholder="ID, name or designation"/></label>
     </div>
-    <p className="hfr-legend">{roster.marks.map(m=><span key={m.mark}><span className={markClass(m.mark)}>{show(m.mark)}</span> {m.label}</span>)}{card&&<span><span className="hfr-mark hfr-p is-provisional">P</span> Dashed outline: from the trip cards, day not locked by the Directors yet (not counted)</span>}</p>
+    <p className="hfr-legend">{roster.marks.map(m=><Fragment key={m.mark}>
+      <span><span className={markClass(m.mark)}>{show(m.mark)}</span> {m.label}</span>
+      {card&&m.mark==='P'&&<span><span className="hfr-mark hfr-ot">P-OT</span> Present with overtime</span>}
+      {card&&m.mark==='PH-W'&&<span><span className="hfr-mark hfr-phw hfr-ot">PH-W-OT</span> Public holiday worked with overtime</span>}
+    </Fragment>)}{card&&<span><span className="hfr-mark hfr-p is-provisional">P</span> Dashed outline: from the trip cards, day not locked by the Directors yet (not counted)</span>}</p>
    </RosterStepTable>
 
    {chosen&&<RosterStepTable key={chosen.number} title={`Step 3 · ${chosen.employeeId} ${chosen.name}`} about={`${label(chosen)}${chosen.designation?' · '+chosen.designation:''} · ${chosen.payableDays} payable days`}
     label="Days of the person" fileName={`Final Attendance Roster ${chosen.employeeId} ${month}`} rowKey={r=>r.date} empty="No day of the month has arrived."
     rows={Object.entries(chosen.days).filter(([,day])=>day.mark).map(([date,day])=>({date,...day}))}
     columns={[{key:'date',label:'Date',value:r=>r.date,render:r=>shortDate(r.date)},{key:'mark',label:'Mark',value:r=>cellText(r),render:r=><Cell day={r}/>},
-     {key:'meaning',label:'Meaning',value:r=>early(r)?meaning(early(r))+' (from the trip cards: day not locked yet, not counted)':meaning(r.mark)},...(chosen.category==='staff'?[{key:'in',label:'In',value:(r:Day&{date:string})=>r.inTime||''},{key:'out',label:'Out',value:(r:Day&{date:string})=>r.outTime||''}]:[]),{key:'note',label:'Where it comes from',value:r=>r.note||''}]}/>}
+     {key:'meaning',label:'Meaning',value:dayMeaning},...(chosen.category==='staff'?[{key:'in',label:'In',value:(r:Day&{date:string})=>r.inTime||''},{key:'out',label:'Out',value:(r:Day&{date:string})=>r.outTime||''}]:[]),{key:'note',label:'Where it comes from',value:r=>r.note||''}]}/>}
    <RosterStepTable title={`Step 4 · Salary roster (what goes to payroll) · ${site}`} about={roster.locked?'Locked: payroll reads exactly these figures.':'A preview: payroll reads these figures only after the roster is locked for salary.'}
     label="Salary roster" fileName={`Final Attendance Roster salary ${site} ${month}`} columns={salaryColumns} rows={roster.people} total={totalLine} rowKey={p=>p.number} empty="No one at this site in the month."/>
   </>}
