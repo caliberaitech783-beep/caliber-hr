@@ -16,11 +16,11 @@ export type RegisterLetter=Letter&{number:string;person:{employeeId:string;name:
 export type Register={today:string;letters:RegisterLetter[];drafts:RegisterLetter[];sites:{id:string;code:string;name:string}[]};
 export type Checked={today:string;people:Record<string,{person:PersonRow|null;problem:string;letters:Letter[];taken:string[]}>};
 
-export type Made={errors:string[];record:Record<string,unknown>&{ref:string;html:Html;letterLang:string;officeLang:string};earlier:{ref:string;type:string;date:string}|null;replyBy:string};
+export type Made={errors:string[];record:Record<string,unknown>&{ref:string;html:Html;letterLang:string;officeLang:string};unknownRef:string;earlier:{ref:string;type:string;date:string}|null;replyBy:string};
 type Printable={ref:string;html:Html;letterLang:string;officeLang:string};
 export type Copy='employee'|'office';
 /** What the letter form (public/official-correspondence.html) offers: the one place a letter is worded. */
-export type LetterForm={makeLetter(input:{type:string;fields:Record<string,string|boolean>;charges:Record<string,string>[];history:Letter[];taken:string[];draft:boolean}):Made;
+export type LetterForm={makeLetter(input:{type:string;fields:Record<string,string|boolean>;charges:(Record<string,string>|null)[];history:Letter[];taken:string[];draft:boolean}):Made;
  lettersDocument(list:Printable[],copies:Copy[],title?:string):string;lettersPdf(list:Printable[],copies:Copy[],each:(blob:Blob,letter:Printable,index:number)=>void|Promise<void>):Promise<void>;
  openPrepared(draft:FullLetter):Promise<void>;openEmployee(id:string):Promise<void>;localLetters():{key:string}[];markSent(keys:string[]):void};
 export type GetForm=()=>Promise<LetterForm>;

@@ -9,7 +9,8 @@ import {api} from './api';
 import LetterBulk from './LetterBulk';
 import LetterHistory from './LetterHistory';
 import LetterRegister from './LetterRegister';
-import {COLUMNS,columnsOf,letterTemplate,readDay,readRows} from './letterColumns';
+import {boxesOf,columnsOf,letterTemplate,readDay,readLetterFile,readRows,type Column} from './letterColumns';
+import {withoutPictures} from './letterPictures';
 import {TYPES,zipBlob,type Letter,type LetterForm,type Made} from './letters';
 import type {LetterType} from '../server/letter-rules.mjs';
 import {safeHtml} from '../server/letter-rules.mjs';
@@ -73,29 +74,84 @@ describe('the letter form makes every bulk letter',()=>{
  });
 });
 
+const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',SEAL=PNG.replace('AAAADUlE','AAAADUlF');
+/** A value for every column: the last of a list, Yes for a tick box that starts as No and No for one that starts as Yes. */
+const any=(c:Column)=>c.key.endsWith('.date')?back(3):c.kind==='date'?back(2):c.kind==='time'?'11:30':c.kind==='number'?'4':c.tick?(c.hint?.startsWith('Blank = Yes,')?'no':'yes'):c.kind==='list'?c.options![c.options!.length-1][0]:`${c.label} words`;
+/** Every box of a letter filled with values that go together. */
+const full=(type:LetterType):Record<string,string>=>({...Object.fromEntries(columnsOf(type).map(c=>[c.key,any(c)])),letterDate:TODAY,backdateReason:'',employeeName:'Ramesh Kumar',designation:'Dumper Operator',department:'Operations',location:'NCL',siteName:'Jayant OB',dateOfJoining:'2026-07-20',
+ email:'r@site.test',mobile:'9876543210',refNo:`CML/HR/${type}/TYPED-7`,letterLang:'en',officeLang:'hi',language:'hi','copyEmployee:on':'yes','copyOffice:on':'yes',...(type==='SSC'?{findings:'SOME',punishment:'SUSP',punishDays:'4'}:{}),
+ ...(type==='SUS'?{suspensionType:'PENALTY',suspendDays:'7'}:{}),...(type==='ENQ'?{enquiryOn:ahead(new Date(Date.parse(ahead(10))).getUTCDay()===0?11:10)}:{}),...(type==='REV'?{revSuspendedFrom:back(9),revokeFrom:TODAY}:{}),...(type==='TER'?{terminationType:'DIS',noticeOption:'PAY',lastWorkingDate:TODAY}:{}),
+ ...(['CNF','EXT'].includes(type)?{evalScore:'12 / 24',r_progressInWork:'2',evalRemarks:'needs guidance'}:{})});
+const sheetOf=async(type:LetterType,lines:Parameters<typeof letterTemplate>[1])=>{const book=read(new Uint8Array(await letterTemplate(type,lines)),{type:'array'});return utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]],{header:1,raw:true,defval:''});};
+
 describe('the Excel of a letter type',()=>{
- it.each(TYPES.map(([t])=>t))('%s: the blank Excel is read back by its own headings',async type=>{
-  const sample=Object.fromEntries(columnsOf(type).map(c=>[c.key,c.kind==='date'?'2026-12-28':c.kind==='time'?'11:30':c.kind==='list'?c.options![c.options!.length-1][0]:'you text']));
-  const book=read(new Uint8Array(await letterTemplate(type,[{id:'CMLL1001',values:sample,reason:'Not ticked'}])),{type:'array'}),rows=utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]],{header:1,raw:true,defval:''});
-  const back=readRows(rows,type);
-  expect(back.missing).toEqual([]);expect(back.rows).toEqual([{line:2,id:'CMLL1001',values:sample,bad:{}}]);
+ const lf=page.document.getElementById('lf') as HTMLFormElement;
+ // Worked out by HR Pulse, a picture, the decision of an approver, or a way to fill the other boxes
+ const NOT_COLUMNS=['employeeId','letterType','approval','approvalDate'];
+ // The confirmation letter has no copy-to list (refresh() hides it)
+ const hidden=(type:LetterType,name:string)=>type==='CNF'&&name==='cc';
+ it.each(TYPES.map(([t])=>t))('%s: every box of the single form has a column, and every column a box',type=>{
+  const shown=(field:Element)=>{for(let p:Element|null=field;p;p=p.parentElement){const on=[...p.classList].filter(x=>x.startsWith('t-')).map(x=>x.slice(2));if(on.length&&!on.some(x=>x==='ALL'||x===type||x.startsWith(type+'-')))return false;}return true;};
+  const columns=columnsOf(type),keys=new Set(columns.map(c=>c.key)),boxes=[...lf.querySelectorAll<HTMLInputElement>('[name]')].filter(f=>f.type!=='hidden'&&!NOT_COLUMNS.includes(f.name)&&!hidden(type,f.name)&&shown(f)).map(f=>f.type==='checkbox'?`${f.name}:${f.value}`:f.name);
+  expect(boxes.filter(b=>!keys.has(b))).toEqual([]);
+  expect([...keys].filter(k=>!/^c\d\./.test(k)&&!boxes.includes(k))).toEqual([]);
+  if(shown(page.document.getElementById('charges')!))for(const part of page.document.querySelectorAll<HTMLElement>('#charges .charge:first-child [data-c]'))expect(keys.has('c1.'+part.dataset.c)).toBe(true);
+  for(const c of columns){
+   if(c.kind!=='list'||c.tick)continue;
+   const field=(/^c\d/.test(c.key)?page.document.querySelector('[data-c="misconduct"]'):lf.elements.namedItem(c.key)) as HTMLSelectElement,was=field.value;
+   expect([...field.options].map(o=>o.value).filter(Boolean),c.key).toEqual(c.options!.map(([v])=>v));field.value=was;
+  }
+  const heads=columns.flatMap(c=>[c.label,...(c.also||[])]).map(x=>x.toLowerCase().replace(/[^a-z0-9]/g,''));expect(new Set(heads).size).toBe(heads.length);
  });
- it('reads a date without guessing, and names what it cannot read',()=>{
-  expect([readDay(46384),readDay('28-12-2026'),readDay('28/12/2026'),readDay('28 Dec 2026'),readDay('2026-12-28'),readDay('')]).toEqual(['2026-12-28','2026-12-28','2026-12-28','2026-12-28','2026-12-28','']);
-  expect([readDay('12/28/2026'),readDay('28/12/26'),readDay('30-02-2026'),readDay('soon')]).toEqual([null,null,null,null]);
-  const out=readRows([['x'],['Emp ID','Misconduct','Incident Date','Details','Reply within'],['CMLL1','Sleeping','28-12-2026','you…','48 Hours'],['','','','','']],'SCN');
-  expect(out.rows).toHaveLength(1);expect(out.rows[0]).toMatchObject({line:3,values:{'charge.date':'2026-12-28',replyWithin:'2'},bad:{'charge.misconduct':'Sleeping'}});
-  expect(()=>readRows([['Name'],['A']],'SCN')).toThrow(/Employee ID/);
+ it.each(TYPES.map(([t])=>t))('%s: an Excel with every cell filled gives the very letter the form gives when filled by hand',async type=>{
+  const values=full(type),rows=await sheetOf(type,[{id:'CMLL1001',values}]),read=readRows(rows,type);
+  expect(read.missing).toEqual([]);expect(read.unread).toEqual([]);
+  expect(read.rows).toEqual([{line:4,id:'CMLL1001',values:Object.fromEntries(Object.entries(values).filter(([,v])=>v)),bad:{}}]);
+  const {fields,charges}=boxesOf(type,k=>read.rows[0].values[k]||''),excel=form.makeLetter({type,draft:['SUS','TER'].includes(type),history:[],taken:[],charges,fields:{employeeId:'CMLL1001',signatureImg:PNG,sealImg:SEAL,...fields}});
+  expect(excel.errors).toEqual([]);expect(excel.record.ref).toBe(`CML/HR/${type}/TYPED-7`);
+  // By hand: each box of a fresh form is filled as HR fills it, one after the other
+  const hand=open() as Page&{setCharges(list:object[]):void;generatedContent(copy:string):string},box=hand.document.getElementById('lf') as HTMLFormElement;
+  const fire=(f:Element)=>{f.dispatchEvent(new hand.Event('input',{bubbles:true}));f.dispatchEvent(new hand.Event('change',{bubbles:true}));};
+  (box.querySelector(`[name=letterType][value=${type}]`) as HTMLInputElement).checked=true;hand.refresh();
+  for(let twice=0;twice<2;twice++)for(const f of [...box.querySelectorAll<HTMLInputElement>('[name]')]){
+   const v=f.name==='employeeId'?'CMLL1001':f.name==='signatureImg'?PNG:f.name==='sealImg'?SEAL:values[f.type==='checkbox'?`${f.name}:${f.value}`:f.name];
+   if(!v||f.type==='radio')continue;
+   if(f.type==='checkbox')f.checked=v==='yes';else f.value=v;
+   if(twice===0?f.name==='location':['refNo','evalScore','confirmFrom'].includes(f.name))fire(f);
+  }
+  if(charges.length)hand.setCharges(charges as object[]);hand.refresh();
+  for(const copy of ['employee','office'] as const)expect(excel.record.html[copy]).toBe(hand.generatedContent(copy));
+ },30000);
+ it('the blank Excel names the sections, the columns and what a blank means, and is read as empty',async()=>{
+  const rows=await sheetOf('ABS',[]);
+  expect(rows[0].filter(Boolean)).toEqual(['Employee details','Letter details','Languages','Signature and copies','Delivery and print']);
+  expect(rows[1]).toHaveLength(38);expect(rows[1].slice(0,3)).toEqual(['Employee ID','Mr. / Ms.','Employee name']);expect(rows[2][2]).toBe('Blank = taken from Employee Master');
+  expect(()=>readRows(rows,'ABS')).toThrow(/no employee line/);
+ });
+ it('still reads a file of the first format, and names a column it does not know',()=>{
+  const out=readRows([['x'],['Emp ID','Misconduct','Incident Date','Details','Reply within','Language','Shoe size'],['CMLL1','Sleeping','28-12-2026','you…','48 Hours','Hindi','9'],['','','','','']],'SCN');
+  expect(out.rows).toHaveLength(1);expect(out.rows[0]).toMatchObject({line:3,values:{'c1.date':'2026-12-28',replyWithin:'2',letterLang:'hi'},bad:{'c1.misconduct':'Sleeping'}});expect(out.unread).toEqual(['Shoe size']);
+  expect(()=>readRows([['Name'],['A']],'SCN')).toThrow(/Employee ID/);expect(()=>readRows([['Employee ID','Misconduct','Charge 1: misconduct'],['1','','']],'SCN')).toThrow(/twice/);
   expect(()=>readRows([['Employee ID'],...Array.from({length:201},(_,i)=>['CMLL'+(i+1)])],'SCN')).toThrow(/up to 200/);
  });
- it('fills only boxes the form has, with values the form takes',()=>{
-  const lf=page.document.getElementById('lf') as HTMLFormElement;
-  for(const [type] of TYPES)for(const column of COLUMNS[type]){
-   if(column.key.startsWith('charge.'))continue;
-   const field=lf.elements.namedItem(column.key) as HTMLSelectElement|null;
-   expect(field,`${type} ${column.key}`).toBeTruthy();
-   for(const [value] of column.options||[]){field!.value=value;expect(field!.value,`${type} ${column.key}`).toBe(value);}
-  }
+ it('refuses the Excel of another letter, and keeps more than three charges',async()=>{
+  const four=Object.fromEntries([1,2,3,4].flatMap(n=>[[`c${n}.misconduct`,'Other'],[`c${n}.date`,back(n)],[`c${n}.details`,`you did ${n}`]])),file=new File([await letterTemplate('WRN',[{id:'CMLL1',values:four,reason:'Not ticked'}])],'w.xlsx');
+  expect((await readLetterFile(file,'WRN')).rows[0].values).toEqual(four);await expect(readLetterFile(file,'SCN')).rejects.toThrow(/for the warning letter/);
+ });
+ it('reads a date without guessing',()=>{
+  expect([readDay(46384),readDay('28-12-2026'),readDay('28/12/2026'),readDay('28 Dec 2026'),readDay('2026-12-28'),readDay('')]).toEqual(['2026-12-28','2026-12-28','2026-12-28','2026-12-28','2026-12-28','']);
+  expect([readDay('12/28/2026'),readDay('28/12/26'),readDay('30-02-2026'),readDay('soon')]).toEqual([null,null,null,null]);
+ });
+ it('an earlier letter typed by its ref. no. is used from the history, or stands as typed; a charge replaces only its own place',()=>{
+  const older=kept('CHS',{ref:'OLD/1',date:back(40),charges:[{misconduct:'Other',date:back(45),place:'',details:'you were late'},{misconduct:'Negligence of duty',date:back(44),place:'',details:'you slept'}] as never}),need={enquiryOn:ahead(new Date(Date.parse(ahead(10))).getUTCDay()===0?11:10),enquiryTime:'11:00',enquiryVenue:'the office',enquiryOfficer:'A. Rao'};
+  const found=make('ENQ',{...need,prevRef:'old/1'},{history:[kept('CHS'),older],charges:[{},{misconduct:'Theft / fraud / dishonesty',date:back(43),details:'you took diesel'}]});
+  expect(found.earlier?.ref).toBe('OLD/1');expect((found.record.charges as {misconduct:string}[]).map(c=>c.misconduct)).toEqual(['Other','Theft / fraud / dishonesty']);
+  const typed=make('ENQ',{...need,prevRef:'PAPER/5',prevDate:back(30)},{history:[kept('CHS')],charges:[CHARGE]});
+  expect(typed.unknownRef).toBe('PAPER/5');expect(typed.earlier).toBeNull();expect(typed.errors).toEqual([]);expect(words(typed)).toContain('PAPER/5');
+ });
+ it('sends the signature and seal once, not in every letter',()=>{
+  const made=make('WRN',{warningLevel:'FIRST',signatureImg:PNG,sealImg:SEAL,'addSeal:on':true},{charges:[CHARGE]}),light=withoutPictures(made.record,{signature:PNG,seal:SEAL});
+  expect(made.record.html.office).toContain(PNG);expect(JSON.stringify(light)).not.toContain('base64');expect(light.html.office).toContain('src="hr-picture-signature"');expect(light.html.office).toContain('src="hr-picture-seal"');
  });
 });
 
@@ -118,7 +174,7 @@ describe('Bulk letters',()=>{
   await check('CMLL1001 1002, CMLL1003 CMLL1004 CMPL01001');
   // Nothing filled yet: every line says what is missing
   expect(screen.getByRole('button',{name:'Issue 0 letters'})).toBeDisabled();
-  same('Misconduct','Insubordination / refusal to follow instructions');same('Incident date',back(2));same('What happened','you refused the work given');same('Reply within','2');
+  same('Charge 1: misconduct','Insubordination / refusal to follow instructions');same('Charge 1: date',back(2));same('Charge 1: what happened','you refused the work given');same('Reply within','2');
   await screen.findByRole('button',{name:'Issue 1 letter'});
   expect(within(line('Ramesh Kumar')).getAllByText('Ready')).toHaveLength(1);
   const waiting=line('Sunita Devi');
@@ -136,24 +192,47 @@ describe('Bulk letters',()=>{
  });
  it('reads an Excel; a line’s own cell wins over what is the same for everyone',async()=>{
   const {container}=show();fireEvent.click(screen.getByRole('button',{name:/^Warning letter/}));
-  same('Warning level','FIRST');same('Misconduct','Negligence of duty');same('Incident date',back(2));same('What happened','you left the gate open');
-  const file=new File([await letterTemplate('WRN',[{id:'CMLL1001',values:{'charge.details':'you damaged the pump'},reason:''},{id:'CMLL1002',values:{warningLevel:'FINAL'},reason:''}])],'w.xlsx');
-  fireEvent.change(container.querySelector('input[type=file]')!,{target:{files:[file]}});
+  same('Warning level','FIRST');same('Charge 1: misconduct','Negligence of duty');same('Charge 1: date',back(2));same('Charge 1: what happened','you left the gate open');
+  const file=new File([await letterTemplate('WRN',[{id:'CMLL1001',values:{'c1.details':'you damaged the pump'},reason:''},{id:'CMLL1002',values:{warningLevel:'FINAL'},reason:''}])],'w.xlsx');
+  fireEvent.change(container.querySelector('input[aria-label="Excel of bulk letters"]')!,{target:{files:[file]}});
   fireEvent.click(await screen.findByRole('button',{name:'Issue 2 letters'}));
   await screen.findByRole('heading',{name:'2 letters issued'});
   const [a,b]=posts[0].letters as {html:{employee:string}}[];
   expect(a.html.employee).toContain('you damaged the pump');expect(b.html.employee).toContain('you left the gate open');expect(b.html.employee).toMatch(/final warning/i);
  },15000);
+ it('fills the signatory from the ID, prints the uploaded signature only on that person’s letters, and checks the name',async()=>{
+  people['5001']=entry(person('CMLL5001','Head Person',{designation:'HR Head'}));people['5002']=entry(person('CMLL5002','Other Person',{designation:'Manager'}));
+  const {container}=show();fireEvent.click(screen.getByRole('button',{name:/^Warning letter/}));
+  same('Warning level','FIRST');same('Charge 1: misconduct','Negligence of duty');same('Charge 1: date',back(2));same('Charge 1: what happened','you left the gate open');same('Signed by emp. ID','CMLL5001');
+  fireEvent.change(screen.getByLabelText('Signature picture'),{target:{files:[new File([Uint8Array.from(atob(PNG.split(',')[1]),c=>c.charCodeAt(0))],'s.png',{type:'image/png'})]}});
+  await screen.findByRole('img',{name:'Signature'});
+  people['1005']=entry(person('CMLL1005','Third Person'));
+  const file=new File([await letterTemplate('WRN',[{id:'CMLL1001',values:{designation:'Fitter'}},{id:'CMLL1002',values:{issuerId:'CMLL5002','copyOffice:on':'no'}},{id:'CMLL1005',values:{employeeName:'Somebody Else'}}])],'w.xlsx');
+  fireEvent.change(container.querySelector('input[aria-label="Excel of bulk letters"]')!,{target:{files:[file]}});
+  fireEvent.click(await screen.findByRole('button',{name:'Issue 2 letters'}));
+  expect(screen.getByText(/The name in the file is “Somebody Else”/)).toBeInTheDocument();
+  await screen.findByRole('heading',{name:'2 letters issued'});
+  const sent=posts[0] as unknown as {pictures:{signature:string};letters:{designation:string;html:{employee:string}}[]};
+  expect(sent.pictures.signature).toMatch(/^data:image\/png;base64,/);expect(sent.letters[0].designation).toBe('Fitter');
+  expect(sent.letters[0].html.employee).toContain('Head Person');expect(sent.letters[0].html.employee).toContain('hr-picture-signature');
+  expect(sent.letters[1].html.employee).toContain('Other Person');expect(sent.letters[1].html.employee).not.toContain('hr-picture-signature');
+ },20000);
+ it('a line’s own boxes are all under View / edit, with more charges than the Excel has',async()=>{
+  show();fireEvent.click(screen.getByRole('button',{name:/Show cause notice/}));await check('1001');
+  const side=within(document.querySelector('.lt-side') as HTMLElement);
+  fireEvent.change(side.getByLabelText('Charge 1: misconduct'),{target:{value:'Other'}});fireEvent.click(side.getByRole('button',{name:'Add charge 4'}));expect(side.getByLabelText('Charge 4: what happened')).toBeInTheDocument();
+  for(const c of columnsOf('SCN'))expect(side.getByLabelText(c.label)).toBeInTheDocument();
+ });
  it('asks for a reason when the letter is backdated',async()=>{
   show();fireEvent.click(screen.getByRole('button',{name:/^Absence notice/}));same('Absent since',back(9));same('Report within','3');
   await check('1001');await screen.findByRole('button',{name:'Issue 1 letter'});
-  fireEvent.change(screen.getByLabelText('Letter date'),{target:{value:back(1)}});
+  fireEvent.change(screen.getAllByLabelText('Letter date')[0],{target:{value:back(1)}});
   await screen.findByRole('button',{name:'Issue 0 letters'});same('Reason for backdating','Sent to the site late');
   await screen.findByRole('button',{name:'Issue 1 letter'});
  });
  it('prepares a suspension as a draft only',async()=>{
   show();fireEvent.click(screen.getByRole('button',{name:/^Suspension order/}));
-  same('Suspension type','PENDING');same('Suspended from',TODAY);same('Period','UFO');same('Misconduct','Theft / fraud / dishonesty');same('Incident date',back(2));same('What happened','you took diesel from the tank');
+  same('Suspension type','PENDING');same('Suspended from',TODAY);same('Period','UFO');same('Charge 1: misconduct','Theft / fraud / dishonesty');same('Charge 1: date',back(2));same('Charge 1: what happened','you took diesel from the tank');
   await check('1001');fireEvent.click(await screen.findByRole('button',{name:'Save 1 draft'}));
   await screen.findByRole('heading',{name:'1 draft prepared'});expect(screen.getByText(/Nothing is issued yet/)).toBeInTheDocument();expect(screen.queryByRole('button',{name:/Print all/})).toBeNull();
  });
@@ -192,6 +271,12 @@ describe('Employee history and register',()=>{
 
 describe('the single form',()=>{
  const old=()=>{const own=open();(own as unknown as {Element:typeof Element}).Element.prototype.scrollIntoView=()=>{};own.localStorage.setItem('caliber-letters-issued',JSON.stringify([{...kept('WRN',{id:undefined as never,ref:'OLD-1'}),details:{},letterHtml:'<p>old</p>'}]));return own;};
+ it('opens a prepared draft with the number and the approver typed in the Excel, still to be approved',async()=>{
+  const own=old(),draft=form.makeLetter({type:'SUS',draft:true,history:[],taken:[],charges:[CHARGE],fields:{...BASE,refNo:'SUS/TYPED/1',suspensionType:'PENDING',suspendFrom:TODAY,suspendDays:'UFO',approverName:'D. Sharma',approverDesignation:'Director'}});
+  expect(draft.errors).toEqual([]);await own.hrLetterForm.openPrepared({...kept('SUS',{status:'DRAFT'}),html:draft.record.html,details:draft.record.details as Record<string,unknown>});
+  const box=(name:string)=>(own.document.getElementById('lf') as HTMLFormElement).elements.namedItem(name) as HTMLInputElement;
+  expect([box('refNo').value,box('approverName').value,box('approval').value]).toEqual(['SUS/TYPED/1','D. Sharma','']);
+ });
  it('lists a PC’s own letters until they are sent, and never removes them from the PC',()=>{
   const own=old(),[mine]=own.hrLetterForm.localLetters() as unknown as {key:string;record:{html:{office:string}}}[];
   expect(mine.record.html.office).toBe('<p>old</p>');

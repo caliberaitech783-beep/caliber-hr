@@ -72,6 +72,14 @@ export async function lettersScenario(pool) {
   const bulk = await service.letterAction(majri, {action: 'bulk', file: 'notices.xlsx', letters: [letter('WRN', 'CMLL10001', 'Ramesh Kumar', 'CML/HR/WRN/2026-27/10001-1'), letter('WRN', 'CMLL10002', 'Sunita Devi', 'CML/HR/WRN/2026-27/10002-1'),
     letter('WRN', 'CMLL10003', 'Left Person', 'R3'), letter('WRN', 'CMLL20001', 'Jayant Person', 'R4'), letter('WRN', 'CMLL10001', 'Ramesh Kumar', 'R5'), letter('WRN', 'CMLL10005', 'Wrong Name', 'R6')]});
   assert.deepEqual([bulk.batch, bulk.saved.map(l => l.employeeId), bulk.refused.map(r => r.employeeId).sort()], ['LB/26-27/0001', ['CMLL10001', 'CMLL10002'], ['CMLL10001', 'CMLL10003', 'CMLL10005', 'CMLL20001']]);
+  /* The signature is sent once, named in each letter and put back; a ref. no. is used once in a batch; a name in Hindi is not compared */
+  const signature = 'data:image/png;base64,iVBORw0KGgo=', signed = {html: {employee: '<img src="hr-picture-signature" alt="Signature">', office: '<div>x</div>'}};
+  const pictured = await service.letterAction(majri, {action: 'bulk', pictures: {signature}, letters: [letter('ABS', 'CMLL10001', 'रमेश कुमार', 'T-1', {...signed, details: {letterType: 'ABS', signatureImg: 'hr-picture-signature'}}), letter('ABS', 'CMLL10002', 'Sunita Devi', 'T-1')]});
+  assert.equal(pictured.saved.length, 1); assert.match(pictured.refused[0].message, /twice in the batch/);
+  const whole = await service.letters(majri, q(`view=letter&id=${pictured.saved[0].id}`));
+  assert.ok(whole.html.employee.includes(`src="${signature}"`)); assert.equal(whole.details.signatureImg, signature);
+  await pool.query('DELETE FROM hr_letters WHERE id=$1', [pictured.saved[0].id]);await pool.query("SELECT setval('hr_letter_batch_no',1)");
+  await refused(service.letterAction(majri, {action: 'bulk', pictures: {signature: 'javascript:x'}, letters: [letter('ABS', 'CMLL10001', 'Ramesh Kumar', 'T-2')]}), /PNG or JPG/);
   await refused(service.letterAction(majri, {action: 'bulk', letters: [letter('WRN', 'CMLL10001', 'a', 'b'), letter('SCN', 'CMLL10002', 'a', 'c')]}), /one letter type/);
   assert.equal((await service.letters(majri, q('view=batch&batch=LB/26-27/0001'))).letters.length, 2);
   await refused(service.letters(jayant, q('view=batch&batch=LB/26-27/0001')), /not found/, 404);
@@ -115,7 +123,7 @@ export async function lettersScenario(pool) {
   assert.deepEqual([mine.length, mine[0].withdrawn, mine[0].withdrawReason, mine[0].emails[0].to, new Date(mine[0].issuedAt).toISOString()], [1, true, 'Mistake', 'a@b.c', '2026-03-04T05:06:07.000Z']);
 
   const counts = Object.fromEntries((await pool.query("SELECT action,count(*)::int AS n FROM hr_audit WHERE kind='letters' GROUP BY 1")).rows.map(r => [r.action, r.n]));
-  assert.deepEqual(counts, {ISSUE: 5, DRAFT: 1, UPDATE: 1, CANCEL: 1, IMPORT: 2});
+  assert.deepEqual(counts, {ISSUE: 6, DRAFT: 1, UPDATE: 1, CANCEL: 1, IMPORT: 2});
 }
 
 test('Official Correspondence on PostgreSQL: issue, bulk, drafts, history, register, a PC’s letters', {skip: process.env.HR_QUERY_TEST_DATABASE !== 'true', timeout: 60000}, async () => {

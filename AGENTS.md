@@ -1,3 +1,23 @@
+# Official Correspondence › Bulk letters: every box of the single form is an Excel column (2 January 2027)
+
+Owner, 2 January 2027, with the single form on his screen: "in a bulk upload Excel, I think you have left out some of the columns ... I want all the columns and the details and the option which are there in a single individual form in an Excel ... I should get the exact letter as after filling the individual form". Shown `HR-Pulse-Full-Project/docs/Bulk-Letters-All-Columns-Preview.html` and a sample Excel with twelve points and a suggested answer each, he said "Yes, build it ... all columns with the 12 suggestions; nothing goes live until you say so": the suggestions are the rules below. Change them only on his word. This replaces points 3 and 4 of the section below where they differ, "No charge sheet in the history = held" for a typed earlier letter, and "a letter for the notice board is made in the single form".
+
+- **One column for every box** (`columnsOf` in `src/letterColumns.ts`; 38 columns for an absence notice, 75 for a termination). **A new box of the form needs a column there**: `Letters.test.tsx` fails when one is missing (12), and when an Excel with every cell filled gives another letter than the form filled by hand.
+- **1. Employee details** are in the Excel; blank = Employee Master. A typed value is printed on that letter only, never written to Employee Master. The name must be the same person (`samePerson`; held otherwise). A name not in English letters cannot be compared: Please check.
+- **2. Download blank Excel**, or type Employee IDs and **Download Excel with these employees** (details of Employee Master filled in; who left or is not found is named and left out).
+- **3.** Only the chosen letter's columns. Line 1 the sections, line 2 the columns (dark = needed), line 3 what a blank means; filled from line 4. An Excel of another letter type is refused; a heading that is no column is named as not read.
+- **4. A filled cell wins**, then step 2 of the page, then Employee Master, the history or the form's own start.
+- **5. A tick box is a Yes / No column**; blank = as the form starts.
+- **6. Three charges** in the Excel, up to 20 under View / edit (**Add charge**). A charge filled in replaces the earlier letter's charge of the same number only.
+- **7. Signature and seal pictures** are uploaded once in step 2 (made small in the browser, `src/letterPictures.ts`; sent once and put back by the server). The signature is printed only on letters signed by the person named in step 2. The seal is printed unless the cell says No. A signatory's or approver's Employee ID fills the name and designation.
+- **8. Approver** ID, name, designation and remarks of a suspension or termination go into the draft; "Approved" is given on the screen, one by one.
+- **9. An earlier letter typed by its ref. no.** is taken from the history; not in the history = Please check, and the letter stands on what was typed.
+- **10. Email and notice board** are allowed as mode of delivery (two witnesses for the notice board or a refusal). Nothing is e-mailed from bulk.
+- **11. A file of the first format still imports.**
+- A typed ref. no. is used once in a file, and a draft keeps it (`refTyped`). "Print … copy: No" leaves that copy out of printing and PDF; both are kept in HR Pulse.
+- Not columns: what HR Pulse works out, pictures, the approval and its date, hand edits of the wording.
+- Checked by tests, `letters-postgres.test.mjs` on a local PostgreSQL 17, and on a local page with sample people; not opened on the live data. Released 2 January 2027.
+
 # Official Correspondence: bulk letters, employee history and register (2 January 2027)
 
 Owner, 2 January 2027, with Employee Master › Official Correspondence: "i want the bulk import option so that I can give the notices or letter to the bulk employees at a time ... I want to see the history of that employee, also that what all notices and how many time the notice has been given to him". Shown `HR-Pulse-Full-Project/docs/Official-Correspondence-Bulk-And-History-Preview.html` (sample people) with twelve points and a suggested answer each, he said "Yes, build it ... with all 12 suggested answers": the suggestions are the rules below. Change them only on his word. This replaces "drafts and issued letters are kept in this browser only".

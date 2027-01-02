@@ -3182,7 +3182,8 @@ function earlierLetter(t, list) {
   if (t === "REV") { const s = last("SUS"), r = last("REV"); return s && !(r && r.date >= s.date) ? s : undefined; }
   return undefined;
 }
-/* fields: box name → value ("name:value" → true / false for a tick box). Nothing of the single form is read or kept. */
+/* fields: box name → value ("name:value" → true / false for a tick box). charges: by their place, a blank one leaves the earlier
+   letter's charge of that place as it is. Nothing of the single form is read or kept. */
 function makeLetter({ type, fields, charges, history, taken, draft }) {
   unlockForm(); editing = false; form.reset(); setCharges([]);
   refEdited = false; confirmEdited = false; evalScoreEdited = false; probFilledFor = ""; approvalNotice = ""; lastLoc = null;
@@ -3198,18 +3199,25 @@ function makeLetter({ type, fields, charges, history, taken, draft }) {
   const all = Object.entries(fields || {});
   put(all.filter(([k]) => ["employeeId", "letterDate", "location", "terminationType"].includes(k)));
   refresh();
-  const before = earlierLetter(type, empHistory), wanted = type !== "TER" || ["DIS", "DSC"].includes(val("terminationType"));
+  // An earlier letter typed by its ref. no. is the one used; not in the history, the letter stands on what was typed
+  const typedRef = String((fields || {}).prevRef || "").trim(), same = x => x.ref.trim().toUpperCase() === typedRef.toUpperCase();
+  const before = typedRef ? empHistory.find(x => !x.withdrawn && same(x)) : earlierLetter(type, empHistory);
+  const wanted = !!typedRef || type !== "TER" || ["DIS", "DSC"].includes(val("terminationType"));
   if (before && wanted) {
-    $("prevPick").value = before.ref; $("prevPick").dispatchEvent(new Event("change"));
+    $("prevPick").value = before.ref; if ($("prevPick").value) $("prevPick").dispatchEvent(new Event("change"));
     if (before.type === "ABS" && !getCharges().length) setCharges([{ misconduct: "Unauthorised absence", date: before.absentSince || "" }]);
   }
   put(all);
-  if (charges && charges.length) setCharges(charges);
+  const given = (charges || []).map(c => c && Object.values(c).some(Boolean) ? c : null);
+  given.forEach((c, i) => { if (c && !c.misconduct && !c.date && !c.details) problems.push(`Charge ${i + 1} has only the place.`); });
+  if (given.some(Boolean)) { const had = getCharges(); setCharges(Array.from({ length: Math.max(had.length, given.length) }, (_, i) => given[i] || had[i]).filter(Boolean)); }
   if (val("confirmFrom")) confirmEdited = true;
+  refEdited = !!String((fields || {}).refNo || "").trim(); evalScoreEdited = !!String((fields || {}).evalScore || "").trim();
   refresh();
   const errors = [...problems, ...validate(!draft)];
   const record = letterRecord();
-  return { errors, record, earlier: before && wanted ? { ref: before.ref, type: before.type, date: before.date } : null, replyBy: replyDue() || reportBy() };
+  if (refEdited) record.details.refTyped = "1";   // a draft keeps the number typed for it
+  return { errors, record, unknownRef: typedRef && !before ? typedRef : "", earlier: before && wanted ? { ref: before.ref, type: before.type, date: before.date } : null, replyBy: replyDue() || reportBy() };
 }
 /* Letters as printed, one after the other: list = [{ ref, html: { employee, office }, letterLang, officeLang }] */
 function lettersDocument(list, copies, title) {
@@ -3252,7 +3260,7 @@ async function lettersPdf(list, copies, each) {
 }
 /* A draft bulk prepared (suspension, termination), opened here to be approved and issued */
 async function openPrepared(draft) {
-  unlockForm(); restore(draft.details); await loadHistory(val("employeeId")); refEdited = false; refresh();
+  unlockForm(); restore(draft.details); await loadHistory(val("employeeId")); refEdited = draft.details.refTyped === "1" && !!val("refNo"); refresh();
   serverDraft = draft.id; $("errors").classList.add("hidden");
   draftMsg("Draft prepared in bulk. Fill in the approval, then press Issue letter.", "ok"); window.scrollTo({ top: 0 });
 }

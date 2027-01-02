@@ -243,19 +243,26 @@ export function createLetters(pool, {today = indiaDay} = {}) {
         const types = new Set(list.map(l => l?.type));
         if (types.size !== 1) throw fail('One batch holds one letter type.');
         const draft = NEEDS_APPROVAL.includes([...types][0]), scope = await siteIds(db, profile), refused = [], good = [], seen = new Set();
+        // The signature and the seal are sent once and named in each letter, so 200 letters stay a small request.
+        const pictures = Object.fromEntries(['signature', 'seal'].map(k => [k, String(input.pictures?.[k] || '')]));
+        if (Object.values(pictures).some(p => !isImage(p) || p.length > 200_000)) throw fail('The signature or seal picture must be a PNG or JPG. Upload it again.');
+        const whole = value => ['signature', 'seal'].reduce((words, k) => words.replace(`hr-picture-${k}`, () => pictures[k]), String(value || ''));
+        const pictured = r => ({...r, html: {employee: whole(r?.html?.employee), office: whole(r?.html?.office)}, details: r?.details && typeof r.details === 'object' && !Array.isArray(r.details)
+          ? {...r.details, signatureImg: whole(r.details.signatureImg), sealImg: whole(r.details.sealImg)} : r?.details});
         await lock(db);
         for (const record of list) {
           try {
-            const letter = checked(record, now, {draft});
+            const letter = checked(pictured(record), now, {draft});
             if (draft) letter.ref = '';
             if (seen.has(letter.number)) throw fail('Same employee is twice in the batch.');
-            seen.add(letter.number); good.push(letter);
+            if (letter.ref && seen.has(letter.ref)) throw fail(`Ref. no. ${letter.ref} is twice in the batch.`);
+            seen.add(letter.number); if (letter.ref) seen.add(letter.ref); good.push(letter);
           } catch (error) { if (!error.status) throw error; refused.push({employeeId: text(record?.employeeId, 40), message: error.message}); }
         }
         const lines = await linesOf(db, good.map(l => l.number)), taken = await used(db, good.map(l => l.ref).filter(Boolean)), ready = [];
         for (const letter of good) {
           const found = pick(lines.get(letter.number), scope);
-          const why = found.problem || (found.person.left ? 'This employee has left' : !samePerson(found.person.name, letter.typedName) && nameKey(found.person.name) !== nameKey(letter.typedName) ? 'The name on the letter is not the one in Employee Master'
+          const why = found.problem || (found.person.left ? 'This employee has left' : !samePerson(found.person.name, letter.typedName) && nameKey(found.person.name) !== nameKey(letter.typedName) && (nameKey(letter.typedName) || !letter.typedName) ? 'The name on the letter is not the one in Employee Master'
             : taken.has(letter.ref) ? `Ref. no. ${letter.ref} was used meanwhile. Check the file again` : '');
           if (why) refused.push({employeeId: `CMLL${letter.number}`, message: why}); else ready.push([letter, found.person]);
         }

@@ -21,6 +21,7 @@
 .lt-cols{display:flex;gap:6px;flex-wrap:wrap}.lt-cols span{border:1px solid #d6c8e6;border-radius:6px;padding:2px 8px;font-size:12.5px}.lt-cols .must{background:#553285;border-color:#553285;color:#fff}
 .lt-rule{margin:10px 0 0;padding:8px 11px;border-radius:8px;background:#f4edf9;font-size:13px}
 .lt-two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+.lt-list{min-width:0}
 .lt-side{min-width:0;position:sticky;top:84px;scroll-margin-top:84px}
 .lt-page .table-scroll{max-width:100%;overflow-x:auto}
 .lt-history .mp-table{min-width:1040px}.lt-history .mp-table td:first-child,.lt-matrix td:nth-child(5){white-space:nowrap}
@@ -43,3 +44,6 @@
 .lt-window-head{display:flex;justify-content:space-between;gap:12px}.lt-window-head h2{margin:0;font-size:18px}.lt-window-head p{margin:2px 0 0}
 @media(max-width:1100px){.lt-two,.lt-ways{grid-template-columns:1fr}.lt-side{position:static}.lt-two .table-scroll{max-height:460px}}
 @media(max-width:560px){.lt-grid2{grid-template-columns:1fr}.lt-veil{padding:0}}
+.lt-sec{border:1px solid #e4daee;border-radius:9px;padding:2px 11px;margin:6px 0}.lt-sec small{color:#6d6079;font-weight:400}.lt-sec .lt-cols{padding:6px 0 8px}
+.lt-pic{display:flex;align-items:center;gap:8px}.lt-pic img{height:38px;max-width:130px;object-fit:contain;border:1px solid #ded4e9;border-radius:6px;background:#fff}
+.lt-change>button{margin:6px 0}
